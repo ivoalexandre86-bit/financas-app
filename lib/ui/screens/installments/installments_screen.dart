@@ -178,12 +178,21 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     situation = null;
   });
 
+  /// Parcelamentos de conta ou cartão inativo não aparecem na tela.
+  static bool _sourceActive(FinanceController fc, InstallmentGroup g) {
+    if (g.cardId != null) return fc.data.cardById[g.cardId]?.active ?? true;
+    if (g.accountId != null) {
+      return fc.data.accountById[g.accountId]?.active ?? true;
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final all = [
       for (final g in fc.data.installmentGroups)
-        if (!g.isIncome) InstallmentSummary.of(fc, g),
+        if (!g.isIncome && _sourceActive(fc, g)) InstallmentSummary.of(fc, g),
     ];
     final q = query.trim().toLowerCase();
     final list = all.where((s) {

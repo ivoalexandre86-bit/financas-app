@@ -118,6 +118,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('parcelamentos: esconde os de conta ou cartão inativo', (
+    tester,
+  ) async {
+    final fc = await setup(tester);
+    await tester.runAsync(() async {
+      await fc.createInstallmentPurchase(
+        InstallmentGroup(
+          id: 'sofa',
+          description: 'Sofá',
+          totalAmount: const Money(60000),
+          count: 6,
+          purchaseDate: fc.today,
+          cardId: 'c6',
+        ),
+      );
+    });
+    await tester.binding.setSurfaceSize(const Size(1600, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(app(fc, const InstallmentsScreen()));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('inst-row-sofa')), findsOneWidget);
+    await tester.runAsync(() async {
+      await fc.saveCard(fc.data.cardById['c6']!.copyWith(active: false));
+    });
+    await tester.pump();
+    expect(find.byKey(const ValueKey('inst-row-sofa')), findsNothing);
+    expect(find.byKey(const ValueKey('inst-row-tv')), findsOneWidget);
+    await tester.runAsync(() async {
+      await fc.saveAccount(fc.data.accountById['a']!.copyWith(active: false));
+    });
+    await tester.pump();
+    expect(find.byKey(const ValueKey('inst-row-tv')), findsNothing);
+    expect(find.byKey(const ValueKey('inst-row-fone')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('recorrências: grade, encerradas ocultas e saldo mensal', (
     tester,
   ) async {
