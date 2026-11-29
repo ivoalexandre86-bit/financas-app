@@ -359,3 +359,29 @@ class _ReminderSwitches extends StatelessWidget {
     );
   }
 }
+
+/// WhatsApp aberto pelo menu lateral (Lançamentos): fora da nuvem não há bot,
+/// então explica em vez de abrir a tela de vínculo.
+class WhatsAppMenuPage extends StatelessWidget {
+  const WhatsAppMenuPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.read<AuthController>().service is CloudAuthService) {
+      return const WhatsAppScreen();
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('WhatsApp')),
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Para lançar pelo WhatsApp, entre com uma conta na nuvem: o bot '
+            'grava os lançamentos direto nela.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    );
+  }
+}

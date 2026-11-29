@@ -34,6 +34,38 @@ class MenuLayout {
     for (final s in sections) s.toJson(),
   ];
 
+  /// Menus salvos antes de o WhatsApp entrar no menu traziam o Open Finance
+  /// em Configurações (o padrão da época). Leva-o para Lançamentos, junto do
+  /// WhatsApp. Só vale para esses menus antigos: depois que o usuário salva
+  /// de novo (o WhatsApp passa a constar), a escolha dele é respeitada.
+  static List<Object?>? migrateOpenFinanceToEntries(List<Object?>? saved) {
+    if (saved == null || saved.isEmpty) return saved;
+    bool has(Object? raw, String item) =>
+        raw is Map &&
+        raw['items'] is List &&
+        (raw['items'] as List).contains(item);
+    if (saved.any((r) => has(r, 'whatsapp'))) return saved;
+    final from = saved.indexWhere(
+      (r) => r is Map && r['id'] == 'settings-group' && has(r, 'open-finance'),
+    );
+    final to = saved.indexWhere((r) => r is Map && r['id'] == 'entries');
+    if (from < 0 || to < 0) return saved;
+    final out = [...saved];
+    Map<String, Object?> copy(Object? r, List<Object?> items) => {
+      ...(r as Map).cast<String, Object?>(),
+      'items': items,
+    };
+    out[from] = copy(out[from], [
+      for (final i in (out[from] as Map)['items'] as List)
+        if (i != 'open-finance') i,
+    ]);
+    out[to] = copy(out[to], [
+      ...(out[to] as Map)['items'] as List,
+      'open-finance',
+    ]);
+    return out;
+  }
+
   /// Aplica a organização salva [saved] sobre o padrão [defaults]. Tolera
   /// dados antigos: destinos desconhecidos ou repetidos são ignorados;
   /// seções e destinos novos do app (que o usuário ainda não viu) entram no
