@@ -170,10 +170,19 @@ class GroupScreen extends StatelessWidget {
             SectionCard(
               title: 'Participantes',
               trailing: owner
-                  ? TextButton.icon(
-                      icon: const Icon(Icons.person_add_alt),
-                      label: const Text('Convidar'),
-                      onPressed: () => inviteToGroup(context, g),
+                  ? Wrap(
+                      children: [
+                        TextButton.icon(
+                          icon: const Icon(Icons.person_add_alt_1_outlined),
+                          label: const Text('Sem login'),
+                          onPressed: () => addGuestDialog(context, g),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.person_add_alt),
+                          label: const Text('Convidar'),
+                          onPressed: () => inviteToGroup(context, g),
+                        ),
+                      ],
                     )
                   : null,
               child: Column(

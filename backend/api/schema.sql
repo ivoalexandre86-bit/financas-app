@@ -292,6 +292,30 @@ create table if not exists share_payments (
 );
 create index if not exists share_payments_expense_idx on share_payments (expense_id);
 
+-- Participante sem login: só o nome (guest_name) e um id próprio, sem linha
+-- em users. Entra na divisão como os demais e pode ser vinculado depois a um
+-- usuário do app (o id passa a ser o dele). Por isso as partes, pagamentos e
+-- acertos não apontam mais para users; a limpeza ao excluir um usuário fica
+-- com o gatilho abaixo.
+alter table share_members add column if not exists guest_name text;
+alter table share_members drop constraint if exists share_members_user_id_fkey;
+alter table share_allocations drop constraint if exists share_allocations_user_id_fkey;
+alter table share_payments drop constraint if exists share_payments_user_id_fkey;
+alter table share_settlements drop constraint if exists share_settlements_from_user_fkey;
+alter table share_settlements drop constraint if exists share_settlements_to_user_fkey;
+create or replace function share_forget_user() returns trigger language plpgsql as $fn$
+begin
+  delete from share_members where user_id = old.id;
+  delete from share_allocations where user_id = old.id;
+  delete from share_payments where user_id = old.id;
+  delete from share_settlements where from_user = old.id or to_user = old.id;
+  return old;
+end
+$fn$;
+drop trigger if exists share_forget_user on users;
+create trigger share_forget_user after delete on users
+  for each row execute function share_forget_user();
+
 -- Histórico (auditoria) de ações no grupo.
 create table if not exists share_audit (
   id         bigserial primary key,

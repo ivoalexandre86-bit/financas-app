@@ -1,4 +1,3 @@
-import 'package:financas_app/data/cloud/shared_api.dart';
 import 'package:financas_app/domain/models/shared.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/state/shared_controller.dart';
@@ -33,6 +32,20 @@ class _Api extends FakeSharedApi {
     calls.add('category $id');
     if (percentages != null) pct.add(percentages);
   }
+
+  @override
+  Future<String> addGuest(String groupId, String name, int bp) async {
+    calls.add('guest $name $bp');
+    return 'g-new';
+  }
+
+  @override
+  Future<void> linkGuest(
+    String groupId,
+    String guestId,
+    String email,
+    ShareRole role,
+  ) async => calls.add('link $guestId $email ${role.name}');
 
   @override
   Future<void> respondInvite(String groupId, bool accept) async {
@@ -214,6 +227,41 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(api.pct.single, {ana: 3000, bia: 5000, caio: 2000});
+  });
+
+  testWidgets('participante sem login: adicionar e vincular a um usuário', (
+    tester,
+  ) async {
+    final (api, _) = await pumpGroup(
+      tester,
+      _group(
+        const [
+          ShareMember(userId: ana, name: 'Ana', role: ShareRole.owner),
+          ShareMember(userId: 'g-elis', name: 'Elis', guest: true),
+        ],
+        const {ana: 6000, 'g-elis': 4000},
+      ),
+    );
+    expect(find.text('Sem login'), findsWidgets);
+    // Sem papel editável para quem não tem login.
+    expect(find.byKey(const ValueKey('role-g-elis')), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Sem login'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('guest-name')), 'Caio');
+    await tester.enterText(find.byKey(const ValueKey('guest-pct')), '25');
+    await tester.tap(find.text('Adicionar'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('guest Caio 2500'));
+
+    await tester.tap(find.byKey(const ValueKey('link-g-elis')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('link-email')),
+      'elis@x.com',
+    );
+    await tester.tap(find.text('Vincular'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('link g-elis elis@x.com member'));
   });
 
   testWidgets('convidado vê o aviso e aceita o grupo', (tester) async {

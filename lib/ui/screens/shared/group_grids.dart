@@ -97,7 +97,10 @@ class MembersGrid extends StatelessWidget {
   }
 
   bool _canEdit(ShareMember m) =>
-      owner && m.role != ShareRole.owner && (m.isActive || m.isInvited);
+      owner &&
+      !m.guest &&
+      m.role != ShareRole.owner &&
+      (m.isActive || m.isInvited);
 
   Widget _roleCell(BuildContext context, ShareMember m) {
     if (!_canEdit(m)) return Text(m.role.label);
@@ -123,7 +126,9 @@ class MembersGrid extends StatelessWidget {
   }
 
   Widget _status(BuildContext context, ShareMember m) {
-    final color = m.isActive
+    final color = m.guest && m.isActive
+        ? context.fin.subtle
+        : m.isActive
         ? context.fin.positive
         : m.isInvited
         ? context.fin.warning
@@ -134,8 +139,16 @@ class MembersGrid extends StatelessWidget {
   Widget _actions(BuildContext context, ShareMember m) {
     if (m.role == ShareRole.owner) return const SizedBox.shrink();
     final sc = context.read<SharedController>();
+    final link = m.guest && m.isActive
+        ? IconButton(
+            key: ValueKey('link-${m.userId}'),
+            tooltip: 'Vincular a um usuário do app',
+            icon: const Icon(Icons.link, size: 20),
+            onPressed: () => linkGuestDialog(context, group, m),
+          )
+        : null;
     if (m.isActive || m.isInvited) {
-      return IconButton(
+      final remove = IconButton(
         tooltip: m.isInvited ? 'Cancelar convite' : 'Remover do grupo',
         icon: const Icon(Icons.person_remove_outlined, size: 20),
         onPressed: () async {
@@ -156,6 +169,8 @@ class MembersGrid extends StatelessWidget {
           }
         },
       );
+      if (link == null) return remove;
+      return Row(mainAxisSize: MainAxisSize.min, children: [link, remove]);
     }
     final email = m.email;
     if (email == null || email.isEmpty) return const SizedBox.shrink();
@@ -457,6 +472,170 @@ class _PercentCellState extends State<_PercentCell> {
         contentPadding: EdgeInsets.symmetric(vertical: 8),
       ),
       onSubmitted: (_) => _commit(),
+    ),
+  );
+}
+
+/// Participante sem login: o dono informa só o nome e quanto ele paga (o
+/// mesmo percentual em todas as categorias; os demais diminuem na mesma
+/// proporção).
+Future<void> addGuestDialog(BuildContext context, ShareGroup g) async {
+  final sc = context.read<SharedController>();
+  final name = TextEditingController();
+  final n = g.splitIds.length + 1;
+  final pct = TextEditingController(
+    text: bpLabel(fullBp ~/ n).replaceAll('%', ''),
+  );
+  String? error;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Participante sem login'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('guest-name'),
+                controller: name,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Nome'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('guest-pct'),
+                controller: pct,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Percentual',
+                  suffixText: '%',
+                  errorText: error,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'A pessoa entra na divisão de todas as categorias com este '
+                'percentual; a parte dos demais diminui na mesma proporção '
+                '(dá para ajustar depois na grade). Ela não precisa ter conta '
+                'no app: você registra os pagamentos dela. Quando ela tiver '
+                'conta, use Vincular para passar tudo para o login dela.',
+                style: ctx.text.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final bp = parsePercentBp(pct.text);
+              if (name.text.trim().isEmpty) {
+                set(() => error = null);
+                showMessage(ctx, 'Informe o nome', error: true);
+                return;
+              }
+              if (bp == null) {
+                set(() => error = 'Use um percentual de 0 a 100');
+                return;
+              }
+              final ok = await runAction(
+                ctx,
+                () => sc.addGuest(g, name.text, bp),
+                success: '${name.text.trim()} entrou no grupo',
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Adicionar'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Vincula o participante sem login [m] a um usuário do app pelo e-mail: os
+/// percentuais, as partes e os pagamentos passam para ele, que recebe o
+/// convite para aceitar.
+Future<void> linkGuestDialog(
+  BuildContext context,
+  ShareGroup g,
+  ShareMember m,
+) async {
+  final sc = context.read<SharedController>();
+  final email = TextEditingController();
+  var role = ShareRole.member;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: Text('Vincular ${m.name} a um usuário'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('link-email'),
+                controller: email,
+                autofocus: true,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'E-mail da conta no app',
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<ShareRole>(
+                initialValue: role,
+                decoration: const InputDecoration(labelText: 'Papel'),
+                items: [
+                  for (final r in [ShareRole.member, ShareRole.manager])
+                    DropdownMenuItem(value: r, child: Text(r.label)),
+                ],
+                onChanged: (r) => set(() => role = r!),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Os percentuais, as partes e os pagamentos de ${m.name} '
+                'passam para este usuário, que recebe um convite para '
+                'aceitar o compartilhamento. Se recusar, a parte dele volta '
+                'para você.',
+                style: ctx.text.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (!email.text.contains('@')) {
+                showMessage(ctx, 'Informe o e-mail', error: true);
+                return;
+              }
+              final ok = await runAction(
+                ctx,
+                () => sc.linkGuest(g, m.userId, email.text, role),
+                success: 'Convite enviado. Avise a pessoa para aceitar.',
+              );
+              if (ok && ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Vincular'),
+          ),
+        ],
+      ),
     ),
   );
 }

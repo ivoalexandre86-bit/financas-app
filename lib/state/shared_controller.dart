@@ -283,6 +283,16 @@ class SharedController extends ChangeNotifier {
   Future<void> removeMember(ShareGroup g, String userId) =>
       _act((a) => a.removeMember(g.id, userId));
 
+  Future<String> addGuest(ShareGroup g, String name, int bp) =>
+      _act((a) => a.addGuest(g.id, name.trim(), bp));
+
+  Future<void> linkGuest(
+    ShareGroup g,
+    String guestId,
+    String email,
+    ShareRole role,
+  ) => _act((a) => a.linkGuest(g.id, guestId, email.trim(), role));
+
   // Categorias -------------------------------------------------------------------
 
   Future<void> saveCategory(
