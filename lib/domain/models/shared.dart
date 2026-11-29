@@ -67,18 +67,24 @@ class ShareMember {
 
   /// active | invited | rejected | revoked | left | former
   final String status;
+
+  /// Participante sem login: só o nome, criado pelo dono. Pode ser vinculado
+  /// depois a um usuário do app.
+  final bool guest;
   const ShareMember({
     required this.userId,
     required this.name,
     this.email,
     this.role = ShareRole.member,
     this.status = 'active',
+    this.guest = false,
   });
 
   bool get isActive => status == 'active';
   bool get isInvited => status == 'invited';
 
   String get statusLabel => switch (status) {
+    'active' when guest => 'Sem login',
     'active' => 'Ativo',
     'invited' => 'Convidado',
     'rejected' => 'Recusou',
@@ -93,6 +99,7 @@ class ShareMember {
     email: j['email'] as String?,
     role: ShareRole.parse(j['role']),
     status: j['status'] as String? ?? 'active',
+    guest: j['guest'] == true,
   );
 }
 

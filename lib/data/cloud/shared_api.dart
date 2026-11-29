@@ -20,6 +20,17 @@ abstract class SharedApi {
   Future<void> setRole(String groupId, String userId, ShareRole role);
   Future<void> removeMember(String groupId, String userId);
 
+  /// Participante sem login (só nome) com [bp] em todas as categorias.
+  Future<String> addGuest(String groupId, String name, int bp);
+
+  /// Vincula o participante sem login [guestId] ao usuário do [email].
+  Future<void> linkGuest(
+    String groupId,
+    String guestId,
+    String email,
+    ShareRole role,
+  );
+
   Future<String> createCategory(
     String groupId,
     String name,
@@ -112,6 +123,25 @@ class HttpSharedApi implements SharedApi {
   @override
   Future<void> removeMember(String groupId, String userId) =>
       api.delete('shared/groups/$groupId/members/$userId');
+
+  @override
+  Future<String> addGuest(String groupId, String name, int bp) async =>
+      (await api.post('shared/groups/$groupId/guests', {
+            'name': name,
+            'bp': bp,
+          }))['userId']
+          as String;
+
+  @override
+  Future<void> linkGuest(
+    String groupId,
+    String guestId,
+    String email,
+    ShareRole role,
+  ) => api.post('shared/groups/$groupId/guests/$guestId/link', {
+    'email': email,
+    'role': role.name,
+  });
 
   @override
   Future<String> createCategory(

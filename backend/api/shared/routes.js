@@ -35,6 +35,24 @@ const iso = (d) => (d == null ? null : d instanceof Date ? d.toISOString().slice
 /** Grupos que o plano Grátis pode criar (como dono). */
 const FREE_GROUPS = 1;
 
+/// Percentuais com [id] valendo [bp]: os demais encolhem na mesma proporção
+/// para a soma continuar em 100% (o resto do arredondamento fica com o dono).
+function withShare(percentages, ownerId, id, bp) {
+  const rest = 10000 - bp;
+  const out = {};
+  let sum = 0;
+  for (const [k, v] of Object.entries(percentages ?? {})) {
+    if (k === id) continue;
+    const n = Math.floor((Number(v) * rest) / 10000);
+    if (n > 0) out[k] = n;
+    sum += n;
+  }
+  out[ownerId] = (out[ownerId] ?? 0) + (rest - sum);
+  if (!out[ownerId]) delete out[ownerId];
+  if (bp > 0) out[id] = bp;
+  return out;
+}
+
 function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
   const bad = (msg) => new HttpError(400, msg);
   const notFound = () => new HttpError(404, 'Não encontrado ou sem acesso');
@@ -211,9 +229,10 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
     const q = (sql) => pool.query(sql, [ids]).then((r) => r.rows);
     const [members, categories, recurrences, expenses, allocations, payments, settlements, skipped] =
       await Promise.all([
-        q(`select m.group_id, m.user_id, m.role, m.status, u.name, u.email
-           from share_members m join users u on u.id = m.user_id
-           where m.group_id = any($1)
+        q(`select m.group_id, m.user_id, m.role, m.status, coalesce(m.guest_name, u.name) as name,
+                  u.email, m.guest_name is not null as guest
+           from share_members m left join users u on u.id = m.user_id
+           where m.group_id = any($1) and (u.id is not null or m.guest_name is not null)
            order by (m.role = 'owner') desc, m.created_at, m.user_id`),
         q(`select * from share_categories where group_id = any($1) order by sort, name`),
         q(`select * from share_recurrences where group_id = any($1) and canceled_at is null
@@ -266,6 +285,7 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
             name: m.name,
             email: isOwner || m.user_id === me ? m.email : null,
             role: m.role,
+            guest: m.guest,
             status: isOwner || m.status === 'active' || m.status === 'invited'
               ? m.status
               : 'former',
@@ -443,6 +463,149 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
     res.status(201).json(out);
   }));
 
+  /// Participante sem login: só o nome e o percentual dele em todas as
+  /// categorias ativas (os demais são reduzidos na mesma proporção). Pode ser
+  /// vinculado depois a um usuário do app.
+  app.post('/shared/groups/:id/guests', authed, wrap(async (req, res) => {
+    const name = text(req.body?.name, 'o nome', 80);
+    const bp = Number(req.body?.bp ?? 0);
+    if (!Number.isInteger(bp) || bp < 0 || bp > 10000) throw bad('Percentual inválido');
+    const out = await inGroupTx(req.params.id, async (c) => {
+      const m = await membership(c, req.params.id, req.user.id);
+      requireOwner(m);
+      const { rows: dup } = await c.query(
+        `select 1 from share_members where group_id = $1 and status in ('active', 'invited')
+           and lower(guest_name) = lower($2)`,
+        [m.group_id, name],
+      );
+      if (dup.length) throw new HttpError(409, 'Já existe um participante com este nome');
+      const { rows } = await c.query(
+        `insert into share_members (group_id, user_id, role, status, invited_by, guest_name)
+         values ($1, gen_random_uuid(), 'member', 'active', $2, $3) returning user_id`,
+        [m.group_id, req.user.id, name],
+      );
+      const id = rows[0].user_id;
+      if (bp > 0) {
+        const { rows: cats } = await c.query(
+          'select id, percentages from share_categories where group_id = $1 and not archived',
+          [m.group_id],
+        );
+        for (const cat of cats) {
+          await c.query(
+            'update share_categories set percentages = $2, updated_at = now() where id = $1',
+            [cat.id, JSON.stringify(withShare(cat.percentages, m.owner_id, id, bp))],
+          );
+        }
+      }
+      await audit(c, m.group_id, req.user.id, 'member.guest', { userId: id, name, bp });
+      return { userId: id, name };
+    });
+    res.status(201).json(out);
+  }));
+
+  /// Vincula o participante sem login a um usuário do app (pelo e-mail): tudo
+  /// o que era dele (percentuais, partes, pagamentos, acertos) passa para o
+  /// usuário, que recebe o convite para aceitar.
+  app.post('/shared/groups/:id/guests/:guestId/link', authed, wrap(async (req, res) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const role = ROLES.includes(req.body?.role) ? req.body.role : 'member';
+    const out = await inGroupTx(req.params.id, async (c) => {
+      const m = await membership(c, req.params.id, req.user.id);
+      requireOwner(m);
+      const guest = uuid(req.params.guestId);
+      const { rows: g } = await c.query(
+        `select guest_name from share_members where group_id = $1 and user_id = $2
+           and guest_name is not null and status = 'active'`,
+        [m.group_id, guest],
+      );
+      if (!g.length) throw notFound();
+      const { rows: users } = await c.query('select id, name from users where email = $1', [email]);
+      if (!users.length) {
+        throw new HttpError(404, 'Não há usuário do app com este e-mail. Peça ao administrador para criar a conta.');
+      }
+      const u = users[0];
+      if (u.id === req.user.id) throw bad('Você já participa do grupo');
+      const { rows: cur } = await c.query(
+        'select status from share_members where group_id = $1 and user_id = $2',
+        [m.group_id, u.id],
+      );
+      if (cur[0] && (cur[0].status === 'active' || cur[0].status === 'invited')) {
+        throw new HttpError(409, cur[0].status === 'active'
+          ? 'Esta pessoa já participa do grupo'
+          : 'Esta pessoa já foi convidada');
+      }
+      if (cur[0]) {
+        // Ex-participante: a linha antiga sai; o histórico dele fica.
+        const { rows: clash } = await c.query(
+          `select 1 from share_allocations a join share_expenses e on e.id = a.expense_id
+           where e.group_id = $1 and a.user_id = $2
+             and exists (select 1 from share_allocations b
+                         where b.expense_id = a.expense_id and b.user_id = $3)`,
+          [m.group_id, u.id, guest],
+        );
+        if (clash.length) {
+          throw new HttpError(409, 'Esta pessoa já tem parte em despesas em que o participante também tem');
+        }
+        await c.query('delete from share_members where group_id = $1 and user_id = $2', [
+          m.group_id,
+          u.id,
+        ]);
+      }
+      const args = [m.group_id, guest, u.id];
+      await c.query(
+        `update share_members set user_id = $3, guest_name = null, status = 'invited',
+           role = $4, invited_by = $5, updated_at = now()
+         where group_id = $1 and user_id = $2`,
+        [...args, role, req.user.id],
+      );
+      await c.query(
+        `update share_categories
+           set percentages = (percentages - $2::text)
+                 || jsonb_build_object($3::text, percentages -> $2::text),
+               updated_at = now()
+         where group_id = $1 and percentages ? $2::text`,
+        args,
+      );
+      await c.query(
+        `update share_recurrences
+           set override = (override - $2::text) || jsonb_build_object($3::text, override -> $2::text)
+         where group_id = $1 and override ? $2::text`,
+        args,
+      );
+      await c.query(
+        `update share_allocations a set user_id = $3 from share_expenses e
+         where e.id = a.expense_id and e.group_id = $1 and a.user_id = $2`,
+        args,
+      );
+      await c.query(
+        `update share_payments p set user_id = $3 from share_expenses e
+         where e.id = p.expense_id and e.group_id = $1 and p.user_id = $2`,
+        args,
+      );
+      await c.query(
+        'update share_settlements set from_user = $3 where group_id = $1 and from_user = $2',
+        args,
+      );
+      await c.query(
+        'update share_settlements set to_user = $3 where group_id = $1 and to_user = $2',
+        args,
+      );
+      await c.query(
+        `update share_expenses set updated_at = now() where group_id = $1 and id in
+           (select expense_id from share_allocations where user_id = $2)`,
+        [m.group_id, u.id],
+      );
+      await audit(c, m.group_id, req.user.id, 'member.linked', {
+        userId: u.id,
+        name: u.name,
+        guestName: g[0].guest_name,
+        role,
+      });
+      return { userId: u.id, name: u.name };
+    });
+    res.status(201).json(out);
+  }));
+
   /// Quem sai da divisão: o percentual dele nas categorias e recorrências
   /// passa para o dono. Com [reassign] (convite recusado ou cancelado, a
   /// pessoa nunca participou), as partes dele em despesas sem pagamento dele
@@ -544,7 +707,7 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
       requireOwner(m);
       const { rows } = await c.query(
         `update share_members set role = $3, updated_at = now()
-         where group_id = $1 and user_id = $2 and role <> 'owner'
+         where group_id = $1 and user_id = $2 and role <> 'owner' and guest_name is null
            and status in ('active', 'invited') returning user_id`,
         [m.group_id, uuid(req.params.userId), role],
       );
@@ -720,7 +883,8 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
   /// Nomes de quem está na divisão de um grupo.
   async function memberNames(groupId) {
     const { rows } = await pool.query(
-      `select m.user_id, u.name from share_members m join users u on u.id = m.user_id
+      `select m.user_id, coalesce(m.guest_name, u.name) as name
+       from share_members m left join users u on u.id = m.user_id
        where m.group_id = $1 and m.status in ('active', 'invited')`,
       [groupId],
     );
@@ -1242,4 +1406,4 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
   return { upsertExpense, shareOptions, memberNames };
 }
 
-module.exports = { mountShared, DEFAULT_CATEGORIES };
+module.exports = { mountShared, DEFAULT_CATEGORIES, withShare };
