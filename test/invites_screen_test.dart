@@ -110,7 +110,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('invite-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Marque ao menos um cartão ou conta.'), findsOneWidget);
+    expect(find.text(ScopeDraft.emptyError), findsOneWidget);
     expect(api.created, isEmpty);
     await tester.ensureVisible(find.byKey(const ValueKey('scope-nubank')));
     await tester.pumpAndSettle();
