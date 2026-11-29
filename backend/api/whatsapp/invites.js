@@ -376,6 +376,11 @@ function mountInvites(app, { pool, authed, wrap, HttpError, getMeta, template, a
                  scope = excluded.scope`,
           [inv.invited_by, user.email, user.id, inv.scope ? JSON.stringify(inv.scope) : null],
         );
+        await c.query(
+          `insert into account_known_people (account_id, user_id) values ($1, $2)
+           on conflict (account_id, user_id) do update set seen_at = now()`,
+          [inv.invited_by, user.id],
+        );
       }
     }
     return inv;

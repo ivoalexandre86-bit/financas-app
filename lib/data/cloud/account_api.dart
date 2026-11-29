@@ -2,23 +2,86 @@ import 'api_client.dart';
 
 /// O que uma pessoa da conta enxerga: só estes cartões e contas (e os
 /// lançamentos deles). `null` em vez de um [AccessScope] = todo o orçamento.
+/// Acesso limitado de quem entrou na conta (null = todo o orçamento).
+/// Libera cartões e contas inteiros, ou só os lançamentos de certas
+/// categorias, de certos dependentes ("Quem usou") ou as despesas
+/// compartilhadas (todas, por grupo ou compras específicas).
 class AccessScope {
   final List<String> cards;
   final List<String> accounts;
-  const AccessScope({this.cards = const [], this.accounts = const []});
+  final List<String> categories;
 
-  bool get isEmpty => cards.isEmpty && accounts.isEmpty;
+  /// Dependentes (ids de [Dependent]).
+  final List<String> holders;
 
-  static AccessScope? fromJson(Object? j) => j is Map
-      ? AccessScope(
-          cards: [for (final c in (j['cards'] as List? ?? const [])) '$c'],
-          accounts: [
-            for (final a in (j['accounts'] as List? ?? const [])) '$a',
-          ],
-        )
-      : null;
+  /// Todas as despesas compartilhadas.
+  final bool sharedAll;
+  final List<String> sharedGroups;
 
-  Map<String, Object?> toJson() => {'cards': cards, 'accounts': accounts};
+  /// Compras compartilhadas específicas (ids das despesas compartilhadas).
+  final List<String> sharedExpenses;
+  const AccessScope({
+    this.cards = const [],
+    this.accounts = const [],
+    this.categories = const [],
+    this.holders = const [],
+    this.sharedAll = false,
+    this.sharedGroups = const [],
+    this.sharedExpenses = const [],
+  });
+
+  bool get hasShared =>
+      sharedAll || sharedGroups.isNotEmpty || sharedExpenses.isNotEmpty;
+
+  bool get isEmpty =>
+      cards.isEmpty &&
+      accounts.isEmpty &&
+      categories.isEmpty &&
+      holders.isEmpty &&
+      !hasShared;
+
+  static List<String> _ids(Object? v) => [
+    for (final x in (v as List? ?? const [])) '$x',
+  ];
+
+  static AccessScope? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final sh = j['shared'];
+    return AccessScope(
+      cards: _ids(j['cards']),
+      accounts: _ids(j['accounts']),
+      categories: _ids(j['categories']),
+      holders: _ids(j['holders']),
+      sharedAll: sh is Map && sh['all'] == true,
+      sharedGroups: sh is Map ? _ids(sh['groups']) : const [],
+      sharedExpenses: sh is Map ? _ids(sh['expenses']) : const [],
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'cards': cards,
+    'accounts': accounts,
+    if (categories.isNotEmpty) 'categories': categories,
+    if (holders.isNotEmpty) 'holders': holders,
+    if (hasShared)
+      'shared': sharedAll
+          ? {'all': true}
+          : {'groups': sharedGroups, 'expenses': sharedExpenses},
+  };
+}
+
+/// Pessoa já cadastrada no app que posso convidar escolhendo da lista.
+class KnownPerson {
+  final String userId;
+  final String name;
+  final String email;
+  const KnownPerson(this.userId, this.name, this.email);
+
+  factory KnownPerson.fromJson(Map<String, Object?> j) => KnownPerson(
+    j['userId'] as String,
+    (j['name'] as String?) ?? '',
+    j['email'] as String,
+  );
 }
 
 /// Pessoa da conta: o dono, quem já entrou ou quem foi convidado.
@@ -131,6 +194,9 @@ abstract class AccountApi {
   Future<AccountState> leave();
   Future<AccountState> accept(String inviteId);
   Future<AccountState> reject(String inviteId);
+
+  /// Pessoas já cadastradas que posso convidar (fora as que já estão).
+  Future<List<KnownPerson>> people();
 }
 
 class HttpAccountApi implements AccountApi {
@@ -167,4 +233,10 @@ class HttpAccountApi implements AccountApi {
   @override
   Future<AccountState> reject(String inviteId) async =>
       _s(await api.post('account/invites/$inviteId/reject', const {}));
+  @override
+  Future<List<KnownPerson>> people() async => [
+    for (final p
+        in ((await api.get('account/people'))['people'] as List? ?? const []))
+      KnownPerson.fromJson((p as Map).cast<String, Object?>()),
+  ];
 }

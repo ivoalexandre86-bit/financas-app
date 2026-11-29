@@ -17,21 +17,38 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const normEmail = (e) => String(e ?? '').trim().toLowerCase();
 
 /**
- * Acesso de quem entra na conta: null = todo o orçamento; senão só os
- * cartões e contas da lista (ver doc_visible em schema.sql).
+ * Acesso de quem entra na conta: null = todo o orçamento; senão só o que a
+ * lista libera (ver doc_visible em schema.sql):
+ *   cards, accounts  cartões e contas (tudo o que é lançado neles);
+ *   categories       lançamentos destas categorias, em qualquer cartão/conta;
+ *   holders          lançamentos feitos por estes dependentes ("Quem usou");
+ *   shared           despesas compartilhadas: { all, groups, expenses }.
  * Lança erro (mensagem) se o formato for inválido.
  */
 function normScope(raw) {
   if (raw == null || raw === 'all') return null;
-  if (typeof raw !== 'object') throw new Error('Acesso inválido');
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Acesso inválido');
   const ids = (v) => {
     if (v == null) return [];
-    if (!Array.isArray(v) || v.length > 100) throw new Error('Acesso inválido');
+    if (!Array.isArray(v) || v.length > 500) throw new Error('Acesso inválido');
     return [...new Set(v.map((x) => String(x)).filter((x) => x && x.length <= 200))];
   };
   const scope = { cards: ids(raw.cards), accounts: ids(raw.accounts) };
-  if (!scope.cards.length && !scope.accounts.length) {
-    throw new Error('Escolha ao menos um cartão ou conta.');
+  const categories = ids(raw.categories);
+  const holders = ids(raw.holders);
+  if (categories.length) scope.categories = categories;
+  if (holders.length) scope.holders = holders;
+  const sh = raw.shared;
+  if (sh != null) {
+    if (typeof sh !== 'object' || Array.isArray(sh)) throw new Error('Acesso inválido');
+    const shared = sh.all === true
+      ? { all: true }
+      : { groups: ids(sh.groups), expenses: ids(sh.expenses) };
+    if (shared.all || shared.groups.length || shared.expenses.length) scope.shared = shared;
+  }
+  if (!scope.cards.length && !scope.accounts.length && !scope.categories &&
+      !scope.holders && !scope.shared) {
+    throw new Error('Escolha ao menos uma opção do que a pessoa pode ver.');
   }
   return scope;
 }
@@ -143,6 +160,34 @@ function mountAccount(app, { pool, authed, wrap, HttpError }) {
     res.json(await state(req.user.id));
   }));
 
+  /// Pessoas já cadastradas que posso convidar escolhendo da lista: quem já
+  /// usou a minha conta, quem convidei pelo WhatsApp, quem divide despesas
+  /// comigo e, para administradores, todos os usuários. Fica de fora quem já
+  /// está na conta ou com convite pendente.
+  app.get('/account/people', authed, wrap(async (req, res) => {
+    const { rows } = await pool.query(
+      `select u.id, u.name, u.email from users u
+        where u.id <> $1
+          and ($2
+               or exists (select 1 from account_known_people k
+                           where k.account_id = $1 and k.user_id = u.id)
+               or exists (select 1 from account_members m
+                           where m.account_id = $1 and m.user_id = u.id)
+               or exists (select 1 from user_invites i
+                           where i.invited_by = $1 and i.user_id = u.id)
+               or exists (select 1 from share_members a
+                            join share_members b on b.group_id = a.group_id
+                           where a.user_id = $1 and b.user_id = u.id
+                             and a.status in ('active', 'invited')))
+          and not exists (select 1 from account_members m
+                           where m.account_id = $1 and (m.user_id = u.id or m.email = u.email))
+        order by lower(u.name), u.email
+        limit 500`,
+      [req.user.id, !!req.user.is_admin],
+    );
+    res.json({ people: rows.map((r) => ({ userId: r.id, name: r.name, email: r.email })) });
+  }));
+
   /// Convida uma pessoa (pelo e-mail) para usar a minha conta.
   app.post('/account/members', authed, wrap(async (req, res) => {
     const email = normEmail(req.body?.email);
@@ -201,9 +246,19 @@ function mountAccount(app, { pool, authed, wrap, HttpError }) {
   /// Dono: remove uma pessoa ou cancela o convite. Quem entrou: sai da conta.
   app.delete('/account/members/:id', authed, wrap(async (req, res) => {
     if (!UUID_RE.test(req.params.id)) throw new HttpError(404, 'Não encontrado');
+    // Só o vínculo é apagado: o cadastro da pessoa continua. Quem já entrou
+    // fica na lista de "pessoas já cadastradas" do dono, para reconvidar.
     const { rowCount } = await pool.query(
-      `delete from account_members
-        where id = $1 and (account_id = $2 or user_id = $2)`,
+      `with gone as (
+         delete from account_members
+          where id = $1 and (account_id = $2 or user_id = $2)
+          returning account_id, user_id
+       ), known as (
+         insert into account_known_people (account_id, user_id)
+         select account_id, user_id from gone where user_id is not null
+         on conflict (account_id, user_id) do update set seen_at = now()
+       )
+       select 1 from gone`,
       [req.params.id, req.user.id],
     );
     if (!rowCount) throw new HttpError(404, 'Não encontrado');
@@ -213,7 +268,13 @@ function mountAccount(app, { pool, authed, wrap, HttpError }) {
   /// Sai da conta de outra pessoa e volta a usar a própria.
   app.post('/account/leave', authed, wrap(async (req, res) => {
     await pool.query(
-      `delete from account_members where user_id = $1 and status = 'active'`,
+      `with gone as (
+         delete from account_members where user_id = $1 and status = 'active'
+          returning account_id, user_id
+       )
+       insert into account_known_people (account_id, user_id)
+       select account_id, user_id from gone
+       on conflict (account_id, user_id) do update set seen_at = now()`,
       [req.user.id],
     );
     res.json(await state(req.user.id));
@@ -253,6 +314,11 @@ function mountAccount(app, { pool, authed, wrap, HttpError }) {
         `update account_members set status = 'active', user_id = $2, accepted_at = now()
           where id = $1`,
         [inv.id, req.user.id],
+      );
+      await c.query(
+        `insert into account_known_people (account_id, user_id) values ($1, $2)
+         on conflict (account_id, user_id) do update set seen_at = now()`,
+        [inv.account_id, req.user.id],
       );
     });
     res.json(await state(req.user.id));

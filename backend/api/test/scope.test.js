@@ -13,6 +13,12 @@ test('normScope', () => {
   assert.deepEqual(normScope({ cards: ['c1', 'c1'], accounts: [] }), { cards: ['c1'], accounts: [] });
   assert.throws(() => normScope({ cards: [], accounts: [] }), /ao menos um/);
   assert.throws(() => normScope({ cards: 'c1' }), /inválido/);
+  assert.deepEqual(normScope({ categories: ['food'] }), { cards: [], accounts: [], categories: ['food'] });
+  assert.deepEqual(normScope({ shared: { all: true, groups: ['g'] } }), { cards: [], accounts: [], shared: { all: true } });
+  assert.deepEqual(normScope({ holders: ['dep'], shared: { expenses: ['e1'] } }), {
+    cards: [], accounts: [], holders: ['dep'], shared: { groups: [], expenses: ['e1'] },
+  });
+  assert.throws(() => normScope({ shared: { groups: [] } }), /ao menos uma/);
 });
 
 const url = process.env.TEST_DATABASE_URL;
@@ -137,5 +143,74 @@ test('acesso limitado a cartões e contas', { skip: !url && 'TEST_DATABASE_URL n
       body: { scope: { cards: ['xp'] } },
     });
     assert.deepEqual(await ids(ana.token), ['cards/xp', 'categories/food', 'invoicePayments/p1', 'transactions/t2']);
+  });
+
+  await t.test('categorias, dependentes e despesas compartilhadas', async () => {
+    const ivoId = (await call('GET', '/me', { token: ivo.token })).body.user.id;
+    await push(ivo.token, [
+      { coll: 'transactions', id: 'c1', data: { id: 'c1', cardId: 'nubank', categoryId: 'pet' } },
+      { coll: 'transactions', id: 'h1', data: { id: 'h1', cardId: 'nubank', holderId: 'dep_tiago' } },
+      { coll: 'transactions', id: 's1', data: { id: 's1', accountId: 'caixa' } },
+      { coll: 'transactions', id: 's2', data: { id: 's2', accountId: 'caixa' } },
+      { coll: 'recurringTransactions', id: 'r1', data: { id: 'r1', accountId: 'caixa' } },
+    ]);
+    const g = (await pool.query(
+      `insert into share_groups (owner_id, name) values ($1, 'Casa'), ($1, 'Viagem') returning id`,
+      [ivoId],
+    )).rows.map((r) => r.id);
+    const e = (await pool.query(
+      `insert into share_expenses (group_id, owner_id, category_name, description, total, date, source_key)
+       values ($1, $3, 'Luz', 'Luz', 100, '2026-11-01', 's1'),
+              ($2, $3, 'Hotel', 'Hotel', 500, '2026-11-02', 's2'),
+              ($1, $3, 'Mercado', 'Mercado', 80, '2026-11-03', null)
+       returning id`,
+      [g[0], g[1], ivoId],
+    )).rows.map((r) => r.id);
+    await pool.query(
+      `insert into share_recurrences (group_id, owner_id, source_rule_id, description) values ($1, $2, 'r1', 'Aluguel')`,
+      [g[0], ivoId],
+    );
+    await push(ivo.token, [
+      { coll: 'transactions', id: `sh_rr_${e[2]}_ana`, data: { id: `sh_rr_${e[2]}_ana` } },
+    ]);
+    const scope = async (sc) => {
+      const r = await call('PATCH', `/account/members/${memberId}`, { token: ivo.token, body: { scope: sc } });
+      assert.equal(r.status, 200);
+      return ids(ana.token);
+    };
+    // Categoria: o lançamento e o cartão dele (sem os outros do cartão).
+    assert.deepEqual(await scope({ categories: ['pet'] }), ['cards/nubank', 'categories/food', 'transactions/c1']);
+    // Dependente ("Quem usou").
+    assert.deepEqual(await scope({ holders: ['dep_tiago'] }), ['cards/nubank', 'categories/food', 'transactions/h1']);
+    // Só um grupo: compra de origem, recorrência e lançamento derivado.
+    assert.deepEqual(await scope({ shared: { groups: [g[0]] } }), [
+      'accounts/caixa', 'categories/food', 'recurringTransactions/r1', 'transactions/s1', `transactions/sh_rr_${e[2]}_ana`,
+    ]);
+    // Uma compra específica.
+    assert.deepEqual(await scope({ shared: { expenses: [e[1]] } }), ['accounts/caixa', 'categories/food', 'transactions/s2']);
+    // Todas as compartilhadas.
+    const all = await scope({ shared: { all: true } });
+    for (const x of ['transactions/s1', 'transactions/s2', 'recurringTransactions/r1']) assert.ok(all.includes(x), x);
+    assert.ok(!all.includes('transactions/c1'));
+    // Grava só o que continua visível.
+    const r = await push(ana.token, [
+      { coll: 'transactions', id: 's1', data: { id: 's1', accountId: 'caixa', paid: true } },
+      { coll: 'transactions', id: 'c1', data: { id: 'c1', cardId: 'nubank', categoryId: 'food' } },
+      { coll: 'accounts', id: 'caixa', data: { id: 'caixa', name: 'X' } },
+    ]);
+    assert.equal(r.body.saved, 1);
+  });
+
+  await t.test('remover mantém o cadastro e a pessoa aparece para reconvidar', async () => {
+    assert.deepEqual((await call('GET', '/account/people', { token: ivo.token })).body.people, []);
+    const del = await call('DELETE', `/account/members/${memberId}`, { token: ivo.token });
+    assert.equal(del.status, 200);
+    assert.equal((await call('GET', '/me', { token: ana.token })).status, 200);
+    const people = (await call('GET', '/account/people', { token: ivo.token })).body.people;
+    assert.deepEqual(people.map((p) => p.email), ['ana@x.com']);
+    // Quem não tem relação não aparece; o administrador (Ivo) vê todos.
+    await signup('Zé', 'ze@x.com');
+    assert.deepEqual((await call('GET', '/account/people', { token: ana.token })).body.people, []);
+    assert.equal((await call('GET', '/account/people', { token: ivo.token })).body.people.length, 2);
   });
 });

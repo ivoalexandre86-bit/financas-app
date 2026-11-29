@@ -379,6 +379,15 @@ create unique index if not exists account_members_active_user
   on account_members (user_id) where status = 'active';
 create index if not exists account_members_email on account_members (email);
 
+-- Pessoas com quem o dono já dividiu a conta (continua depois de remover),
+-- para convidar de novo escolhendo da lista.
+create table if not exists account_known_people (
+  account_id uuid not null references users (id) on delete cascade,
+  user_id    uuid not null references users (id) on delete cascade,
+  seen_at    timestamptz not null default now(),
+  primary key (account_id, user_id)
+);
+
 -- Dono dos dados que o usuário enxerga: a conta em que entrou ou a própria.
 create or replace function data_owner(u uuid) returns uuid
 language sql stable as $$
@@ -432,18 +441,72 @@ language sql stable as $$
    limit 1
 $$;
 
+-- Lançamento (transação, recorrência, parcelamento) liberado pelo escopo s?
+-- Além de cartões e contas, o escopo pode liberar categorias, dependentes
+-- ("Quem usou") e despesas compartilhadas: todas, por grupo ou compras
+-- específicas (share_expenses.id). Uma despesa compartilhada aparece no
+-- orçamento do dono como a compra de origem (source_key = id da transação),
+-- a recorrência de origem (share_recurrences.source_rule_id) ou os
+-- lançamentos derivados sh_pr_/sh_rr_/sh_pp_/sh_rp_.
+create or replace function scope_entry(u uuid, s jsonb, c text, i text, d jsonb) returns boolean
+language sql stable as $$
+  select
+    coalesce(s->'cards' ? (d->>'cardId'), false)
+    or coalesce(s->'accounts' ? (d->>'accountId'), false)
+    or coalesce(s->'accounts' ? (d->>'destinationAccountId'), false)
+    or coalesce(s->'categories' ? (d->>'categoryId'), false)
+    or coalesce(s->'holders' ? (d->>'holderId'), false)
+    or (s ? 'shared' and c = 'transactions' and exists (
+      select 1 from share_expenses e
+       where e.deleted_at is null
+         and (coalesce((s->'shared'->>'all')::boolean, false)
+              or coalesce(s->'shared'->'groups' ? e.group_id::text, false)
+              or coalesce(s->'shared'->'expenses' ? e.id::text, false))
+         and ((e.owner_id = data_owner(u) and e.source_key = i)
+              or i = 'sh_pr_' || e.id::text
+              or (i like 'sh\_rr\_%' and i like 'sh\_rr\_' || e.id::text || '\_%')
+              or ((i like 'sh\_pp\_%' or i like 'sh\_rp\_%') and exists (
+                    select 1 from share_payments p
+                     where p.expense_id = e.id and substr(i, 7) = p.id::text)))))
+    or (s ? 'shared' and c = 'recurringTransactions' and exists (
+      select 1 from share_recurrences r
+       where r.canceled_at is null and r.owner_id = data_owner(u) and r.source_rule_id = i
+         and (coalesce((s->'shared'->>'all')::boolean, false)
+              or coalesce(s->'shared'->'groups' ? r.group_id::text, false))))
+$$;
+
+-- Só cartões e contas foram liberados (o caso antigo, mais barato)?
+create or replace function scope_only_cards(s jsonb) returns boolean
+language sql immutable as $$
+  select not (s ? 'categories' or s ? 'holders' or s ? 'shared')
+$$;
+
 -- O usuário u enxerga este documento do orçamento em que está?
+-- Cartões e contas aparecem se foram liberados ou se algum lançamento
+-- liberado (por categoria, dependente ou compartilhada) é deles, para o app
+-- saber o fechamento e o vencimento da fatura; os outros lançamentos do
+-- cartão continuam ocultos.
 create or replace function doc_visible(u uuid, c text, i text, d jsonb) returns boolean
 language sql stable as $$
   select case
     when s is null then true
-    when c = 'accounts' then coalesce(s->'accounts' ? i, false)
-    when c = 'cards' then coalesce(s->'cards' ? i, false)
+    when c = 'accounts' then coalesce(s->'accounts' ? i, false) or (
+      not scope_only_cards(s) and exists (
+        select 1 from app_docs x
+         where x.user_id = data_owner(u) and not x.deleted
+           and x.coll in ('transactions', 'recurringTransactions', 'installmentGroups')
+           and (x.data->>'accountId' = i or x.data->>'destinationAccountId' = i)
+           and scope_entry(u, s, x.coll, x.id, x.data)))
+    when c = 'cards' then coalesce(s->'cards' ? i, false) or (
+      not scope_only_cards(s) and exists (
+        select 1 from app_docs x
+         where x.user_id = data_owner(u) and not x.deleted
+           and x.coll in ('transactions', 'recurringTransactions', 'installmentGroups')
+           and x.data->>'cardId' = i
+           and scope_entry(u, s, x.coll, x.id, x.data)))
     when c = 'categories' then true
     when c in ('transactions', 'recurringTransactions', 'installmentGroups') then
-      coalesce(s->'cards' ? (d->>'cardId'), false)
-      or coalesce(s->'accounts' ? (d->>'accountId'), false)
-      or coalesce(s->'accounts' ? (d->>'destinationAccountId'), false)
+      scope_entry(u, s, c, i, d)
     when c = 'invoicePayments' then coalesce(s->'cards' ? (d->>'cardId'), false)
     else false
   end
