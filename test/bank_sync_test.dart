@@ -362,4 +362,29 @@ void main() {
     expect(a.transactions.single.id, b.transactions.single.id);
     expect(a.externals.single.id, b.externals.single.id);
   });
+
+  test('conexão de demonstração antiga sai sozinha com o provedor real', () async {
+    final demo = OpenFinanceConnection(
+      id: 'ofc_demo',
+      providerId: 'sandbox',
+      institutionName: 'Bradesco',
+      consentStatus: ConsentStatus.active,
+      linkedAccountId: 'acc_app',
+    );
+    final ext = ExternalTransaction(
+      id: 'ext_demo',
+      connectionId: 'ofc_demo',
+      externalId: 'ofc_demo-0',
+      date: day(1),
+      signedAmount: const Money(-6480),
+      description: 'IFOOD *RESTAURANTE',
+    );
+    await repo.write([
+      WriteOp.put(Coll.openFinanceConnections, demo.id, demo.toJson()),
+      WriteOp.put(Coll.externalTransactions, ext.id, ext.toJson()),
+    ]);
+    await connect();
+    expect(fc.connections.map((c) => c.id), ['ofc_1']);
+    expect(fc.externalTransactions, isEmpty);
+  });
 }

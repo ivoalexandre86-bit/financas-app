@@ -5,4 +5,5 @@ Future<String?> openPluggyConnect(
   String connectToken, {
   bool dark = false,
   String? updateItem,
+  int? connectorId,
 }) => throw UnsupportedError('Janela Pluggy disponível só na versão web');

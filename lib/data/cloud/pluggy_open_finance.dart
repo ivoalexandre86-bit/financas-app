@@ -83,6 +83,17 @@ class PluggyOpenFinanceProvider extends OpenFinanceProvider {
   }
 
   @override
+  Future<({String token, int? connectorId, bool? meuPluggy})>
+  connectSession() async {
+    final r = await api.post('openfinance/connect-token');
+    return (
+      token: r['connectToken'] as String,
+      connectorId: (r['connectorId'] as num?)?.toInt(),
+      meuPluggy: r['meuPluggyAvailable'] as bool?,
+    );
+  }
+
+  @override
   Future<String> connectToken() async =>
       (await api.post('openfinance/connect-token'))['connectToken'] as String;
 

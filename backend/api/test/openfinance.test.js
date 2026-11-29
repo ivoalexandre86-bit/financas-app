@@ -51,8 +51,11 @@ test('Open Finance automático', { skip: !url && 'TEST_DATABASE_URL não definid
   const pluggy = {
     createConnectToken: async (clientUserId, opts) => {
       bank.calls.push(['token', clientUserId, opts]);
+      if (bank.rejectWebhook && opts.webhookUrl) throw new PluggyError(400, 'webhookUrl inválido');
       return 'tok';
     },
+    listConnectors: async ({ name }) =>
+      bank.meuPluggy ? [{ id: 200, name: 'MeuPluggy' }].filter((c) => c.name === name) : [],
     getItem: async (id) => {
       if (id !== ITEM) throw new PluggyError(404, 'not found');
       return bank.item;
@@ -116,6 +119,20 @@ test('Open Finance automático', { skip: !url && 'TEST_DATABASE_URL não definid
   });
 
   let cursor;
+  await t.test('janela já abre no Meu Pluggy; sem o conector liberado, avisa', async () => {
+    let r = await call('POST', '/openfinance/connect-token', { token: owner.token, body: {} });
+    assert.deepEqual([r.body.connectorId, r.body.meuPluggyAvailable], [null, false]);
+    bank.meuPluggy = true;
+    r = await call('POST', '/openfinance/connect-token', { token: owner.token, body: {} });
+    assert.deepEqual([r.body.connectToken, r.body.connectorId, r.body.meuPluggyAvailable], ['tok', 200, true]);
+    // Aplicação que recusa o webhookUrl: o token sai sem ele.
+    bank.rejectWebhook = true;
+    r = await call('POST', '/openfinance/connect-token', { token: owner.token, body: {} });
+    assert.equal(r.status, 200);
+    assert.deepEqual(bank.calls.at(-1), ['token', owner.user.id, { itemId: undefined, webhookUrl: undefined }]);
+    bank.rejectWebhook = false;
+  });
+
   await t.test('primeira leitura busca na Pluggy, inclui o agendado (futuro) e devolve cursor', async () => {
     const r = await read(owner.token);
     assert.equal(r.status, 200);

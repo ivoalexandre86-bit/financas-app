@@ -94,6 +94,11 @@ function createPluggy({ clientId, clientSecret, baseUrl = DEFAULT_BASE, fetch: f
         },
       }),
     getPaymentRequest: (id) => request('GET', `/payments/requests/${encodeURIComponent(id)}`),
+    /** Conectores liberados para a aplicação (ex.: name=MeuPluggy). */
+    async listConnectors(query = {}) {
+      const r = await request('GET', '/connectors', { query });
+      return r.results ?? [];
+    },
     getItem: (id) => request('GET', `/items/${encodeURIComponent(id)}`),
     /// Pede à Pluggy uma atualização da conexão agora (corpo vazio usa o
     /// consentimento já dado). Também grava o endereço do webhook.
