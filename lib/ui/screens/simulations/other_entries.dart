@@ -4,10 +4,14 @@ import 'package:provider/provider.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
 import '../../../core/money.dart';
+import '../../../data/auth_service.dart';
+import '../../../data/cloud/account_api.dart';
 import '../../../domain/engine/other_entries_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/other_entry.dart';
+import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
+import '../account/account_members_screen.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -540,11 +544,16 @@ class _MonthLine extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // Cadastro de pessoas
 
-Future<void> editPersons(BuildContext context) async {
+Future<void> editPersons(BuildContext context, {AccountApi? api}) async {
   final fc = context.read<FinanceController>();
+  final me = Provider.of<AuthController?>(context, listen: false)?.user;
   final r = await showDialog<List<Person>>(
     context: context,
-    builder: (_) => _PersonsDialog(people: fc.people),
+    builder: (_) => PersonsDialog(
+      people: fc.people,
+      api: api ?? accountApiOf(context),
+      me: me,
+    ),
   );
   if (r == null || !context.mounted) return;
   final used = {
@@ -569,15 +578,22 @@ Future<void> editPersons(BuildContext context) async {
   await runAction(context, () => fc.savePeople(r));
 }
 
-class _PersonsDialog extends StatefulWidget {
+/// Cadastro das pessoas das Outras despesas. Cada pessoa pode ser só um
+/// nome ou ficar vinculada a um usuário do sistema (alguém com login no app,
+/// como o dono da conta e as pessoas da conta).
+class PersonsDialog extends StatefulWidget {
   final List<Person> people;
-  const _PersonsDialog({required this.people});
+
+  /// Nulo sem a conta na nuvem: aí só dá para cadastrar nomes.
+  final AccountApi? api;
+  final AppUser? me;
+  const PersonsDialog({super.key, required this.people, this.api, this.me});
 
   @override
-  State<_PersonsDialog> createState() => _PersonsDialogState();
+  State<PersonsDialog> createState() => _PersonsDialogState();
 }
 
-class _PersonsDialogState extends State<_PersonsDialog> {
+class _PersonsDialogState extends State<PersonsDialog> {
   late final rows = [
     for (final p in widget.people)
       (p, TextEditingController(text: p.name), FocusNode()),
@@ -587,24 +603,85 @@ class _PersonsDialogState extends State<_PersonsDialog> {
       if (p.isMe) p.id,
   };
 
+  /// Vínculo de cada linha com um usuário do sistema (id da pessoa → usuário).
+  late final links = <String, KnownPerson>{
+    for (final p in widget.people)
+      if (p.userId != null) p.id: KnownPerson(p.userId!, p.name, p.email ?? ''),
+  };
+
+  Future<List<KnownPerson>>? _users;
+
   @override
   void initState() {
     super.initState();
     if (rows.isEmpty) _add();
   }
 
-  void _add() {
+  void _add({KnownPerson? user}) {
     final f = FocusNode();
+    final p = Person(
+      id: newId('pp_'),
+      name: '',
+      color: simColors[rows.length % simColors.length],
+    );
     rows.add((
-      Person(
-        id: newId('pp_'),
-        name: '',
-        color: simColors[rows.length % simColors.length],
-      ),
-      TextEditingController(),
+      p,
+      TextEditingController(text: user == null ? '' : _nameOf(user)),
       f,
     ));
-    WidgetsBinding.instance.addPostFrameCallback((_) => f.requestFocus());
+    if (user != null) {
+      links[p.id] = user;
+      if (user.userId == widget.me?.id) {
+        isMe
+          ..clear()
+          ..add(p.id);
+      }
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => f.requestFocus());
+    }
+  }
+
+  static String _nameOf(KnownPerson u) => u.name.isEmpty ? u.email : u.name;
+
+  /// Escolhe um usuário do sistema que ainda não está vinculado.
+  Future<KnownPerson?> _pickUser({String? exceptRow}) {
+    final api = widget.api!;
+    _users ??= systemUsers(api, widget.me);
+    final users = _users!;
+    return showDialog<KnownPerson>(
+      context: context,
+      builder: (_) => KnownPeopleDialog(
+        load: () => users,
+        title: 'Usuário do sistema',
+        emptyText:
+            'Nenhum usuário encontrado. Aparecem aqui você, as pessoas da '
+            'conta e quem já divide despesas com você.',
+        exclude: {
+          for (final e in links.entries)
+            if (e.key != exceptRow) e.value.userId,
+        },
+      ),
+    );
+  }
+
+  Future<void> _addUser() async {
+    final u = await _pickUser();
+    if (u == null || !mounted) return;
+    setState(() => _add(user: u));
+  }
+
+  Future<void> _link(Person p, TextEditingController name) async {
+    final u = await _pickUser(exceptRow: p.id);
+    if (u == null || !mounted) return;
+    setState(() {
+      links[p.id] = u;
+      if (name.text.trim().isEmpty) name.text = _nameOf(u);
+      if (u.userId == widget.me?.id) {
+        isMe
+          ..clear()
+          ..add(p.id);
+      }
+    });
   }
 
   @override
@@ -618,10 +695,11 @@ class _PersonsDialogState extends State<_PersonsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final canLink = widget.api != null;
     return AlertDialog(
       title: const Text('Pessoas'),
       content: SizedBox(
-        width: 420,
+        width: 460,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -629,7 +707,9 @@ class _PersonsDialogState extends State<_PersonsDialog> {
             children: [
               Text(
                 'Quem divide as despesas com você. Marque "Sou eu" na sua '
-                'própria linha: a sua parte não é cobrada.',
+                'própria linha: a sua parte não é cobrada.'
+                '${canLink ? ' Use o ícone de vínculo para ligar a pessoa a '
+                          'um usuário do sistema (alguém com login no app).' : ''}',
                 style: context.text.bodySmall,
               ),
               const SizedBox(height: 8),
@@ -643,7 +723,13 @@ class _PersonsDialogState extends State<_PersonsDialog> {
                         key: ValueKey('oe-person-name-$i'),
                         controller: r.$2,
                         focusNode: r.$3,
-                        decoration: const InputDecoration(labelText: 'Nome'),
+                        decoration: InputDecoration(
+                          labelText: 'Nome',
+                          helperText: links[r.$1.id] == null
+                              ? null
+                              : 'Usuário: ${links[r.$1.id]!.email}',
+                          helperMaxLines: 2,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -655,22 +741,50 @@ class _PersonsDialogState extends State<_PersonsDialog> {
                         if (v) isMe.add(r.$1.id);
                       }),
                     ),
+                    if (canLink || links[r.$1.id] != null)
+                      links[r.$1.id] == null
+                          ? IconButton(
+                              key: ValueKey('oe-person-link-$i'),
+                              tooltip: 'Vincular a usuário do sistema',
+                              icon: const Icon(Icons.link),
+                              onPressed: () => _link(r.$1, r.$2),
+                            )
+                          : IconButton(
+                              key: ValueKey('oe-person-unlink-$i'),
+                              tooltip:
+                                  'Desvincular de ${links[r.$1.id]!.email}',
+                              icon: const Icon(Icons.link_off),
+                              onPressed: () =>
+                                  setState(() => links.remove(r.$1.id)),
+                            ),
                     IconButton(
                       tooltip: 'Remover',
                       icon: const Icon(Icons.delete_outline),
-                      onPressed: () => setState(() => rows.removeAt(i)),
+                      onPressed: () => setState(() {
+                        links.remove(r.$1.id);
+                        rows.removeAt(i);
+                      }),
                     ),
                   ],
                 ),
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('oe-person-add'),
-                  onPressed: () => setState(_add),
-                  icon: const Icon(Icons.person_add_alt),
-                  label: const Text('Adicionar pessoa'),
-                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey('oe-person-add'),
+                    onPressed: () => setState(_add),
+                    icon: const Icon(Icons.person_add_alt),
+                    label: const Text('Adicionar pessoa'),
+                  ),
+                  if (canLink)
+                    TextButton.icon(
+                      key: const ValueKey('oe-person-add-user'),
+                      onPressed: _addUser,
+                      icon: const Icon(Icons.manage_accounts_outlined),
+                      label: const Text('Adicionar usuário do sistema'),
+                    ),
+                ],
               ),
             ],
           ),
@@ -686,10 +800,15 @@ class _PersonsDialogState extends State<_PersonsDialog> {
           onPressed: () => Navigator.pop(context, [
             for (final r in rows)
               if (r.$2.text.trim().isNotEmpty)
-                r.$1.copyWith(
-                  name: r.$2.text.trim(),
-                  isMe: isMe.contains(r.$1.id),
-                ),
+                r.$1
+                    .copyWith(
+                      name: r.$2.text.trim(),
+                      isMe: isMe.contains(r.$1.id),
+                    )
+                    .linkedTo(
+                      links[r.$1.id]?.userId,
+                      email: links[r.$1.id]?.email,
+                    ),
           ]),
           child: const Text('Salvar'),
         ),
@@ -1254,7 +1373,29 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
                             for (final p in fc.people)
                               DropdownMenuItem(
                                 value: p.id,
-                                child: Text(p.isMe ? '${p.name} (eu)' : p.name),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        p.isMe ? '${p.name} (eu)' : p.name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (p.isUser) ...[
+                                      const SizedBox(width: 4),
+                                      Tooltip(
+                                        message:
+                                            'Usuário do sistema: '
+                                            '${p.email ?? ''}',
+                                        child: const Icon(
+                                          Icons.verified_user_outlined,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ),
                           ],
                           onChanged: (v) => setState(() => r.personId = v),

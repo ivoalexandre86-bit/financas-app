@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/cloud/account_api.dart';
+import '../../../data/auth_service.dart';
 import '../../../data/cloud/cloud_auth_service.dart';
 import '../../../data/cloud/cloud_finance_repository.dart';
 import '../../../state/auth_controller.dart';
@@ -193,7 +194,7 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
     if (api == null) return;
     final picked = await showDialog<KnownPerson>(
       context: context,
-      builder: (_) => _PeopleDialog(load: api.people),
+      builder: (_) => KnownPeopleDialog(load: api.people),
     );
     if (picked == null || !mounted) return;
     setState(() => _email.text = picked.email);
@@ -543,20 +544,59 @@ class _AccountInvitePromptState extends State<AccountInvitePrompt> {
 }
 
 /// Lista (com busca) das pessoas já cadastradas que posso convidar.
-class _PeopleDialog extends StatefulWidget {
-  final Future<List<KnownPerson>> Function() load;
-  const _PeopleDialog({required this.load});
-  @override
-  State<_PeopleDialog> createState() => _PeopleDialogState();
+/// Usuários do sistema que posso vincular a uma pessoa das Outras despesas:
+/// eu, as pessoas da conta (dono, quem entrou e convidados já cadastrados) e
+/// as pessoas já conhecidas ([AccountApi.people]). Sem repetições.
+Future<List<KnownPerson>> systemUsers(AccountApi api, AppUser? me) async {
+  final out = <String, KnownPerson>{};
+  if (me != null && !me.isDemo) {
+    out[me.id] = KnownPerson(me.id, me.name, me.email);
+  }
+  try {
+    final s = await api.state();
+    for (final m in s.members) {
+      final id = m.userId;
+      if (id == null || out.containsKey(id)) continue;
+      out[id] = KnownPerson(id, m.name ?? '', m.email);
+    }
+  } catch (_) {
+    // Sem a lista da conta, ainda mostra os conhecidos.
+  }
+  for (final p in await api.people()) {
+    out.putIfAbsent(p.userId, () => p);
+  }
+  return out.values.toList();
 }
 
-class _PeopleDialogState extends State<_PeopleDialog> {
+/// Lista pesquisável de usuários do sistema; devolve o escolhido.
+class KnownPeopleDialog extends StatefulWidget {
+  final Future<List<KnownPerson>> Function() load;
+  final String title;
+  final String emptyText;
+
+  /// Usuários que não podem ser escolhidos (já vinculados).
+  final Set<String> exclude;
+  const KnownPeopleDialog({
+    super.key,
+    required this.load,
+    this.title = 'Pessoa já cadastrada',
+    this.emptyText =
+        'Nenhuma pessoa encontrada. Aparecem aqui quem já '
+        'usou a sua conta, quem você convidou pelo WhatsApp '
+        'e quem divide despesas com você.',
+    this.exclude = const {},
+  });
+  @override
+  State<KnownPeopleDialog> createState() => _PeopleDialogState();
+}
+
+class _PeopleDialogState extends State<KnownPeopleDialog> {
   late final Future<List<KnownPerson>> _people = widget.load();
   String _q = '';
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Pessoa já cadastrada'),
+    title: Text(widget.title),
     content: SizedBox(
       width: 460,
       height: 420,
@@ -568,7 +608,10 @@ class _PeopleDialogState extends State<_PeopleDialog> {
             return const Center(child: CircularProgressIndicator());
           }
           final q = _q.trim().toLowerCase();
-          final list = snap.data!
+          final all = snap.data!
+              .where((p) => !widget.exclude.contains(p.userId))
+              .toList();
+          final list = all
               .where(
                 (p) =>
                     q.isEmpty ||
@@ -589,12 +632,10 @@ class _PeopleDialogState extends State<_PeopleDialog> {
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: snap.data!.isEmpty
-                    ? const Center(
+                child: all.isEmpty
+                    ? Center(
                         child: Text(
-                          'Nenhuma pessoa encontrada. Aparecem aqui quem já '
-                          'usou a sua conta, quem você convidou pelo WhatsApp '
-                          'e quem divide despesas com você.',
+                          widget.emptyText,
                           textAlign: TextAlign.center,
                         ),
                       )

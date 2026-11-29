@@ -3,23 +3,43 @@ import 'enums.dart';
 
 /// Pessoa cadastrada para dividir despesas (cadastro geral do app).
 /// [isMe] marca o próprio usuário: a parte dele não gera cobrança.
+/// [userId]/[email] vinculam a pessoa a um usuário do sistema (alguém com
+/// login no app, como o dono da conta); nulos = só um nome.
 class Person {
   final String id;
   final String name;
   final int color;
   final bool isMe;
+  final String? userId;
+  final String? email;
   const Person({
     required this.id,
     required this.name,
     this.color = 0xFF1565C0,
     this.isMe = false,
+    this.userId,
+    this.email,
   });
+
+  bool get isUser => userId != null;
 
   Person copyWith({String? name, int? color, bool? isMe}) => Person(
     id: id,
     name: name ?? this.name,
     color: color ?? this.color,
     isMe: isMe ?? this.isMe,
+    userId: userId,
+    email: email,
+  );
+
+  /// Vincula a um usuário do sistema ([userId] nulo desfaz o vínculo).
+  Person linkedTo(String? userId, {String? email}) => Person(
+    id: id,
+    name: name,
+    color: color,
+    isMe: isMe,
+    userId: userId,
+    email: userId == null ? null : email,
   );
 
   Map<String, Object?> toJson() => {
@@ -27,6 +47,8 @@ class Person {
     'name': name,
     'color': color,
     'isMe': isMe,
+    if (userId != null) 'userId': userId,
+    if (userId != null && email != null) 'email': email,
   };
 
   factory Person.fromJson(Map<String, Object?> j) => Person(
@@ -34,6 +56,8 @@ class Person {
     name: j['name'] as String? ?? '',
     color: (j['color'] as num?)?.toInt() ?? 0xFF1565C0,
     isMe: j['isMe'] as bool? ?? false,
+    userId: j['userId'] as String?,
+    email: j['email'] as String?,
   );
 }
 
