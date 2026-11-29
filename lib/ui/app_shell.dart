@@ -35,6 +35,7 @@ import 'screens/recurring/recurring_screen.dart';
 import 'screens/rules/category_rules_screen.dart';
 import 'screens/settings/lock_screen.dart';
 import 'screens/settings/settings_screen.dart';
+import 'screens/settings/whatsapp_screen.dart';
 import 'screens/simulations/simulations_screen.dart';
 import 'screens/subscriptions/subscriptions_screen.dart';
 import 'screens/transactions/entries_screen.dart';
@@ -300,6 +301,14 @@ const menuGroups = <MenuGroup>[
       'Calendário',
       CalendarScreen(),
     ),
+    // Fontes automáticas de lançamentos: o bot do WhatsApp e o banco.
+    MenuDest('whatsapp', Icons.chat_outlined, 'WhatsApp', WhatsAppMenuPage()),
+    MenuDest(
+      'open-finance',
+      Icons.hub_outlined,
+      'Open Finance',
+      OpenFinanceScreen(),
+    ),
   ]),
   MenuGroup(
     'wallet',
@@ -402,12 +411,6 @@ const menuGroups = <MenuGroup>[
       CategoryRulesScreen(),
     ),
     MenuDest(
-      'open-finance',
-      Icons.hub_outlined,
-      'Open Finance',
-      OpenFinanceScreen(),
-    ),
-    MenuDest(
       'users',
       Icons.manage_accounts_outlined,
       'Usuários',
@@ -448,7 +451,10 @@ final defaultMenuSections = <MenuSection>[
 List<MenuGroup> resolveMenuGroups(List<Object?>? layout) {
   if (layout == null) return menuGroups;
   return [
-    for (final s in MenuLayout.resolve(defaultMenuSections, layout))
+    for (final s in MenuLayout.resolve(
+      defaultMenuSections,
+      MenuLayout.migrateOpenFinanceToEntries(layout),
+    ))
       menuGroupFor(s),
   ];
 }
