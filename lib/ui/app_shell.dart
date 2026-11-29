@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../app.dart';
 import '../core/legal_links.dart';
 import '../core/money.dart';
 import '../data/growth.dart';
@@ -9,7 +8,10 @@ import '../data/invoice_link.dart';
 import '../state/auth_controller.dart';
 import '../state/finance_controller.dart';
 import '../state/shared_controller.dart';
+import 'appearance.dart';
 import 'menu_layout.dart';
+import 'theme.dart';
+import 'widgets/appearance_picker.dart';
 import 'screens/accounts/accounts_screen.dart';
 import 'screens/admin/business_screen.dart';
 import 'screens/assistant/assistant_screen.dart';
@@ -62,7 +64,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int index = 0;
-  String? _appliedTheme;
+  Appearance? _appliedLook;
   DateTime _lastRefresh = DateTime.now();
 
   /// Bloqueado pelo PIN (`null` = ainda não decidido: os dados carregando).
@@ -171,11 +173,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    if (!fc.loading && _appliedTheme != fc.data.settings.themeMode) {
-      _appliedTheme = fc.data.settings.themeMode;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => themeMode.value = parseThemeMode(_appliedTheme!),
-      );
+    if (!fc.loading) {
+      final look = Appearance.fromSettings(fc.data.settings);
+      if (_appliedLook != look) {
+        _appliedLook = look;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => appearance.value = look,
+        );
+      }
     }
     if (fc.loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -490,9 +495,6 @@ class SideMenu extends StatefulWidget {
     this.layout,
   });
 
-  static const bg = Color(0xFF343A40);
-  static const fg = Color(0xFFC2C7D0);
-  static const line = Color(0xFF4B545C);
   static const expandedWidth = 232.0;
   static const collapsedWidth = 64.0;
 
@@ -524,8 +526,10 @@ class _SideMenuState extends State<SideMenu> {
 
   @override
   Widget build(BuildContext context) {
-    const fg = SideMenu.fg;
-    const line = SideMenu.line;
+    // Testes que montam só o menu não têm o tema do app.
+    final fin = Theme.of(context).extension<FinColors>() ?? FinColors.light;
+    final fg = fin.sidebarFg;
+    final line = fin.sidebarLine;
     final user = context.watch<AuthController>().user;
     final isAdmin = user?.isAdmin ?? false;
     final name = user?.name ?? '';
@@ -536,7 +540,7 @@ class _SideMenuState extends State<SideMenu> {
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
       width: widget.expanded ? SideMenu.expandedWidth : SideMenu.collapsedWidth,
-      color: SideMenu.bg,
+      color: fin.sidebarBg,
       child: SafeArea(
         right: false,
         child: LayoutBuilder(
@@ -556,9 +560,7 @@ class _SideMenuState extends State<SideMenu> {
             }) {
               final c = color ?? (active ? Colors.white : fg);
               final tile = Material(
-                color: active
-                    ? Colors.white.withValues(alpha: 0.10)
-                    : Colors.transparent,
+                color: active ? fin.sidebarActive : Colors.transparent,
                 borderRadius: BorderRadius.circular(6),
                 child: InkWell(
                   key: key,
@@ -713,13 +715,13 @@ class _SideMenuState extends State<SideMenu> {
                     children: [
                       if (wide) ...[
                         const SizedBox(width: 16),
-                        const CircleAvatar(
+                        CircleAvatar(
                           radius: 15,
-                          backgroundColor: Color(0xFF2A78D6),
+                          backgroundColor: fin.accent,
                           child: Icon(
                             Icons.account_balance_wallet,
                             size: 16,
-                            color: Colors.white,
+                            color: inkOn(fin.accent),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -749,7 +751,7 @@ class _SideMenuState extends State<SideMenu> {
                     ],
                   ),
                 ),
-                const Divider(height: 1, color: line),
+                Divider(height: 1, color: line),
                 if (name.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -767,7 +769,7 @@ class _SideMenuState extends State<SideMenu> {
                             onTap: () => widget.onSelect('settings'),
                           ),
                   ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(horizontal: 12),
                   child: Divider(height: 1, color: line),
                 ),
@@ -781,7 +783,7 @@ class _SideMenuState extends State<SideMenu> {
                     ],
                   ),
                 ),
-                const Divider(height: 1, color: line),
+                Divider(height: 1, color: line),
                 const SizedBox(height: 8),
                 if (fc != null)
                   entry(
@@ -791,6 +793,15 @@ class _SideMenuState extends State<SideMenu> {
                         : Icons.visibility_off_outlined,
                     label: hidden ? 'Mostrar valores' : 'Ocultar valores',
                     onTap: () => fc.setHideValues(!hidden),
+                  ),
+                if (fc != null)
+                  entry(
+                    key: const ValueKey('menu-appearance'),
+                    icon: Theme.of(context).brightness == Brightness.dark
+                        ? Icons.dark_mode_outlined
+                        : Icons.light_mode_outlined,
+                    label: 'Aparência',
+                    onTap: () => showAppearanceSheet(context),
                   ),
                 if (fc?.hasPin ?? false)
                   entry(

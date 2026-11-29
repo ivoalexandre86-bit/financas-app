@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Cores semânticas adicionais (receita, despesa, superfícies de tabela).
+import 'appearance.dart';
+
+/// Cores semânticas adicionais (receita, despesa, superfícies de tabela,
+/// menu lateral).
 @immutable
 class FinColors extends ThemeExtension<FinColors> {
   final Color income;
@@ -12,6 +15,15 @@ class FinColors extends ThemeExtension<FinColors> {
   final Color gridLine;
   final Color stickyColumn;
 
+  /// Menu lateral: fundo, texto, divisórias e item ativo.
+  final Color sidebarBg;
+  final Color sidebarFg;
+  final Color sidebarLine;
+  final Color sidebarActive;
+
+  /// Cor de realce escolhida na Aparência (selos e indicadores).
+  final Color accent;
+
   const FinColors({
     required this.income,
     required this.expense,
@@ -21,6 +33,11 @@ class FinColors extends ThemeExtension<FinColors> {
     required this.subtle,
     required this.gridLine,
     required this.stickyColumn,
+    this.sidebarBg = const Color(0xFF343A40),
+    this.sidebarFg = const Color(0xFFC2C7D0),
+    this.sidebarLine = const Color(0xFF4B545C),
+    this.sidebarActive = const Color(0x1AFFFFFF),
+    this.accent = const Color(0xFF1F8F4E),
   });
 
   // Paleta das séries validada para daltonismo (ΔE ≥ 28) e contraste.
@@ -30,9 +47,9 @@ class FinColors extends ThemeExtension<FinColors> {
     positive: Color(0xFF15803D),
     negative: Color(0xFFC62828),
     warning: Color(0xFFB45309),
-    subtle: Color(0xFF6B7280),
-    gridLine: Color(0xFFE5E7EB),
-    stickyColumn: Color(0xFFFFFFFF),
+    subtle: Color(0xFF69736B),
+    gridLine: Color(0xFFE6DFD0),
+    stickyColumn: Color(0xFFFFFDF8),
   );
 
   static const dark = FinColors(
@@ -41,9 +58,31 @@ class FinColors extends ThemeExtension<FinColors> {
     positive: Color(0xFF4ADE80),
     negative: Color(0xFFF87171),
     warning: Color(0xFFFBBF24),
-    subtle: Color(0xFF9CA3AF),
-    gridLine: Color(0xFF2A2F3A),
-    stickyColumn: Color(0xFF171A21),
+    subtle: Color(0xFF8BA0B9),
+    gridLine: Color(0xFF1A2F4B),
+    stickyColumn: Color(0xFF0B1829),
+  );
+
+  FinColors withAppearance({
+    required Color sidebarBg,
+    required Color sidebarFg,
+    required Color sidebarLine,
+    required Color sidebarActive,
+    required Color accent,
+  }) => FinColors(
+    income: income,
+    expense: expense,
+    positive: positive,
+    negative: negative,
+    warning: warning,
+    subtle: subtle,
+    gridLine: gridLine,
+    stickyColumn: stickyColumn,
+    sidebarBg: sidebarBg,
+    sidebarFg: sidebarFg,
+    sidebarLine: sidebarLine,
+    sidebarActive: sidebarActive,
+    accent: accent,
   );
 
   @override
@@ -61,38 +100,75 @@ extension FinThemeX on BuildContext {
 }
 
 class AppTheme {
-  static const accent = Color(0xFF2457D6);
+  /// Cores dos estilos (iguais às do sistema de cadastros de logística).
+  static const _lightBg = Color(0xFFF7F4EC);
+  static const _lightSurface = Color(0xFFFFFDF8);
+  static const _lightSurface2 = Color(0xFFF2EEE3);
+  static const _lightLine = Color(0xFFE6DFD0);
+  static const _lightInk = Color(0xFF17231E);
+  static const _darkBg = Color(0xFF06101D);
+  static const _darkSurface = Color(0xFF0B1829);
+  static const _darkSurface2 = Color(0xFF0F2036);
+  static const _darkLine = Color(0xFF1A2F4B);
+  static const _darkInk = Color(0xFFE6EEF8);
 
-  static ThemeData light() => _build(Brightness.light);
-  static ThemeData dark() => _build(Brightness.dark);
+  /// Tema claro/escuro com as cores da [Appearance] (padrão: Verde no claro,
+  /// Ciano neon no escuro).
+  static ThemeData light([Appearance a = const Appearance()]) =>
+      _build(Brightness.light, a.resolve(dark: false));
+  static ThemeData dark([Appearance a = const Appearance()]) =>
+      _build(Brightness.dark, a.resolve(dark: true));
 
-  static ThemeData _build(Brightness b) {
+  static ThemeData _build(Brightness b, ResolvedColors c) {
     final isDark = b == Brightness.dark;
+    final surface = isDark ? _darkSurface : _lightSurface;
+    // Texto e ícones na cor principal: clareados no escuro e escurecidos no
+    // claro quando a cor escolhida não teria contraste.
+    final primary = isDark
+        ? readableOn(c.primary, surface, Colors.white, 4.5)
+        : readableOn(c.primary, surface, Colors.black, 3.0);
+    final accent = isDark
+        ? readableOn(c.accent, surface, Colors.white, 3.0)
+        : readableOn(c.accent, surface, Colors.black, 3.0);
+    final ink = isDark ? _darkInk : _lightInk;
     final scheme = ColorScheme.fromSeed(
-      seedColor: accent,
+      seedColor: c.primary,
       brightness: b,
-      primary: isDark ? const Color(0xFF7DA2FF) : accent,
-      surface: isDark ? const Color(0xFF111318) : const Color(0xFFF6F7F9),
-      onSurface: isDark ? const Color(0xFFE7E9EE) : const Color(0xFF111827),
-      surfaceContainerLowest: isDark
-          ? const Color(0xFF171A21)
-          : const Color(0xFFFFFFFF),
-      surfaceContainerLow: isDark
-          ? const Color(0xFF1B1F27)
-          : const Color(0xFFFFFFFF),
-      surfaceContainer: isDark
-          ? const Color(0xFF1F232C)
-          : const Color(0xFFF0F2F5),
-      outlineVariant: isDark
-          ? const Color(0xFF2A2F3A)
-          : const Color(0xFFE5E7EB),
+      primary: primary,
+      onPrimary: inkOn(primary),
+      secondary: accent,
+      onSecondary: inkOn(accent),
+      tertiary: accent,
+      onTertiary: inkOn(accent),
+      surface: isDark ? _darkBg : _lightBg,
+      onSurface: ink,
+      onSurfaceVariant: isDark
+          ? const Color(0xFF8BA0B9)
+          : const Color(0xFF69736B),
+      surfaceContainerLowest: surface,
+      surfaceContainerLow: surface,
+      surfaceContainer: isDark ? _darkSurface2 : _lightSurface2,
+      outlineVariant: isDark ? _darkLine : _lightLine,
+    );
+    final fin = (isDark ? FinColors.dark : FinColors.light).withAppearance(
+      sidebarBg: isDark
+          ? const Color(0xFF081424)
+          : Color.lerp(const Color(0xFF021009), c.primary, 0.78)!,
+      sidebarFg: isDark
+          ? const Color(0xFF8BA0B9)
+          : const Color(0xFFEEF4F0).withValues(alpha: 0.72),
+      sidebarLine: isDark ? _darkLine : Colors.white.withValues(alpha: 0.14),
+      sidebarActive: isDark
+          ? primary.withValues(alpha: 0.16)
+          : Colors.white.withValues(alpha: 0.13),
+      accent: accent,
     );
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       brightness: b,
       scaffoldBackgroundColor: scheme.surface,
-      extensions: [isDark ? FinColors.dark : FinColors.light],
+      extensions: [fin],
     );
     const tabular = [FontFeature.tabularFigures()];
     final text = base.textTheme.copyWith(

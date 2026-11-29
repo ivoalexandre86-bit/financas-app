@@ -9,6 +9,7 @@ import '../../../domain/models/entities.dart';
 import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
 import '../../app_shell.dart';
+import '../../appearance.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -280,12 +281,19 @@ class _BalanceHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final onHero = Colors.white;
     final muted = Colors.white.withValues(alpha: 0.75);
+    // Cor principal escurecida até o texto branco ter contraste.
+    final hero = readableOn(
+      context.colors.primary,
+      Colors.white,
+      Colors.black,
+      4.5,
+    );
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1B3FA6), Color(0xFF2457D6)],
+        gradient: LinearGradient(
+          colors: [Color.lerp(hero, Colors.black, 0.25)!, hero],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

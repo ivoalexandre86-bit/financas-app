@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app.dart';
 import '../../../core/legal_links.dart';
 import '../../../data/cloud/api_client.dart';
 import '../../../domain/models/entities.dart' show FilterStyle;
 import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
+import '../../widgets/appearance_picker.dart';
 import '../../widgets/common.dart';
 import '../referral/referral_screen.dart';
 import '../users/users_screen.dart';
@@ -31,20 +31,9 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         children: [
           _h(context, 'Aparência'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'system', label: Text('Sistema')),
-                ButtonSegment(value: 'light', label: Text('Claro')),
-                ButtonSegment(value: 'dark', label: Text('Escuro')),
-              ],
-              selected: {s.themeMode},
-              onSelectionChanged: (v) {
-                themeMode.value = parseThemeMode(v.first);
-                fc.saveSettings(s.copyWith(themeMode: v.first));
-              },
-            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: AppearancePicker(),
           ),
           _h(context, 'Privacidade'),
           SwitchListTile(
