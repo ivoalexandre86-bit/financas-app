@@ -82,11 +82,35 @@ class OpenFinanceScreen extends StatelessWidget {
     String? itemId;
     if (choice == 'window' && pluggyConnectSupported) {
       final dark = Theme.of(context).brightness == Brightness.dark;
+      ({String token, int? connectorId, bool? meuPluggy})? session;
+      final got = await runAction(
+        context,
+        () async => session = await fc.openFinance.connectSession(),
+      );
+      if (!got || session == null || !context.mounted) return;
+      if (session!.meuPluggy == false) {
+        final go = await _meuPluggyMissing(context);
+        if (!go || !context.mounted) return;
+      }
+      var opened = false;
       final ok = await runAction(context, () async {
-        final token = await fc.openFinance.connectToken();
-        itemId = await openPluggyConnect(token, dark: dark);
+        opened = true;
+        itemId = await openPluggyConnect(
+          session!.token,
+          dark: dark,
+          connectorId: session!.connectorId,
+        );
       });
-      if (!ok) return;
+      if (!ok || !context.mounted) return;
+      if (opened && itemId == null) {
+        showMessage(
+          context,
+          'A conexão não foi concluída. Na janela da Pluggy, entre com a conta do '
+          'Meu Pluggy, marque as contas e toque em Continuar até aparecer "Sucesso".',
+          error: true,
+        );
+        return;
+      }
     } else {
       if (!context.mounted) return;
       itemId = await _askItemId(context);
@@ -99,6 +123,44 @@ class OpenFinanceScreen extends StatelessWidget {
       () async => added = await fc.connectItem(id),
     );
     if (linked && context.mounted) await _connected(context, added);
+  }
+
+  /// O conector Meu Pluggy não está liberado na aplicação da Pluggy do
+  /// servidor: o administrador precisa ligar no painel. Devolve true para
+  /// abrir a janela mesmo assim (escolhendo o banco direto).
+  Future<bool> _meuPluggyMissing(BuildContext context) async {
+    final admin = context.read<AuthController>().isAdmin;
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Meu Pluggy ainda não liberado'),
+        content: Text(
+          admin
+              ? 'A aplicação da Pluggy usada pelo servidor ainda não tem o conector "MeuPluggy" ativo, '
+                    'então ele não aparece na janela.\n\n'
+                    'No painel da Pluggy, abra sua aplicação › Conectores, ative "MeuPluggy" e salve. '
+                    'Depois toque de novo em Conectar banco.'
+              : 'O Meu Pluggy ainda não foi liberado neste app. Peça ao administrador para ativá-lo.',
+        ),
+        actions: [
+          if (admin)
+            TextButton(
+              onPressed: () =>
+                  launchUrl(Uri.parse('https://dashboard.pluggy.ai/')),
+              child: const Text('Abrir painel da Pluggy'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Abrir a janela mesmo assim'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+    return r ?? false;
   }
 
   Future<void> _notConfigured(BuildContext context) {
@@ -910,8 +972,8 @@ class _ConnectGuide extends StatelessWidget {
               n: 2,
               title: 'Traga as contas para o Finanças',
               text: pluggyConnectSupported
-                  ? 'Vai abrir uma janela da Pluggy. Nela, escolha "MeuPluggy", entre '
-                        'com a mesma conta do passo 1 e marque as contas e cartões que quer ver aqui.'
+                  ? 'Vai abrir a janela do Meu Pluggy. Entre com a mesma conta do passo 1 '
+                        '(ex.: Google), marque as contas e cartões que quer ver aqui e confirme.'
                   : 'Cole o ID da conexão (Item ID) do dashboard da Pluggy.',
             ),
             FilledButton(
@@ -919,12 +981,16 @@ class _ConnectGuide extends StatelessWidget {
                 context,
                 pluggyConnectSupported ? 'window' : 'id',
               ),
-              child: const Text('Continuar'),
+              child: Text(
+                pluggyConnectSupported
+                    ? 'Conectar com o Meu Pluggy'
+                    : 'Continuar',
+              ),
             ),
             if (pluggyConnectSupported)
               TextButton(
                 onPressed: () => Navigator.pop(context, 'id'),
-                child: const Text('Tenho um ID de conexão'),
+                child: const Text('Avançado: colar ID da conexão'),
               ),
           ],
         ),

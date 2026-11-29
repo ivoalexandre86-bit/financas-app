@@ -390,6 +390,7 @@ function mountOpenFinance(app, { pool, authed, wrap, HttpError, premium, pluggy,
       return await fn();
     } catch (e) {
       if (!(e instanceof PluggyError)) throw e;
+      console.error(`Pluggy ${e.status}: ${e.message}`);
       if (e.status === 404) throw new HttpError(404, 'Conexão não encontrada na Pluggy. Confira o ID.');
       if (e.status === 401 || e.status === 403) {
         throw new HttpError(502, 'A Pluggy recusou as credenciais do servidor.');
@@ -415,6 +416,24 @@ function mountOpenFinance(app, { pool, authed, wrap, HttpError, premium, pluggy,
     return rows[0] ?? null;
   };
 
+  let meuPluggy = null; // id do conector (guardado quando encontrado)
+  const meuPluggyId = async (p) => {
+    if (meuPluggy != null) return meuPluggy;
+    try {
+      const list = await p.listConnectors({ name: 'MeuPluggy' });
+      const hit = list.find((c) => /meu\s*pluggy/i.test(String(c.name ?? '')));
+      if (!hit) {
+        console.error('Pluggy: conector MeuPluggy não liberado na aplicação');
+        return null;
+      }
+      meuPluggy = hit.id;
+      return meuPluggy;
+    } catch (e) {
+      console.error('Pluggy: falha ao listar conectores:', e.message);
+      return null;
+    }
+  };
+
   app.get('/openfinance/status', authed, (req, res) =>
     res.json({ provider: 'pluggy', configured: !!pluggy, autoSync: !!(pluggy && of.webhookUrl) }));
 
@@ -437,9 +456,30 @@ function mountOpenFinance(app, { pool, authed, wrap, HttpError, premium, pluggy,
     if (itemId && !(await itemFor(req.user.id, itemId))) {
       throw new HttpError(404, 'Conexão não encontrada');
     }
-    const token = await fromPluggy(() =>
-      p.createConnectToken(req.user.id, { itemId: itemId ?? undefined, webhookUrl: of.webhookUrl }));
-    res.json({ connectToken: token });
+    const make = (webhookUrl) =>
+      p.createConnectToken(req.user.id, { itemId: itemId ?? undefined, webhookUrl });
+    const token = await fromPluggy(async () => {
+      try {
+        return await make(of.webhookUrl);
+      } catch (e) {
+        // Aplicação que não aceita o endereço do webhook: conecta mesmo
+        // assim (a varredura periódica mantém os dados em dia).
+        if (!(e instanceof PluggyError) || e.status !== 400 || !of.webhookUrl) throw e;
+        console.error(`Pluggy recusou o webhookUrl: ${e.message}`);
+        return make(undefined);
+      }
+    });
+    // A janela já abre no Meu Pluggy (o usuário não precisa procurá-lo na
+    // lista). Sem o conector liberado na aplicação da Pluggy, avisa.
+    let connectorId = null;
+    if (!itemId && p.listConnectors) {
+      connectorId = await meuPluggyId(p);
+    }
+    res.json({
+      connectToken: token,
+      connectorId,
+      meuPluggyAvailable: itemId ? null : connectorId != null,
+    });
   }));
 
   /// Registra uma conexão (item) da Pluggy para o usuário e devolve as

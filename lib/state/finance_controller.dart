@@ -208,7 +208,37 @@ class FinanceController extends ChangeNotifier {
         // Falha na nuvem: segue com a cópia local.
       }
     }
-    if (!_disposed) _startAutoSync();
+    if (!_disposed) {
+      await _dropDemoConnections();
+      _startAutoSync();
+    }
+  }
+
+  /// Com o provedor real, as conexões de demonstração (dados simulados de
+  /// quando o app ainda não estava na nuvem) só atrapalham: saem sozinhas,
+  /// junto com as transações simuladas ainda não importadas. O que já foi
+  /// importado como lançamento continua.
+  Future<void> _dropDemoConnections() async {
+    if (openFinance.isSandbox) return;
+    final demo = [
+      for (final c in connections)
+        if (c.providerId != openFinance.id && c.providerAccountId == null) c,
+    ];
+    if (demo.isEmpty) return;
+    final ids = {for (final c in demo) c.id};
+    try {
+      await repo.write([
+        for (final c in demo) WriteOp.delete(Coll.openFinanceConnections, c.id),
+        for (final e in externalTransactions)
+          if (ids.contains(e.connectionId))
+            WriteOp.delete(Coll.externalTransactions, e.id),
+      ]);
+      connections = await repo.loadConnections();
+      externalTransactions = await repo.loadExternalTransactions();
+      notifyListeners();
+    } catch (_) {
+      // Sem conexão: tenta de novo na próxima abertura.
+    }
   }
 
   /// Corrige no orçamento as linhas geradas por "Outras despesas" que não
