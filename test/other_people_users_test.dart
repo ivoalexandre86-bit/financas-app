@@ -101,7 +101,10 @@ void main() {
     expect(find.byKey(const ValueKey('person-maria@x.com')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('person-ivo@x.com')));
     await tester.pumpAndSettle();
-    expect(find.text('Usuário: ivo@x.com'), findsOneWidget);
+    expect(
+      find.text('Usuário do sistema: ivo@x.com', findRichText: true),
+      findsOneWidget,
+    );
 
     // Vincula o "Tio" à Ana; o Ivo, já usado, não aparece de novo.
     await tester.tap(find.byKey(const ValueKey('oe-person-link-0')));
@@ -126,10 +129,16 @@ void main() {
       Person(id: 'p1', name: 'Ana', userId: 'ana', email: 'ana@x.com'),
     ]);
     expect(find.byKey(const ValueKey('oe-person-add-user')), findsNothing);
-    expect(find.text('Usuário: ana@x.com'), findsOneWidget);
+    expect(
+      find.text('Usuário do sistema: ana@x.com', findRichText: true),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('oe-person-unlink-0')));
     await tester.pumpAndSettle();
-    expect(find.text('Usuário: ana@x.com'), findsNothing);
+    expect(
+      find.text('Usuário do sistema: ana@x.com', findRichText: true),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey('oe-person-link-0')), findsNothing);
   });
 }

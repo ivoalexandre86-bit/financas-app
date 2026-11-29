@@ -693,13 +693,138 @@ class _PersonsDialogState extends State<PersonsDialog> {
     super.dispose();
   }
 
+  /// Linha de uma pessoa: avatar, nome, "Sou eu", vínculo e remover. A
+  /// vinculada fica destacada e mostra o usuário (nome e e-mail) embaixo.
+  Widget _personRow(
+    BuildContext context,
+    int i,
+    (Person, TextEditingController, FocusNode) r,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final link = links[r.$1.id];
+    final canLink = widget.api != null;
+    final initial = r.$2.text.trim().isEmpty
+        ? '?'
+        : r.$2.text.trim().characters.first.toUpperCase();
+    return Container(
+      key: ValueKey('oe-person-row-$i'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: link == null
+            ? null
+            : cs.primaryContainer.withValues(alpha: 0.35),
+        border: Border.all(
+          color: link == null ? cs.outlineVariant : cs.primary,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Badge(
+                isLabelVisible: link != null,
+                backgroundColor: cs.primary,
+                offset: const Offset(4, 18),
+                label: const Icon(Icons.link, size: 10, color: Colors.white),
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: Color(r.$1.color),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: ValueKey('oe-person-name-$i'),
+                  controller: r.$2,
+                  focusNode: r.$3,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Nome',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              FilterChip(
+                label: const Text('Sou eu'),
+                selected: isMe.contains(r.$1.id),
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) => setState(() {
+                  isMe.clear();
+                  if (v) isMe.add(r.$1.id);
+                }),
+              ),
+              if (canLink || link != null)
+                link == null
+                    ? IconButton(
+                        key: ValueKey('oe-person-link-$i'),
+                        tooltip: 'Vincular a usuário do sistema',
+                        icon: const Icon(Icons.link),
+                        onPressed: () => _link(r.$1, r.$2),
+                      )
+                    : IconButton(
+                        key: ValueKey('oe-person-unlink-$i'),
+                        tooltip: 'Desvincular de ${link.email}',
+                        icon: const Icon(Icons.link_off),
+                        onPressed: () => setState(() => links.remove(r.$1.id)),
+                      ),
+              IconButton(
+                tooltip: 'Remover',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => setState(() {
+                  links.remove(r.$1.id);
+                  rows.removeAt(i);
+                }),
+              ),
+            ],
+          ),
+          if (link != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 42, top: 6),
+              child: Row(
+                key: ValueKey('oe-person-user-$i'),
+                children: [
+                  Icon(Icons.verified_user, size: 16, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Usuário do sistema: '),
+                          TextSpan(
+                            text: link.email,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                      style: context.text.bodySmall?.copyWith(
+                        color: cs.onPrimaryContainer,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final canLink = widget.api != null;
     return AlertDialog(
       title: const Text('Pessoas'),
       content: SizedBox(
-        width: 460,
+        width: 520,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -713,60 +838,17 @@ class _PersonsDialogState extends State<PersonsDialog> {
                 style: context.text.bodySmall,
               ),
               const SizedBox(height: 8),
-              for (final (i, r) in rows.indexed)
-                Row(
-                  children: [
-                    CircleAvatar(radius: 8, backgroundColor: Color(r.$1.color)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        key: ValueKey('oe-person-name-$i'),
-                        controller: r.$2,
-                        focusNode: r.$3,
-                        decoration: InputDecoration(
-                          labelText: 'Nome',
-                          helperText: links[r.$1.id] == null
-                              ? null
-                              : 'Usuário: ${links[r.$1.id]!.email}',
-                          helperMaxLines: 2,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    FilterChip(
-                      label: const Text('Sou eu'),
-                      selected: isMe.contains(r.$1.id),
-                      onSelected: (v) => setState(() {
-                        isMe.clear();
-                        if (v) isMe.add(r.$1.id);
-                      }),
-                    ),
-                    if (canLink || links[r.$1.id] != null)
-                      links[r.$1.id] == null
-                          ? IconButton(
-                              key: ValueKey('oe-person-link-$i'),
-                              tooltip: 'Vincular a usuário do sistema',
-                              icon: const Icon(Icons.link),
-                              onPressed: () => _link(r.$1, r.$2),
-                            )
-                          : IconButton(
-                              key: ValueKey('oe-person-unlink-$i'),
-                              tooltip:
-                                  'Desvincular de ${links[r.$1.id]!.email}',
-                              icon: const Icon(Icons.link_off),
-                              onPressed: () =>
-                                  setState(() => links.remove(r.$1.id)),
-                            ),
-                    IconButton(
-                      tooltip: 'Remover',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => setState(() {
-                        links.remove(r.$1.id);
-                        rows.removeAt(i);
-                      }),
-                    ),
-                  ],
+              if (links.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '${links.length} de ${rows.length} vinculada(s) a '
+                    'usuários do sistema',
+                    key: const ValueKey('oe-person-linked-count'),
+                    style: context.text.labelMedium,
+                  ),
                 ),
+              for (final (i, r) in rows.indexed) _personRow(context, i, r),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
