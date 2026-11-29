@@ -209,7 +209,7 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
     if (!ids.length) return res.json(out);
 
     const q = (sql) => pool.query(sql, [ids]).then((r) => r.rows);
-    const [members, categories, recurrences, expenses, allocations, payments, settlements] =
+    const [members, categories, recurrences, expenses, allocations, payments, settlements, skipped] =
       await Promise.all([
         q(`select m.group_id, m.user_id, m.role, m.status, u.name, u.email
            from share_members m join users u on u.id = m.user_id
@@ -230,6 +230,11 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
            where e.group_id = any($1) and p.deleted_at is null order by p.date, p.created_at`),
         q(`select * from share_settlements where group_id = any($1) and deleted_at is null
            order by date, created_at`),
+        // Ocorrências de recorrência excluídas uma a uma ("só esta"): o app do
+        // dono não deve voltar a compartilhá-las.
+        q(`select distinct recurrence_id, source_key from share_expenses
+           where group_id = any($1) and recurrence_id is not null
+             and source_key is not null and deleted_at is not null`),
       ]);
     const by = (list, key) => {
       const m = new Map();
@@ -286,6 +291,9 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
             override: r.override,
             paused: r.paused,
             createdAt: r.created_at,
+            skippedKeys: r.owner_id === me
+              ? skipped.filter((k) => k.recurrence_id === r.id).map((k) => k.source_key)
+              : [],
           })),
         expenses: expenses
           .filter((e) => e.group_id === gid)
@@ -757,6 +765,16 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
              and source_key = $3 and deleted_at is null`,
           [groupId, userId, sourceKey],
         );
+        if (!rows.length && rec) {
+          // Ocorrência excluída do grupo ("só esta"): não volta a ser compartilhada.
+          const { rows: gone } = await c.query(
+            `select id from share_expenses where group_id = $1 and owner_id = $2
+               and source_key = $3 and recurrence_id = $4 and deleted_at is not null
+             order by deleted_at desc limit 1`,
+            [groupId, userId, sourceKey, rec.id],
+          );
+          if (gone.length) return { id: gone[0].id, created: false, skipped: true };
+        }
         if (rows.length) {
           const e = rows[0];
           // Já compartilhada: só acompanha a origem (valor, datas, descrição);
@@ -1169,22 +1187,25 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
   }));
 
   /// Encerra o compartilhamento da recorrência. Ocorrências passadas e as
-  /// que já têm pagamento ficam; as futuras sem pagamento saem.
+  /// que já têm pagamento ficam; as futuras sem pagamento saem. Com `from`
+  /// ("esta e as próximas"), saem as sem pagamento a partir dessa data.
   app.delete('/shared/recurrences/:id', authed, wrap(async (req, res) => {
     const { rows } = await pool.query('select group_id from share_recurrences where id = $1', [
       uuid(req.params.id),
     ]);
     if (!rows.length) throw notFound();
     const today = date(req.query.today ?? new Date().toISOString().slice(0, 10));
+    const from = req.query.from ? date(req.query.from) : null;
     const removed = await inGroupTx(rows[0].group_id, async (c) => {
       const { r } = await recurrenceFor(c, req.params.id, req.user.id);
       await c.query('update share_recurrences set canceled_at = now() where id = $1', [r.id]);
       const { rowCount } = await c.query(
         `update share_expenses e set deleted_at = now(), updated_at = now()
-         where e.recurrence_id = $1 and e.deleted_at is null and e.date > $2
+         where e.recurrence_id = $1 and e.deleted_at is null
+           and (case when $3::date is null then e.date > $2 else e.date >= $3 end)
            and not exists (select 1 from share_payments p
                            where p.expense_id = e.id and p.deleted_at is null)`,
-        [r.id, today],
+        [r.id, today, from],
       );
       await audit(c, r.group_id, req.user.id, 'recurrence.canceled', {
         recurrenceId: r.id,

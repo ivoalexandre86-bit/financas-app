@@ -532,18 +532,46 @@ class _ExpenseTile extends StatelessWidget {
           '${sc.groups.length > 1 ? ' · ${g.name}' : ''}',
           maxLines: 2,
         ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            MoneyText(Money(e.total)),
-            Text(
-              mine == null
-                  ? 'sem parte'
-                  : 'minha: ${Money(mine.owed).format()}',
-              style: context.text.bodySmall,
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                MoneyText(Money(e.total)),
+                Text(
+                  mine == null
+                      ? 'sem parte'
+                      : 'minha: ${Money(mine.owed).format()}',
+                  style: context.text.bodySmall,
+                ),
+                payStatusPill(context, status),
+              ],
             ),
-            payStatusPill(context, status),
+            if (canDeleteSharedExpense(g, e, me))
+              PopupMenuButton<String>(
+                tooltip: 'Mais opções',
+                onSelected: (v) {
+                  if (v == 'open') {
+                    push(context, SharedExpenseScreen(expenseId: e.id));
+                  } else if (v == 'delete') {
+                    deleteSharedExpense(context, g, e);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'open', child: Text('Abrir')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('Excluir'),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),

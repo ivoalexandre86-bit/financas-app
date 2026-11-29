@@ -439,6 +439,8 @@ class OwnerReconcile {
             recurrenceId: r.id,
           );
           final cur = byKey[key];
+          // Excluída do grupo só esta ocorrência: não volta.
+          if (cur == null && r.skippedKeys.contains(key)) continue;
           if (cur == null ? !r.paused : !s.sameAs(cur)) upserts.add(s);
         }
         // Ocorrências futuras que deixaram de existir (regra encerrada,

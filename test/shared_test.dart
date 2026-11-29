@@ -424,6 +424,39 @@ void main() {
         ],
       );
       expect(OwnerReconcile.plan(state: paused, engine: engine).$1, isEmpty);
+
+      // Ocorrência excluída do grupo ("só esta"): não volta.
+      final skipped = SharedState(
+        userId: ana,
+        groups: [
+          _group(
+            recurrences: [
+              ShareRecurrence(
+                id: 'r1',
+                ownerId: ana,
+                sourceRuleId: 'rule-net',
+                description: 'Internet',
+                createdAt: DateTime(2026, 10, 1),
+                skippedKeys: const {'r:rule-net:2026-11-05'},
+              ),
+            ],
+          ),
+        ],
+      );
+      final (ups2, _) = OwnerReconcile.plan(state: skipped, engine: engine);
+      expect(ups2.length, 12);
+      expect(
+        ups2.map((u) => u.sourceKey),
+        isNot(contains('r:rule-net:2026-11-05')),
+      );
+      expect(
+        ShareRecurrence.fromJson({
+          'id': 'r1',
+          'ownerId': ana,
+          'skippedKeys': ['r:x:2026-01-05'],
+        }).skippedKeys,
+        {'r:x:2026-01-05'},
+      );
     });
 
     test('participante comum não envia nada', () {
