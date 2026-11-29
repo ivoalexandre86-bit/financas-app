@@ -23,6 +23,7 @@ import '../accounts/accounts_screen.dart' show showAdjustBalancePicker;
 import '../projection/drilldown_screen.dart';
 import '../projection/month_closing_ui.dart' show showMonthClosingActions;
 import '../recurring/recurring_screen.dart';
+import '../shared/shared_invites.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
 
@@ -69,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onMonth: (m) => setState(() => month = m),
               ),
               const SizedBox(height: 8),
+              const SharedInvitesCard(padding: EdgeInsets.only(bottom: 12)),
               if (!hasData)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),

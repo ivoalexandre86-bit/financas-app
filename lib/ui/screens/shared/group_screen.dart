@@ -11,6 +11,7 @@ import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
 import 'payment_dialogs.dart';
 import 'shared_simulation_screen.dart';
+import 'group_grids.dart';
 import 'shared_widgets.dart';
 
 const _groupUpsell =
@@ -176,52 +177,10 @@ class GroupScreen extends StatelessWidget {
                     )
                   : null,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final m in g.members.where(
-                    (m) => m.status != 'former' || owner,
-                  ))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        child: Text(
-                          m.name.isEmpty ? '?' : m.name[0].toUpperCase(),
-                        ),
-                      ),
-                      title: Text(
-                        m.userId == sc.me ? '${m.name} (você)' : m.name,
-                      ),
-                      subtitle: Text(
-                        [
-                          m.role.label,
-                          if (!m.isActive) m.statusLabel,
-                          ?m.email,
-                        ].join(' · '),
-                      ),
-                      trailing:
-                          owner &&
-                              m.role != ShareRole.owner &&
-                              (m.isActive || m.status == 'invited')
-                          ? PopupMenuButton<String>(
-                              onSelected: (v) => _member(context, g, m, v),
-                              itemBuilder: (_) => [
-                                if (m.role != ShareRole.manager)
-                                  const PopupMenuItem(
-                                    value: 'manager',
-                                    child: Text('Tornar gestor'),
-                                  ),
-                                if (m.role != ShareRole.member)
-                                  const PopupMenuItem(
-                                    value: 'member',
-                                    child: Text('Tornar participante'),
-                                  ),
-                                const PopupMenuItem(
-                                  value: 'remove',
-                                  child: Text('Remover do grupo'),
-                                ),
-                              ],
-                            )
-                          : null,
-                    ),
+                  MembersGrid(group: g, owner: owner),
+                  const SizedBox(height: 8),
                   Text(
                     'Gestores lançam despesas e ajustam percentuais; '
                     'participantes veem as despesas do grupo e registram o '
@@ -241,7 +200,7 @@ class GroupScreen extends StatelessWidget {
                       onPressed: () => showCategoryDialog(context, g),
                     )
                   : null,
-              child: _PercentMatrix(group: g, editable: manage),
+              child: PercentGrid(group: g, editable: manage),
             ),
             if (g.recurrences.isNotEmpty)
               SectionCard(
@@ -377,29 +336,6 @@ class GroupScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _member(
-    BuildContext context,
-    ShareGroup g,
-    ShareMember m,
-    String v,
-  ) async {
-    final sc = context.read<SharedController>();
-    if (v == 'remove') {
-      if (await confirmDialog(
-            context,
-            title: 'Remover ${m.name}?',
-            message: 'O percentual dela nas categorias passa para você. As divisões já lançadas e os pagamentos continuam no histórico.',
-            confirm: 'Remover',
-            destructive: true,
-          ) &&
-          context.mounted) {
-        await runAction(context, () => sc.removeMember(g, m.userId));
-      }
-      return;
-    }
-    await runAction(context, () => sc.setRole(g, m.userId, ShareRole.parse(v)));
-  }
-
   Future<void> _recurrence(
     BuildContext context,
     ShareRecurrence r,
@@ -443,100 +379,6 @@ Future<String?> _askText(BuildContext context, String title, String initial) {
       ],
     ),
   );
-}
-
-/// Tabela categoria × participante com os percentuais atuais.
-class _PercentMatrix extends StatelessWidget {
-  final ShareGroup group;
-  final bool editable;
-  const _PercentMatrix({required this.group, required this.editable});
-
-  @override
-  Widget build(BuildContext context) {
-    final ids = group.splitIds;
-    final cats = group.activeCategories;
-    final archived = group.categories.where((c) => c.archived).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            columnSpacing: 18,
-            headingRowHeight: 36,
-            dataRowMinHeight: 36,
-            dataRowMaxHeight: 44,
-            showCheckboxColumn: false,
-            columns: [
-              const DataColumn(label: Text('Categoria')),
-              for (final id in ids)
-                DataColumn(numeric: true, label: Text(group.nameOf(id))),
-              const DataColumn(label: Text('')),
-            ],
-            rows: [
-              for (final c in cats)
-                DataRow(
-                  onSelectChanged: editable
-                      ? (_) => showCategoryDialog(context, group, category: c)
-                      : null,
-                  cells: [
-                    DataCell(Text(c.name)),
-                    for (final id in ids)
-                      DataCell(Text(bpLabel(c.percentages[id] ?? 0))),
-                    DataCell(
-                      _sumOk(c, ids)
-                          ? const SizedBox.shrink()
-                          : Tooltip(
-                              message: 'Percentuais não somam 100%',
-                              child: Icon(
-                                Icons.warning_amber,
-                                size: 18,
-                                color: context.fin.warning,
-                              ),
-                            ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-        if (editable)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Toque numa categoria para alterar. Mudanças valem para as '
-              'próximas despesas; as já lançadas mantêm a divisão original '
-              '(você pode recalcular as que ainda não têm pagamento).',
-              style: context.text.bodySmall,
-            ),
-          ),
-        if (archived.isNotEmpty && editable)
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text('Arquivadas (${archived.length})'),
-            children: [
-              for (final c in archived)
-                ListTile(
-                  title: Text(c.name),
-                  trailing: TextButton(
-                    onPressed: () => runAction(
-                      context,
-                      () => context.read<SharedController>().archiveCategory(
-                        c,
-                        false,
-                      ),
-                    ),
-                    child: const Text('Reativar'),
-                  ),
-                ),
-            ],
-          ),
-      ],
-    );
-  }
-
-  static bool _sumOk(ShareCategory c, List<String> ids) =>
-      ids.fold(0, (a, id) => a + (c.percentages[id] ?? 0)) == fullBp;
 }
 
 /// Cria ou edita uma categoria do grupo e os percentuais dela.
@@ -703,7 +545,16 @@ Future<void> showCategoryDialog(
     ),
   );
   if (saved != true || category == null || !context.mounted) return;
-  // Despesas ainda sem pagamento podem passar para os novos percentuais.
+  await offerRecalculate(context, g, category);
+}
+
+/// Despesas ainda sem pagamento podem passar para os novos percentuais.
+Future<void> offerRecalculate(
+  BuildContext context,
+  ShareGroup g,
+  ShareCategory category,
+) async {
+  final sc = context.read<SharedController>();
   final pending = g.liveExpenses.where(
     (e) => e.categoryId == category.id && !e.overridden && e.payments.isEmpty,
   );

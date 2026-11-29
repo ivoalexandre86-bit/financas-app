@@ -18,6 +18,7 @@ import 'group_screen.dart';
 import 'payment_dialogs.dart';
 import 'share_dialog.dart';
 import 'shared_expense_screen.dart';
+import 'shared_invites.dart';
 import 'shared_widgets.dart';
 
 /// "Despesas compartilhadas": despesas, resumo mensal e grupos.
@@ -819,39 +820,7 @@ class _GroupsTab extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
         children: [
-          for (final i in st.invites)
-            Card(
-              color: context.colors.primaryContainer,
-              child: ListTile(
-                leading: const Icon(Icons.mail_outline),
-                title: Text('Convite: ${i.groupName}'),
-                subtitle: Text(
-                  'De ${i.invitedBy ?? i.ownerName}. Ao aceitar, você vê as '
-                  'despesas compartilhadas no grupo e a sua parte entra no '
-                  'seu orçamento. Seu orçamento particular continua privado.',
-                ),
-                isThreeLine: true,
-                trailing: Wrap(
-                  children: [
-                    IconButton(
-                      tooltip: 'Recusar',
-                      icon: const Icon(Icons.close),
-                      onPressed: () =>
-                          runAction(context, () => sc.respondInvite(i, false)),
-                    ),
-                    IconButton(
-                      tooltip: 'Aceitar',
-                      icon: const Icon(Icons.check),
-                      onPressed: () => runAction(
-                        context,
-                        () => sc.respondInvite(i, true),
-                        success: 'Você entrou no grupo ${i.groupName}',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          const SharedInvitesCard(),
           if (st.groups.isEmpty && st.invites.isEmpty)
             const EmptyState(
               icon: Icons.groups_outlined,

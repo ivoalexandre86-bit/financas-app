@@ -16,6 +16,7 @@ import 'state/auth_controller.dart';
 import 'state/finance_controller.dart';
 import 'state/shared_controller.dart';
 import 'ui/app_shell.dart';
+import 'ui/screens/shared/shared_invites.dart';
 import 'ui/screens/account/account_members_screen.dart';
 import 'ui/screens/auth/login_screen.dart';
 import 'ui/screens/settings/cloud_import.dart';
@@ -135,7 +136,7 @@ class AuthGate extends StatelessWidget {
     }
     if (auth.user == null) return const LoginScreen();
     return const CloudImportPrompt(
-      child: AccountInvitePrompt(child: AppShell()),
+      child: AccountInvitePrompt(child: SharedInvitePrompt(child: AppShell())),
     );
   }
 }
