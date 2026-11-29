@@ -66,7 +66,7 @@ class SharedExpenseScreen extends StatelessWidget {
                 const PopupMenuItem(value: 'notes', child: Text('Observação')),
                 const PopupMenuItem(
                   value: 'delete',
-                  child: Text('Excluir do grupo'),
+                  child: Text('Excluir despesa compartilhada'),
                 ),
               ],
             ),
@@ -260,19 +260,8 @@ class SharedExpenseScreen extends StatelessWidget {
           await runAction(context, () => sc.updateExpense(e, notes: text));
         }
       case 'delete':
-        if (await confirmDialog(
-              context,
-              title: 'Excluir do grupo?',
-              message:
-                  'A despesa continua no seu orçamento, mas deixa de ser '
-                  'dividida. Pagamentos já registrados ficam no histórico.',
-              confirm: 'Excluir',
-              destructive: true,
-            ) &&
-            context.mounted) {
-          final ok = await runAction(context, () => sc.deleteExpense(e));
-          if (ok && context.mounted) Navigator.pop(context);
-        }
+        final ok = await deleteSharedExpense(context, g, e);
+        if (ok && context.mounted) Navigator.pop(context);
     }
   }
 
@@ -356,4 +345,107 @@ class SharedExpenseScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Quem pode excluir a despesa do grupo: quem pagou a conta ou um gestor.
+bool canDeleteSharedExpense(ShareGroup g, SharedExpense e, String me) =>
+    !e.isDeleted && (e.ownerId == me || g.myRole.canManage);
+
+/// Pergunta e exclui a despesa compartilhada. Em despesa recorrente,
+/// oferece "só esta" ou "esta e as próximas" (encerra o compartilhamento
+/// da recorrência). Retorna se excluiu.
+Future<bool> deleteSharedExpense(
+  BuildContext context,
+  ShareGroup g,
+  SharedExpense e,
+) async {
+  final sc = context.read<SharedController>();
+  final rec = g.recurrence(e.recurrenceId);
+  final mine = e.ownerId == sc.me;
+  var next = false;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Excluir despesa compartilhada?'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '“${e.description}” deixa de ser dividida e sai do '
+                  'orçamento dos outros participantes.',
+                ),
+                if (rec != null) ...[
+                  const SizedBox(height: 8),
+                  RadioGroup<bool>(
+                    groupValue: next,
+                    onChanged: (v) => set(() => next = v ?? false),
+                    child: Column(
+                      children: [
+                        RadioListTile<bool>(
+                          key: const ValueKey('delete-only-this'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: false,
+                          title: const Text('Só esta'),
+                          subtitle: Text(Dates.format(e.date)),
+                        ),
+                        const RadioListTile<bool>(
+                          key: ValueKey('delete-this-and-next'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: true,
+                          title: Text('Esta e as próximas'),
+                          subtitle: Text(
+                            'Encerra o compartilhamento da recorrência.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  mine
+                      ? 'No seu orçamento a despesa continua lançada (para '
+                            'apagá-la de vez, exclua também em Movimentações). '
+                            'Pagamentos já registrados ficam no histórico.'
+                      : 'No orçamento de quem pagou a despesa continua '
+                            'lançada. Pagamentos já registrados ficam no '
+                            'histórico.',
+                  style: ctx.text.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (go != true || !context.mounted) return false;
+  return runAction(
+    context,
+    () => next && rec != null
+        ? sc.deleteExpenseAndNext(e, rec)
+        : sc.deleteExpense(e),
+    success: 'Despesa excluída do grupo',
+  );
 }

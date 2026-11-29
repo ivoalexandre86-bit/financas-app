@@ -397,6 +397,14 @@ class SharedController extends ChangeNotifier {
   Future<void> deleteExpense(SharedExpense e) =>
       _act((a) => a.deleteExpense(e.id));
 
+  /// "Esta e as próximas": exclui esta ocorrência e encerra o
+  /// compartilhamento da recorrência a partir dela.
+  Future<void> deleteExpenseAndNext(SharedExpense e, ShareRecurrence r) =>
+      _act((a) async {
+        await a.deleteExpense(e.id);
+        await a.cancelRecurrence(r.id, Dates.today(), from: e.date);
+      });
+
   // Pagamentos e acertos -------------------------------------------------------
 
   Future<void> addPayment(

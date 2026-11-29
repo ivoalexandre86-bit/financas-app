@@ -57,7 +57,10 @@ abstract class SharedApi {
 
   Future<String> createRecurrence(Map<String, Object?> body);
   Future<void> updateRecurrence(String id, Map<String, Object?> body);
-  Future<void> cancelRecurrence(String id, DateTime today);
+
+  /// Encerra a recorrência. Com [from], exclui as ocorrências sem
+  /// pagamento a partir dessa data (em vez de só as futuras).
+  Future<void> cancelRecurrence(String id, DateTime today, {DateTime? from});
 }
 
 class HttpSharedApi implements SharedApi {
@@ -199,6 +202,9 @@ class HttpSharedApi implements SharedApi {
       api.patch('shared/recurrences/$id', body);
 
   @override
-  Future<void> cancelRecurrence(String id, DateTime today) =>
-      api.delete('shared/recurrences/$id?today=${Dates.toIso(today)}');
+  Future<void> cancelRecurrence(String id, DateTime today, {DateTime? from}) =>
+      api.delete(
+        'shared/recurrences/$id?today=${Dates.toIso(today)}'
+        '${from == null ? '' : '&from=${Dates.toIso(from)}'}',
+      );
 }

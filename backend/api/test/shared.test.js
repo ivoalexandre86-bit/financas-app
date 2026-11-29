@@ -296,6 +296,40 @@ test('API de despesas compartilhadas', { skip: !url && 'TEST_DATABASE_URL não d
     assert.equal(s.groups[0].recurrences.length, 0);
   });
 
+  await t.test('recorrência: excluir só esta / esta e as próximas', async () => {
+    const internet = cats.find((c) => c.name === 'Internet e telefonia');
+    const r = await call('POST', '/shared/recurrences', ana.token, {
+      groupId: gid, categoryId: internet.id, sourceRuleId: 'rule2', description: 'Aluguel',
+    });
+    assert.equal(r.status, 201);
+    const ids = {};
+    const post = (d) => call('POST', '/shared/expenses', ana.token, {
+      groupId: gid, recurrenceId: r.body.id, description: 'Aluguel', total: 100000, date: d,
+      source: 'recurring', sourceKey: `r:rule2:${d}`, occurrenceDate: d,
+    });
+    for (const d of ['2026-10-05', '2026-11-05', '2026-12-05', '2027-01-05']) {
+      ids[d] = (await post(d)).body.id;
+    }
+    // Só esta: some e não volta ao reenviar a mesma ocorrência.
+    assert.equal((await call('DELETE', `/shared/expenses/${ids['2026-11-05']}`, ana.token)).status, 204);
+    const again = await post('2026-11-05');
+    assert.equal(again.body.skipped, true);
+    let s = await state(ana);
+    let rec = s.groups[0].recurrences.find((x) => x.id === r.body.id);
+    assert.deepEqual(rec.skippedKeys, ['r:rule2:2026-11-05']);
+    assert.deepEqual((await state(bia)).groups[0].recurrences.find((x) => x.id === r.body.id).skippedKeys, []);
+    let live = s.groups[0].expenses.filter((x) => x.recurrenceId === r.body.id && !x.deletedAt);
+    assert.equal(live.length, 3);
+    // Esta e as próximas a partir de 2026-12-05 (ainda que "hoje" seja antes).
+    const c = await call(
+      'DELETE', `/shared/recurrences/${r.body.id}?today=2026-10-31&from=2026-12-05`, ana.token,
+    );
+    assert.equal(c.body.removed, 2);
+    s = await state(ana);
+    live = s.groups[0].expenses.filter((x) => x.recurrenceId === r.body.id && !x.deletedAt);
+    assert.deepEqual(live.map((x) => x.date), ['2026-10-05']);
+  });
+
   await t.test('excluir despesa com pagamento mantém o registro', async () => {
     assert.equal((await call('DELETE', `/shared/expenses/${exp}`, bia.token)).status, 403);
     assert.equal((await call('DELETE', `/shared/expenses/${exp}`, ana.token)).status, 204);
