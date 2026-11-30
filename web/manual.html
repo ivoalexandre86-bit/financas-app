@@ -501,6 +501,18 @@
     <li>O bot mostra um resumo e só grava depois que você tocar em <strong>Confirmar</strong>. Também aceita foto do cupom ou comprovante.</li>
   </ol>
   <p><strong>Resumo do mês:</strong> peça do seu jeito, por exemplo “resumo”, “mande um resumo do mês atual”, “como está meu mês?”, “quanto gastei esse mês?” ou “resumo de outubro”. Os números são os mesmos da <strong>Projeção</strong> do app sem filtros: compras no cartão contam no mês em que a fatura é paga, pagamento de fatura e transferências não são despesa, o que está em aberto em conta ou cartão inativo fica de fora, e mês fechado ou ajustado usa os valores do fechamento. O resumo também mostra o saldo acumulado no fim do mês.</p>
+  <h3 id="whatsapp-rateio">Despesa compartilhada pelo WhatsApp: ver e ajustar o rateio</h3>
+  <p>Se você administra um grupo de despesas compartilhadas, o bot pergunta se o gasto é <strong>Despesa</strong> (só sua) ou <strong>Compartilhada</strong>. Ao tocar em Compartilhada (e escolher o grupo, se tiver mais de um), ele mostra o rateio antes de gravar, com o percentual e o valor de cada pessoa:</p>
+  <pre>Rateio em Casa › Mercado (R$ 100,00):
+1. Você · 60% · R$ 60,00
+2. Ana · 40% · R$ 40,00</pre>
+  <p>Para mudar, é só responder com uma mensagem curta. O bot recalcula e mostra de novo:</p>
+  <ul>
+    <li><strong>70 30</strong> (ou 70/30, 70% 30%): os percentuais na ordem da lista. Com várias pessoas, pode mandar todos menos o último, que fica com o resto.</li>
+    <li><strong>Ana 30</strong> (ou “eu 40 e Ana 60”): só quem muda; os outros dividem o resto na mesma proporção de antes.</li>
+    <li><strong>igual</strong> (ou “meio a meio”): divide em partes iguais.</li>
+  </ul>
+  <p>Quando estiver certo, toque em <strong>Confirmar</strong>. O rateio ajustado vale só para essa despesa; o padrão da categoria no grupo continua o mesmo (mude o padrão no app, na tela do grupo). Quem estava com 0% no grupo também aparece na lista e pode receber uma parte.</p>
   <p>Na mesma tela você liga os avisos: <strong>Lembrete de contas a vencer</strong> (todo dia às 8h) e <strong>Aviso de orçamento no limite</strong>. Para parar, use <strong>Desvincular</strong>.</p>
   <p>Dependentes também podem lançar os gastos deles pelo próprio WhatsApp: cadastre o número no dependente (veja <a href="#dependente-whatsapp">O dependente lança pelo WhatsApp</a>).</p>
   <p class="muted">Plano Grátis: 5 lançamentos por mês, só por texto.</p>

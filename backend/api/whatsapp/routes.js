@@ -30,7 +30,7 @@ const {
   analyzePurchase,
   formatAnalysis,
 } = require('./affordability');
-const { allocate: allocateLine } = require('../shared/allocation');
+const { participants, formatSplit, splitHint, parseSplit } = require('./split');
 const { accessOf } = require('../billing');
 const { attachAccount } = require('../account');
 const { createReminderJob } = require('./reminders');
@@ -48,7 +48,7 @@ const EDIT_WINDOW = "interval '1 hour'";
 const HELP =
   'Mande um gasto ou recebimento e eu lanço no app. Pode ser texto, foto do cupom/comprovante ou áudio.\n\n' +
   'Exemplos:\n• gastei 45,90 no mercado\n• uber 23 ontem no cartão Nubank\n• tênis 600 em 3x no cartão\n• recebi 3500 de salário\n\n' +
-  'Se você participa de despesas compartilhadas, eu pergunto se o gasto é só seu ou dividido no grupo.\n\n' +
+  'Se você participa de despesas compartilhadas, eu pergunto se o gasto é só seu ou dividido no grupo e mostro o rateio (percentual e valor de cada um). Para mudar, é só responder, ex.: *70 30*, *Ana 30* ou *igual*.\n\n' +
   'Para ver como está o mês, peça do seu jeito: *resumo*, "mande um resumo do mês atual", "como está meu mês?", "resumo de outubro". Os números são os mesmos da Projeção do app.\n\n' +
   'Pensando numa compra? Pergunte: *cabe uma TV de 3.000 em 12x?* ou ' +
   '"posso comprar um celular de 2 mil em 10x no Nubank a partir de janeiro?"\n\n' +
@@ -315,6 +315,10 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
       return onButton(from, user, String(m.interactive.list_reply?.id ?? ''));
     }
     if (/^cancelar$/i.test(text)) return cancelLatest(from, user);
+    if (text) {
+      const handled = await splitReply(from, user, text);
+      if (handled) return;
+    }
     if (/^(meus\s+)?boletos?$/i.test(text)) return boletos.list(from, user, todayIso());
     if (/^(pagar|quero pagar|pagar agora)$/i.test(text) || /^(paguei|já paguei|ja paguei)$/i.test(text)) {
       const txId = await lastRemindedBoleto(user.id);
@@ -723,6 +727,7 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
         dueDate: await dueDateOf(user.id, tx),
         budgetCategoryId: tx.categoryId ?? undefined,
         notes: 'Lançado pelo WhatsApp',
+        ...(custom(option) ? { override: toPercentages(option.override) } : {}),
       });
     } catch (e) {
       console.error('WhatsApp: falha ao compartilhar despesa', e);
@@ -733,14 +738,86 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
       );
     }
     const names = await shared.memberNames(option.groupId);
-    const parts = allocateLine(tx.amount, option.shares)
-      .map((p) => `• ${p.userId === user.id ? 'Você' : firstName(names[p.userId])}: ${brl(p.amount)}`)
-      .join('\n');
+    const people = participants(user.id, option.override ?? option.shares, names)
+      .filter((p) => p.bp > 0);
     return meta.sendText(
       from,
-      `Lançado e compartilhado ✅ em ${option.groupName} › ${option.categoryName}\n${parts}\n\n` +
+      `Lançado e compartilhado ✅ em ${option.groupName} › ${option.categoryName}\n` +
+        `${formatSplit(tx.amount, people)}\n\n` +
+        (custom(option)
+          ? 'Esse rateio vale só para esta despesa; o padrão da categoria continua o mesmo. '
+          : '') +
         'Cada um já vê a sua parte no app.',
     );
+  }
+
+  /// O rateio escolhido difere do padrão da categoria?
+  function custom(option) {
+    if (!option.override) return false;
+    const def = Object.fromEntries(option.shares.map((s) => [s.userId, s.bp]));
+    return option.override.some((s) => (def[s.userId] ?? 0) !== s.bp);
+  }
+
+  const toPercentages = (shares) =>
+    Object.fromEntries(shares.filter((s) => s.bp > 0).map((s) => [s.userId, s.bp]));
+
+  /// Quem pode entrar no rateio (membros ativos e convidados), com os
+  /// percentuais atuais do rascunho.
+  async function sharePeople(userId, share) {
+    const names = await shared.memberNames(share.groupId);
+    return participants(userId, share.shares, names);
+  }
+
+  /// Mostra o rateio (percentual e valor de cada um) antes de gravar.
+  async function sendSplit(from, user, id, draft, option, share, note = '') {
+    const people = await sharePeople(user.id, share);
+    return meta.sendButtons(
+      from,
+      `${note}Rateio em ${option.groupName} › ${option.categoryName} ` +
+        `(${brl(draft.amount)}):\n${formatSplit(draft.amount, people)}\n\n${splitHint(people)}`,
+      [
+        { id: `sok:${id}`, title: 'Confirmar' },
+        { id: `spct:${id}`, title: 'Mudar %' },
+        { id: `no:${id}`, title: 'Cancelar' },
+      ],
+    );
+  }
+
+  /// Resposta em texto com novos percentuais para o rateio em espera.
+  /// Devolve true quando tratou a mensagem.
+  async function splitReply(from, user, text) {
+    if (!shared) return false;
+    const { rows } = await pool.query(
+      `select id, draft, state from whatsapp_drafts
+       where user_id = $1 and wa_id = $2 and state in ('pending', 'editing')
+         and updated_at > now() - ${EDIT_WINDOW}
+       order by updated_at desc limit 1`,
+      [user.id, from],
+    );
+    // Só o rascunho mais recente, e só enquanto espera confirmação (em
+    // "Corrigir", um número é correção do lançamento, não do rateio).
+    const row = rows[0]?.draft?.share && rows[0].state !== 'editing' ? rows[0] : null;
+    if (!row) return false;
+    const share = row.draft.share;
+    const people = await sharePeople(user.id, share);
+    const r = parseSplit(text, people);
+    if (!r) return false;
+    if (r.error) {
+      await meta.sendText(from, `${r.error}\n\n${splitHint(people)}`);
+      return true;
+    }
+    const option = (await shareChoices(user.id, row.draft)).find((o) => o.categoryId === share.categoryId);
+    if (!option) {
+      await meta.sendText(from, 'Essa categoria não está mais disponível para dividir. Mande a despesa de novo.');
+      return true;
+    }
+    const next = { ...share, shares: r.shares };
+    await pool.query(
+      `update whatsapp_drafts set draft = $2, state = 'pending', updated_at = now() where id = $1`,
+      [row.id, { ...row.draft, share: next }],
+    );
+    await sendSplit(from, user, row.id, row.draft, option, next, 'Atualizei ✅\n');
+    return true;
   }
 
   /// Vencimento usado na despesa compartilhada: no cartão, o da fatura.
@@ -797,14 +874,33 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
           })),
         );
       }
+      if (action === 'spct') {
+        await client.query('rollback');
+        if (!d.draft.share) return meta.sendText(from, 'Escolha primeiro o grupo da divisão.');
+        const people = await sharePeople(user.id, d.draft.share);
+        return meta.sendText(from, splitHint(people).replace(/^Para mudar, r/, 'R'));
+      }
       let option = null;
-      if (action === 'sc') {
-        const catId = payload.split(':')[2];
+      if (action === 'sc' || action === 'sok') {
+        const catId = action === 'sc' ? payload.split(':')[2] : d.draft.share?.categoryId;
         option = (await shareChoices(user.id, d.draft)).find((o) => o.categoryId === catId);
         if (!option) {
           await client.query('rollback');
           return meta.sendText(from, 'Essa categoria não está mais disponível para dividir. Escolha de novo.');
         }
+      }
+      if (action === 'sc') {
+        // Antes de gravar, mostra o rateio e deixa mudar os percentuais.
+        const share = { groupId: option.groupId, categoryId: option.categoryId, shares: option.shares };
+        await client.query(
+          `update whatsapp_drafts set draft = $2, state = 'pending', updated_at = now() where id = $1`,
+          [id, { ...d.draft, share }],
+        );
+        await client.query('commit');
+        return sendSplit(from, user, id, d.draft, option, share);
+      }
+      if (option && d.draft.share?.shares) {
+        option = { ...option, override: d.draft.share.shares };
       }
       if (action === 'ok' || option) {
         const ctx = await loadContext(user.id);
