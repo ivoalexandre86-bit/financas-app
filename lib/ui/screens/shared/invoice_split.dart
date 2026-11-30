@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+
+import '../../../domain/engine/shared_engine.dart';
+import '../../../domain/models/entities.dart';
+import '../../../domain/models/shared.dart';
+import '../../../state/shared_controller.dart';
+import '../../theme.dart';
+import 'share_dialog.dart';
+import 'shared_expense_screen.dart';
+import 'shared_widgets.dart';
+
+/// Despesa compartilhada (e o grupo) de uma compra da fatura, se houver.
+(ShareGroup, SharedExpense)? sharedOfPurchase(
+  SharedController? sc,
+  FinTransaction tx,
+) {
+  if (sc == null || !sc.available || !sc.loaded) return null;
+  final e = sc.expenseForTx(tx);
+  final g = sc.group(e?.groupId);
+  if (e == null || g == null || e.isDeleted) return null;
+  return (g, e);
+}
+
+/// A fatura mostra a coluna "Divisão": há grupo compartilhado que eu
+/// gerencio.
+bool showsInvoiceSplit(SharedController? sc) =>
+    sc != null && sc.available && sc.loaded && sc.managedGroups.isNotEmpty;
+
+/// Pode compartilhar esta compra agora (despesa já gravada).
+bool canSharePurchase(SharedController? sc, FinTransaction tx) =>
+    showsInvoiceSplit(sc) &&
+    tx.type == TransactionType.expense &&
+    !tx.isVirtual &&
+    !SharedBudgetSync.isDerived(tx.id) &&
+    sharedOfPurchase(sc, tx) == null;
+
+/// "Casa 60/40": grupo e percentuais de cada pessoa.
+String splitLabel(ShareGroup g, SharedExpense e) {
+  final pcts = [
+    for (final a in e.allocations)
+      if (a.bp > 0) bpLabel(a.bp).replaceAll('%', ''),
+  ];
+  return '${g.name} ${pcts.join('/')}';
+}
+
+String splitTooltip(ShareGroup g, SharedExpense e) => [
+  for (final a in e.allocations)
+    if (a.bp > 0) '${g.nameOf(a.userId)}: ${bpLabel(a.bp)}',
+].join('\n');
+
+/// Célula "Divisão" da grade da fatura: mostra a divisão da compra e abre
+/// o ajuste dos percentuais; compra fora do grupo ganha "Compartilhar".
+class InvoiceSplitCell extends StatelessWidget {
+  final FinTransaction tx;
+  const InvoiceSplitCell({super.key, required this.tx});
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = watchShared(context);
+    final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
+    final shared = sharedOfPurchase(sc, tx);
+    if (shared case (final g, final e)) {
+      return Tooltip(
+        message: '${splitTooltip(g, e)}\nToque para ajustar',
+        child: InkWell(
+          key: ValueKey('invoice-split-${tx.id}'),
+          onTap: g.myRole.canManage
+              ? () => adjustSharedSplit(context, g, e)
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              children: [
+                Icon(
+                  e.overridden ? Icons.tune : Icons.group_outlined,
+                  size: 14,
+                  color: context.colors.primary,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    splitLabel(g, e),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    if (canSharePurchase(sc, tx)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: ValueKey('invoice-share-${tx.id}'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            ),
+            onPressed: () => showShareDialog(context, tx: tx),
+            child: const Text('Compartilhar'),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text('—', style: subtle),
+      ),
+    );
+  }
+}
