@@ -155,12 +155,17 @@ class SharedBudgetSync {
     required SharedState state,
     required List<FinCategory> categories,
     required String accountId,
+    SharedBudgetMode mode = SharedBudgetMode.total,
   }) {
     final me = state.userId;
     final out = <FinTransaction>[];
     for (final g in state.groups) {
       for (final e in g.expenses) {
         if (e.ownerId == me) {
+          // Só a minha parte: a parte dos outros (a receber e reembolsos)
+          // fica fora do orçamento; a despesa conta só pela minha parte
+          // (FinancialEngine.budgetShares).
+          if (mode == SharedBudgetMode.mine) continue;
           for (final s in e.shares) {
             if (s.isPayer) continue;
             final name = g.nameOf(s.userId);
@@ -250,6 +255,7 @@ class SharedBudgetSync {
   static (List<FinTransaction>, List<String>) diff({
     required List<FinTransaction> existing,
     required List<FinTransaction> desired,
+    SharedBudgetMode mode = SharedBudgetMode.total,
   }) {
     final current = {
       for (final t in existing)
@@ -272,10 +278,42 @@ class SharedBudgetSync {
     final deletes = [
       for (final t in current.values)
         if (!(t.status == TransactionStatus.completed &&
-            (t.id.startsWith('sh_pp_') || t.id.startsWith('sh_rp_'))))
+            (t.id.startsWith('sh_pp_') ||
+                (t.id.startsWith('sh_rp_') && mode == SharedBudgetMode.total))))
           t.id,
     ];
     return (puts, deletes);
+  }
+
+  /// Despesas compartilhadas que eu paguei, para lançar só a minha parte:
+  /// chave do lançamento de origem → (minha parte, total). Ver
+  /// [FinancialEngine.budgetShares].
+  static Map<String, (int, int)> budgetShares({
+    required SharedState state,
+    required List<RecurringRule> rules,
+  }) {
+    final me = state.userId;
+    final out = <String, (int, int)>{};
+    if (me.isEmpty) return out;
+    for (final g in state.groups) {
+      for (final e in g.expenses) {
+        final key = e.sourceKey;
+        if (e.ownerId != me || e.isDeleted || key == null || e.total <= 0) {
+          continue;
+        }
+        final part = (e.allocationOf(me)?.amount ?? 0, e.total);
+        final occ = RegExp(r'^r:(.+):(\d{4}-\d{2}-\d{2})$').firstMatch(key);
+        if (occ == null) {
+          out[FinancialEngine.txKey(key)] = part;
+          continue;
+        }
+        final date = Dates.fromIso(occ[2]!);
+        for (final id in OwnerReconcile.ruleChain(occ[1]!, rules)) {
+          out[FinancialEngine.occurrenceKey(id, date)] = part;
+        }
+      }
+    }
+    return out;
   }
 
   static bool _same(FinTransaction a, FinTransaction b) {

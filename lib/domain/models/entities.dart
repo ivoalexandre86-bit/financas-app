@@ -1304,6 +1304,13 @@ class AppSettings {
   /// do grupo já vêm nesse cartão e entram na fatura dele.
   final Map<String, String> sharedGroupCards;
 
+  /// Conta das linhas das despesas compartilhadas (minha parte, a receber,
+  /// reembolsos). Nulo = mesma conta de "Outras despesas".
+  final String? sharedAccountId;
+
+  /// O que das despesas compartilhadas que eu paguei entra no orçamento.
+  final SharedBudgetMode sharedBudgetMode;
+
   const AppSettings({
     this.themeMode = 'system',
     this.themePalette,
@@ -1327,6 +1334,8 @@ class AppSettings {
     this.brandTitle,
     this.brandSubtitle,
     this.sharedGroupCards = const {},
+    this.sharedAccountId,
+    this.sharedBudgetMode = SharedBudgetMode.total,
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
@@ -1359,6 +1368,8 @@ class AppSettings {
     String? brandSubtitle,
     bool removeBrandLogo = false,
     Map<String, String>? sharedGroupCards,
+    String? sharedAccountId,
+    SharedBudgetMode? sharedBudgetMode,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
@@ -1387,6 +1398,8 @@ class AppSettings {
         ? this.brandSubtitle
         : (brandSubtitle.trim().isEmpty ? null : brandSubtitle.trim()),
     sharedGroupCards: sharedGroupCards ?? this.sharedGroupCards,
+    sharedAccountId: sharedAccountId ?? this.sharedAccountId,
+    sharedBudgetMode: sharedBudgetMode ?? this.sharedBudgetMode,
   );
 
   Map<String, Object?> toJson() => {
@@ -1412,6 +1425,9 @@ class AppSettings {
     'brandTitle': brandTitle,
     'brandSubtitle': brandSubtitle,
     if (sharedGroupCards.isNotEmpty) 'sharedGroupCards': sharedGroupCards,
+    'sharedAccountId': ?sharedAccountId,
+    if (sharedBudgetMode != SharedBudgetMode.total)
+      'sharedBudgetMode': sharedBudgetMode.name,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -1456,7 +1472,25 @@ class AppSettings {
               if (e.value is String) '${e.key}': e.value as String,
           }
         : const {},
+    sharedAccountId: j['sharedAccountId'] as String?,
+    sharedBudgetMode: enumByName(
+      SharedBudgetMode.values,
+      j['sharedBudgetMode'] as String?,
+      SharedBudgetMode.total,
+    ),
   );
+}
+
+/// Como as despesas compartilhadas que eu paguei entram no orçamento.
+enum SharedBudgetMode {
+  /// Valor cheio do que eu paguei; a parte dos outros fica "a receber".
+  total('Total da despesa'),
+
+  /// Só a minha parte: a parte dos outros fica fora do orçamento.
+  mine('Só a minha parte');
+
+  final String label;
+  const SharedBudgetMode(this.label);
 }
 
 /// Modelo dos filtros das grades.

@@ -24,6 +24,7 @@ import '../shared/shared_screen.dart'
         newSharedExpense,
         pickTransactionToShare;
 import '../shared/shared_invites.dart';
+import '../shared/shared_budget_dialog.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -565,6 +566,13 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                   icon: const Icon(Icons.group_add_outlined),
                   label: const Text('Criar grupo para compartilhar'),
                 ),
+              ActionChip(
+                key: const ValueKey('oe-shared-account'),
+                tooltip: 'Conta e valor das compartilhadas no orçamento',
+                onPressed: () => editSharedBudget(context),
+                avatar: const Icon(Icons.account_balance_outlined, size: 16),
+                label: Text(sharedBudgetLabel(fc)),
+              ),
               OutlinedButton.icon(
                 key: const ValueKey('oe-shared-summary'),
                 onPressed: () => push(context, const SharedSummaryScreen()),

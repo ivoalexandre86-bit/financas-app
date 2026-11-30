@@ -444,8 +444,38 @@ class FinancialEngine {
   final FinanceData data;
   final DateTime today;
 
-  FinancialEngine(this.data, {DateTime? today})
+  /// Lançamentos que entram na previsão e nos relatórios só em parte:
+  /// chave ([budgetKey]) → (minha parte, total), em centavos. Usado nas
+  /// despesas compartilhadas que eu paguei quando escolho lançar "só a
+  /// minha parte". Saldos, faturas e listas continuam com o valor cheio.
+  final Map<String, (int, int)> budgetShares;
+
+  FinancialEngine(this.data, {DateTime? today, this.budgetShares = const {}})
     : today = Dates.dateOnly(today ?? DateTime.now());
+
+  /// Chaves de [budgetShares]: `t:<id>` para um lançamento e
+  /// `o:<regra>|<data>` para a ocorrência de uma recorrência (vale para a
+  /// virtual e para a já lançada).
+  static String txKey(String id) => 't:$id';
+
+  static String occurrenceKey(String ruleId, DateTime d) =>
+      'o:$ruleId|${Dates.toIso(d)}';
+
+  /// Parte de [t] que conta no orçamento: (minha parte, total) ou null.
+  (int, int)? budgetShareOf(FinTransaction t) {
+    if (budgetShares.isEmpty) return null;
+    return budgetShares[txKey(t.id)] ??
+        (t.recurringId != null && t.occurrenceDate != null
+            ? budgetShares[occurrenceKey(t.recurringId!, t.occurrenceDate!)]
+            : null);
+  }
+
+  /// Valor que conta no orçamento ([budgetShares]).
+  Money _budgetPart(FinTransaction t, Money v) {
+    final s = budgetShareOf(t);
+    if (s == null || s.$2 <= 0) return v;
+    return Money((v.cents * s.$1 / s.$2).round());
+  }
 
   YearMonth get currentMonth => YearMonth.of(today);
 
@@ -702,7 +732,8 @@ class FinancialEngine {
       if (_inactivePending(tx)) continue;
       final m = YearMonth.of(tx.date);
       if (m > until) continue;
-      final signed = tx.type == TransactionType.income ? tx.amount : -tx.amount;
+      final amount = _budgetPart(tx, tx.amount);
+      final signed = tx.type == TransactionType.income ? amount : -amount;
       yield RecognizedEvent(tx, m, sourceOf(tx), signed, tx.date);
     }
     for (final byMonth in index.values) {
@@ -719,7 +750,7 @@ class FinancialEngine {
               tx,
               sh.month,
               sourceOf(tx),
-              -sh.amount,
+              -_budgetPart(tx, sh.amount),
               sh.date,
             );
           }
