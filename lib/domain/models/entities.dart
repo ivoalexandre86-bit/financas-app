@@ -1236,6 +1236,14 @@ class ExternalTransaction {
 
 class AppSettings {
   final String themeMode; // system | light | dark
+
+  /// Paleta de cores escolhida (ver `palettes` em ui/appearance.dart);
+  /// nulo = padrão do estilo; 'custom' = [themePrimary]/[themeAccent].
+  final String? themePalette;
+
+  /// Cor principal e de realce personalizadas (ARGB).
+  final int? themePrimary;
+  final int? themeAccent;
   final CardExpenseBasis cardExpenseBasis;
   final bool isSampleData;
 
@@ -1281,8 +1289,17 @@ class AppSettings {
   /// dívidas e planejamento do fechamento do mês avisam abaixo dela).
   final Money minimumReserve;
 
+  /// Identidade visual deste usuário: logo (PNG em base64, sem o prefixo
+  /// data:), título e subtítulo mostrados no menu e na tela de entrada.
+  final String? brandLogo;
+  final String? brandTitle;
+  final String? brandSubtitle;
+
   const AppSettings({
     this.themeMode = 'system',
+    this.themePalette,
+    this.themePrimary,
+    this.themeAccent,
     this.cardExpenseBasis = CardExpenseBasis.invoiceDue,
     this.isSampleData = false,
     this.groupCardInvoices = true,
@@ -1296,11 +1313,19 @@ class AppSettings {
     this.pinLock,
     this.filterStyle = FilterStyle.classic,
     this.minimumReserve = Money.zero,
+    this.brandLogo,
+    this.brandTitle,
+    this.brandSubtitle,
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
+  /// [resetThemeColors] volta às cores padrão do estilo.
   AppSettings copyWith({
     String? themeMode,
+    String? themePalette,
+    int? themePrimary,
+    int? themeAccent,
+    bool resetThemeColors = false,
     CardExpenseBasis? cardExpenseBasis,
     bool? isSampleData,
     bool? groupCardInvoices,
@@ -1316,8 +1341,15 @@ class AppSettings {
     bool clearPin = false,
     FilterStyle? filterStyle,
     Money? minimumReserve,
+    String? brandLogo,
+    String? brandTitle,
+    String? brandSubtitle,
+    bool removeBrandLogo = false,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
+    themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
+    themePrimary: resetThemeColors ? null : themePrimary ?? this.themePrimary,
+    themeAccent: resetThemeColors ? null : themeAccent ?? this.themeAccent,
     cardExpenseBasis: cardExpenseBasis ?? this.cardExpenseBasis,
     isSampleData: isSampleData ?? this.isSampleData,
     groupCardInvoices: groupCardInvoices ?? this.groupCardInvoices,
@@ -1331,10 +1363,21 @@ class AppSettings {
     pinLock: clearPin ? null : pinLock ?? this.pinLock,
     filterStyle: filterStyle ?? this.filterStyle,
     minimumReserve: minimumReserve ?? this.minimumReserve,
+    brandLogo: removeBrandLogo ? null : brandLogo ?? this.brandLogo,
+    // Título/subtítulo vazios voltam ao padrão.
+    brandTitle: brandTitle == null
+        ? this.brandTitle
+        : (brandTitle.trim().isEmpty ? null : brandTitle.trim()),
+    brandSubtitle: brandSubtitle == null
+        ? this.brandSubtitle
+        : (brandSubtitle.trim().isEmpty ? null : brandSubtitle.trim()),
   );
 
   Map<String, Object?> toJson() => {
     'themeMode': themeMode,
+    'themePalette': themePalette,
+    'themePrimary': themePrimary,
+    'themeAccent': themeAccent,
     'cardExpenseBasis': cardExpenseBasis.name,
     'isSampleData': isSampleData,
     'groupCardInvoices': groupCardInvoices,
@@ -1348,10 +1391,16 @@ class AppSettings {
     'pinLock': pinLock,
     'filterStyle': filterStyle.name,
     'minimumReserve': minimumReserve.cents,
+    'brandLogo': brandLogo,
+    'brandTitle': brandTitle,
+    'brandSubtitle': brandSubtitle,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
     themeMode: (j['themeMode'] as String?) ?? 'system',
+    themePalette: j['themePalette'] as String?,
+    themePrimary: (j['themePrimary'] as num?)?.toInt(),
+    themeAccent: (j['themeAccent'] as num?)?.toInt(),
     cardExpenseBasis: enumByName(
       CardExpenseBasis.values,
       j['cardExpenseBasis'] as String?,
@@ -1377,6 +1426,9 @@ class AppSettings {
       FilterStyle.classic,
     ),
     minimumReserve: Money((j['minimumReserve'] as num?)?.toInt() ?? 0),
+    brandLogo: j['brandLogo'] as String?,
+    brandTitle: j['brandTitle'] as String?,
+    brandSubtitle: j['brandSubtitle'] as String?,
   );
 }
 

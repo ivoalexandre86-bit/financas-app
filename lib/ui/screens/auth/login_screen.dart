@@ -6,6 +6,7 @@ import '../../../data/cloud/invite_api.dart';
 import '../../../data/signup_invite.dart';
 import '../../../state/auth_controller.dart';
 import '../../nav.dart';
+import '../../branding.dart';
 import '../../theme.dart';
 import 'register_screen.dart';
 
@@ -202,24 +203,26 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-class _Logo extends StatelessWidget {
+class _Logo extends StatefulWidget {
   const _Logo();
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: context.colors.primary,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: const Icon(Icons.insights, color: Colors.white),
-      ),
-      const SizedBox(width: 12),
-      Text(
-        'Finanças',
-        style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-      ),
-    ],
+  State<_Logo> createState() => _LogoState();
+}
+
+class _LogoState extends State<_Logo> {
+  /// Logo e título do último usuário que entrou neste aparelho.
+  final Future<Branding> _last = lastBranding();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Branding>(
+    future: _last,
+    builder: (context, snap) => BrandMark(
+      branding: snap.data ?? const Branding(),
+      textColor: context.colors.onSurface,
+      badgeColor: context.colors.primary,
+      badgeInk: context.colors.onPrimary,
+      size: 44,
+      titleSize: 22,
+    ),
   );
 }

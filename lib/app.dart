@@ -16,20 +16,12 @@ import 'state/auth_controller.dart';
 import 'state/finance_controller.dart';
 import 'state/shared_controller.dart';
 import 'ui/app_shell.dart';
+import 'ui/appearance.dart';
 import 'ui/screens/shared/shared_invites.dart';
 import 'ui/screens/account/account_members_screen.dart';
 import 'ui/screens/auth/login_screen.dart';
 import 'ui/screens/settings/cloud_import.dart';
 import 'ui/theme.dart';
-
-/// Preferência de tema compartilhada acima do [MaterialApp].
-final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
-
-ThemeMode parseThemeMode(String s) => switch (s) {
-  'light' => ThemeMode.light,
-  'dark' => ThemeMode.dark,
-  _ => ThemeMode.system,
-};
 
 class FinancasApp extends StatelessWidget {
   const FinancasApp({super.key});
@@ -49,16 +41,16 @@ class FinancasApp extends StatelessWidget {
         api.onUnauthorized = auth.sessionExpired;
         return auth..init();
       },
-      child: ValueListenableBuilder<ThemeMode>(
-        valueListenable: themeMode,
-        builder: (context, mode, _) {
+      child: ValueListenableBuilder<Appearance>(
+        valueListenable: appearance,
+        builder: (context, look, _) {
           final user = context.watch<AuthController>().user;
           final app = MaterialApp(
             title: 'Finanças',
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.light(),
-            darkTheme: AppTheme.dark(),
-            themeMode: mode,
+            theme: AppTheme.light(look),
+            darkTheme: AppTheme.dark(look),
+            themeMode: look.themeMode,
             locale: const Locale('pt', 'BR'),
             supportedLocales: const [Locale('pt', 'BR')],
             localizationsDelegates: const [
