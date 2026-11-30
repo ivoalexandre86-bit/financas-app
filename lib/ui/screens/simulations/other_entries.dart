@@ -4,10 +4,26 @@ import 'package:provider/provider.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
 import '../../../core/money.dart';
+import '../../../data/auth_service.dart';
+import '../../../data/cloud/account_api.dart';
 import '../../../domain/engine/other_entries_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/other_entry.dart';
+import '../../../domain/models/shared.dart' show ShareGroup;
+import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
+import '../../../domain/engine/projection_filter.dart' show MonthRange;
+import '../account/account_members_screen.dart';
+import '../projection/projection_screen.dart' show MonthRangeDialog;
+import '../shared/group_screen.dart' show createGroupFlow;
+import '../shared/shared_expense_screen.dart';
+import '../shared/shared_screen.dart'
+    show
+        SharedGroupsScreen,
+        SharedSummaryScreen,
+        newSharedExpense,
+        pickTransactionToShare;
+import '../shared/shared_invites.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -18,6 +34,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import 'sim_common.dart';
 import 'other_grid.dart';
+import 'other_shared.dart';
 import 'other_sheet.dart';
 
 Color payStatusColor(BuildContext context, PayStatus? s) => switch (s) {
@@ -39,6 +56,9 @@ class OtherEntriesView extends StatefulWidget {
   final YearMonth? initialMonth;
   const OtherEntriesView({super.key, required this.type, this.initialMonth});
 
+  /// Pedido de abrir já filtrado (ex.: o antigo botão "Compartilhadas").
+  static final requestedSource = ValueNotifier<OtherSource?>(null);
+
   @override
   State<OtherEntriesView> createState() => _OtherEntriesViewState();
 }
@@ -58,6 +78,18 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
   /// Planilha (meses em colunas) em vez da lista agrupada por mês.
   bool sheet = false;
   bool sheetByPerson = false;
+  bool sheetByCategory = false;
+
+  /// Outras despesas e/ou compartilhadas (vazio = as duas).
+  Set<OtherSource> sources = {};
+
+  /// Grupos das despesas compartilhadas (vazio = todos).
+  Set<String> groupIds = {};
+
+  /// Período da visão mês a mês, como na Projeção: 3/6/12/24 meses a partir
+  /// do mês inicial, ou personalizado (preset nulo).
+  int? sheetPreset = 12;
+  MonthRange sheetRange = MonthRange.starting(YearMonth.now(), 12);
 
   final searchCtrl = TextEditingController();
 
@@ -73,6 +105,12 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     'deleted': showDeleted,
     'sheet': sheet,
     'byPerson': sheetByPerson,
+    'byCategory': sheetByCategory,
+    'sources': FilterJson.enums(sources),
+    'groups': FilterJson.ids(groupIds),
+    'sheetPreset': sheetPreset,
+    'sheetFrom': sheetRange.from.key,
+    'sheetTo': sheetRange.to.key,
   };
 
   @override
@@ -85,16 +123,78 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
       if (p.startsWith('m:')) YearMonth.parse(p.substring(2)); // valida
       period = p;
     }
-    personIds = FilterJson.idsOrOne(j['person'], fc.people.map((p) => p.id));
+    // Pessoas de "Outras despesas" ou participantes das compartilhadas.
+    personIds = FilterJson.idsOrOne(j['person'])
+        .where((id) => id.startsWith('sh~') || fc.personById(id) != null)
+        .toSet();
     statuses = FilterJson.enumsOrOne(PayStatus.values, j['status']);
     linked = j['linked'] as bool?;
     showDeleted = j['deleted'] as bool? ?? false;
     sheet = j['sheet'] as bool? ?? false;
     sheetByPerson = j['byPerson'] as bool? ?? false;
+    sheetByCategory = j['byCategory'] as bool? ?? false;
+    sources = FilterJson.enumsOrOne(OtherSource.values, j['sources']);
+    groupIds = FilterJson.idsOrOne(j['groups'], null);
+    final from = j['sheetFrom'], to = j['sheetTo'];
+    if (from is String && to is String) {
+      try {
+        final r = MonthRange(YearMonth.parse(from), YearMonth.parse(to));
+        if (r.from <= r.to) sheetRange = r;
+      } on FormatException {
+        // mantém o padrão
+      }
+    }
+    sheetPreset = (j['sheetPreset'] as num?)?.toInt();
+    if (!j.containsKey('sheetPreset')) sheetPreset = 12;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _takeRequest();
+    OtherEntriesView.requestedSource.addListener(_takeRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || isIncome) return;
+      final sc = sharedControllerOf(context, listen: false);
+      if (sc != null) sc.refresh();
+    });
+  }
+
+  void _takeRequest() {
+    final r = OtherEntriesView.requestedSource.value;
+    if (r == null || isIncome) return;
+    OtherEntriesView.requestedSource.value = null;
+    if (mounted) setFilters(() => sources = {r});
+  }
+
+  void _setSheetPreset(int months) => setFilters(() {
+    sheetPreset = months;
+    sheetRange = MonthRange.starting(sheetRange.from, months);
+  });
+
+  void _shiftSheet(int months) => setFilters(
+    () => sheetRange = MonthRange(
+      sheetRange.from.add(months),
+      sheetRange.to.add(months),
+    ),
+  );
+
+  Future<void> _customSheetRange() async {
+    final r = await showDialog<MonthRange>(
+      context: context,
+      builder: (_) => MonthRangeDialog(initial: sheetRange),
+    );
+    if (r != null) {
+      setFilters(() {
+        sheetRange = r;
+        sheetPreset = null;
+      });
+    }
   }
 
   @override
   void dispose() {
+    OtherEntriesView.requestedSource.removeListener(_takeRequest);
     searchCtrl.dispose();
     super.dispose();
   }
@@ -106,6 +206,8 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     statuses.isNotEmpty,
     linked != null,
     showDeleted,
+    sources.isNotEmpty,
+    groupIds.isNotEmpty,
   ].where((b) => b).length;
 
   void _clearFilters() => setFilters(() {
@@ -116,71 +218,85 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     statuses = {};
     linked = null;
     showDeleted = false;
+    sources = {};
+    groupIds = {};
   });
 
   bool get isIncome => widget.type == TransactionType.income;
 
-  /// Na visão mês a mês, um mês escolhido abre 12 meses a partir dele.
-  static const sheetSpan = 12;
-
   bool _inPeriod(OtherEntry e) {
+    if (sheet) {
+      return e.month >= sheetRange.from && e.month <= sheetRange.to;
+    }
     if (period == 'all') return true;
     if (period.startsWith('y:')) {
       return '${e.month.year}' == period.substring(2);
     }
-    final m = YearMonth.parse(period.substring(2));
-    if (sheet) {
-      return e.month.compareTo(m) >= 0 &&
-          e.month.compareTo(m.add(sheetSpan - 1)) <= 0;
-    }
-    return e.month == m;
+    return e.month == YearMonth.parse(period.substring(2));
   }
 
   /// Colunas da visão mês a mês: todos os meses do período, mesmo vazios.
-  List<YearMonth> _sheetMonths(List<OtherEntry> list) {
-    YearMonth first, last;
-    if (period.startsWith('m:')) {
-      first = YearMonth.parse(period.substring(2));
-      last = first.add(sheetSpan - 1);
-    } else if (period.startsWith('y:')) {
-      final y = int.parse(period.substring(2));
-      first = YearMonth(y, 1);
-      last = YearMonth(y, 12);
-    } else {
-      final ms = [for (final e in list) e.month]..sort();
-      if (ms.isEmpty) return const [];
-      first = ms.first;
-      last = ms.last;
-    }
-    return [for (var m = first; m.compareTo(last) <= 0; m = m.add(1)) m];
-  }
+  List<YearMonth> _sheetMonths() => sheetRange.months;
 
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final me = fc.meIds;
-    final ofType = fc.otherEntries.where((e) => e.type == widget.type).toList();
+    // Compartilhadas (grupos na nuvem) entram junto com as outras despesas.
+    final sc = isIncome ? null : sharedControllerOf(context);
+    final withShared = sc != null && sc.loaded;
+    final (sharedEntries, extras) = withShared
+        ? OtherExtras.fromShared(sc.state)
+        : (const <OtherEntry>[], OtherExtras.none);
+    final me = {...fc.meIds, ...extras.meIds};
+    bool wants(OtherSource s) =>
+        sc == null || sources.isEmpty || sources.contains(s);
+    final ofType = [
+      if (wants(OtherSource.other))
+        ...fc.otherEntries.where((e) => e.type == widget.type),
+      if (wants(OtherSource.shared)) ...sharedEntries,
+    ];
+    // Cadastros vinculados ao mesmo usuário são a mesma pessoa no filtro.
+    final who = PersonUnifier.of(fc.people, extras);
+    final wanted = {for (final id in personIds) who.keyOf(id)};
+    final values = <String, OtherRowValues>{};
+    OtherRowValues valuesOf(OtherEntry e) =>
+        values[e.id] ??= OtherRowValues.of(e, me, extras);
     final q = query.trim().toLowerCase();
     final list =
         ofType.where((e) {
           if (e.isDeleted != showDeleted) return false;
           if (!_inPeriod(e)) return false;
-          if (personIds.isNotEmpty &&
-              !e.allocations.any((a) => personIds.contains(a.personId))) {
+          final meta = extras.meta(e);
+          if (personIds.isNotEmpty) {
+            final hit = e.allocations.any(
+              (a) => wanted.contains(who.keyOf(a.personId)),
+            );
+            if (!hit) return false;
+          }
+          if (groupIds.isNotEmpty &&
+              meta != null &&
+              !groupIds.contains(meta.expense.groupId)) {
             return false;
           }
-          if (statuses.isNotEmpty && !statuses.contains(e.status(me))) {
+          if (statuses.isNotEmpty && !statuses.contains(valuesOf(e).status)) {
             return false;
           }
           if (linked != null && e.linked != linked) return false;
           return q.isEmpty ||
               e.description.toLowerCase().contains(q) ||
-              e.notes.toLowerCase().contains(q);
+              e.notes.toLowerCase().contains(q) ||
+              (meta?.groupName.toLowerCase().contains(q) ?? false);
         }).toList()..sort((a, b) {
           final c = a.month.compareTo(b.month);
           return c != 0 ? c : a.description.compareTo(b.description);
         });
-    final sum = OtherSummary.of(list.where((e) => !e.isDeleted), me);
+    final sum = _Totals([
+      for (final e in list.where((e) => !e.isDeleted)) (e, valuesOf(e)),
+    ]);
+    final onlyShared =
+        sc != null &&
+        sources.length == 1 &&
+        sources.first == OtherSource.shared;
     final months = {for (final e in ofType) e.month}.toList()
       ..sort((a, b) => b.compareTo(a));
     final years = {for (final m in months) m.year}.toList()..sort();
@@ -197,7 +313,27 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     final selMonth = period.startsWith('m:')
         ? YearMonth.parse(period.substring(2))
         : null;
+    // Uma opção por pessoa real (vinculados ao mesmo usuário juntos).
+    final personOptions = <String, String>{};
+    final seenPeople = <String>{};
+    for (final id in [...fc.people.map((p) => p.id), ...extras.names.keys]) {
+      final k = who.keyOf(id);
+      if (seenPeople.add(k)) {
+        personOptions[id] = who.labelOf(k) ?? extras.name(id) ?? '?';
+      }
+    }
     final account = fc.otherAccount;
+    final groups = withShared ? sc.state.groups : const <ShareGroup>[];
+    final invites = withShared ? sc.state.invites.length : 0;
+
+    void open(OtherEntry e) {
+      final meta = extras.meta(e);
+      if (meta != null) {
+        push(context, SharedExpenseScreen(expenseId: meta.expense.id));
+      } else {
+        push(context, OtherEntryScreen(entryId: e.id));
+      }
+    }
 
     final filterButton = FilterButton(
       keyPrefix: 'oe',
@@ -212,25 +348,53 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             controller: searchCtrl,
             onChanged: (v) => setFiltersUnsaved(() => query = v),
           ),
-          FilterSelect<String>(
-            keyName: 'oe-period',
-            label: 'Mês/ano',
-            multiple: false,
-            allLabel: null,
-            selected: {period},
-            active: period != 'all',
-            onClear: () => setFilters(() => period = 'all'),
-            options: periodOptions,
-            onChanged: (v) => setFilters(() => period = v.firstOrNull ?? 'all'),
-          ),
+          if (sc != null)
+            FilterSelect<OtherSource>(
+              keyName: 'oe-source-filter',
+              label: 'Tipo',
+              allLabel: 'Todas',
+              selected: sources,
+              options: {for (final s in OtherSource.values) s: s.label},
+              onChanged: (v) => setFilters(() => sources = v),
+            ),
+          if (sheet)
+            Text(
+              'Na visão mês a mês o período é escolhido nos botões acima '
+              'da grade (3, 6, 12, 24 meses ou personalizado).',
+              style: context.text.bodySmall?.copyWith(
+                color: context.fin.subtle,
+              ),
+            )
+          else
+            FilterSelect<String>(
+              keyName: 'oe-period',
+              label: 'Mês/ano',
+              multiple: false,
+              allLabel: null,
+              selected: {period},
+              active: period != 'all',
+              onClear: () => setFilters(() => period = 'all'),
+              options: periodOptions,
+              onChanged: (v) =>
+                  setFilters(() => period = v.firstOrNull ?? 'all'),
+            ),
           FilterSelect<String>(
             keyName: 'oe-person',
             label: 'Pessoa',
             allLabel: 'Todas',
             selected: personIds,
-            options: {for (final p in fc.people) p.id: p.name},
+            options: personOptions,
             onChanged: (v) => setFilters(() => personIds = v),
           ),
+          if (groups.length > 1)
+            FilterSelect<String>(
+              keyName: 'oe-group',
+              label: 'Grupo (compartilhadas)',
+              allLabel: 'Todos',
+              selected: groupIds,
+              options: {for (final g in groups) g.id: g.name},
+              onChanged: (v) => setFilters(() => groupIds = v),
+            ),
           FilterSelect<PayStatus>(
             keyName: 'oe-status',
             label: isIncome ? 'Recebimento' : 'Pagamento',
@@ -255,7 +419,26 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
       ),
     );
     // Dentro de Movimentações o botão vai para a barra de título.
-    final inHeader = HeaderActionsScope.publish(context, [filterButton]);
+    final inHeader = HeaderActionsScope.publish(context, [
+      if (sc != null)
+        if (sc.loading)
+          const Padding(
+            padding: EdgeInsets.all(14),
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else
+          IconButton(
+            key: const ValueKey('oe-shared-refresh'),
+            tooltip: 'Atualizar compartilhadas',
+            icon: const Icon(Icons.refresh),
+            onPressed: sc.refresh,
+          ),
+      filterButton,
+    ]);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -273,7 +456,10 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                           'vinculadas entram no orçamento como uma linha "Outras '
                           'despesas" por mês (como a fatura do cartão), e cada '
                           'reembolso recebido vira uma receita na data do pagamento. '
-                          'O que não for dividido fica com você.',
+                          'O que não for dividido fica com você.'
+                          '${sc != null ? ' As compartilhadas são as despesas '
+                                    'dos seus grupos (cada pessoa vê a própria '
+                                    'parte no orçamento).' : ''}',
                 style: context.text.bodySmall?.copyWith(
                   color: context.fin.subtle,
                 ),
@@ -282,54 +468,139 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             if (!inHeader) ...[const SizedBox(width: 8), filterButton],
           ],
         ),
+        if (sc != null) ...[
+          const SizedBox(height: 12),
+          // Filtro principal da tela: Outras despesas / Compartilhadas.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<OtherSource?>(
+              key: const ValueKey('oe-source'),
+              segments: [
+                const ButtonSegment(
+                  value: null,
+                  icon: Icon(Icons.select_all),
+                  label: Text('Todas'),
+                ),
+                for (final s in OtherSource.values)
+                  ButtonSegment(
+                    value: s,
+                    icon: Icon(s.icon),
+                    label: s == OtherSource.shared && invites > 0
+                        ? Badge(
+                            label: Text('$invites'),
+                            offset: const Offset(12, -6),
+                            child: Text(s.label),
+                          )
+                        : Text(s.label),
+                  ),
+              ],
+              selected: {sources.length == 1 ? sources.first : null},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) =>
+                  setFilters(() => sources = v.first == null ? {} : {v.first!}),
+            ),
+          ),
+          if (wants(OtherSource.shared))
+            const SharedInvitesCard(padding: EdgeInsets.only(top: 12)),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FilledButton.icon(
-              key: ValueKey('oe-new-${widget.type.name}'),
-              onPressed: () => editOtherEntry(
-                context,
-                type: widget.type,
-                month: selMonth ?? YearMonth.now(),
+            if (wants(OtherSource.other)) ...[
+              FilledButton.icon(
+                key: ValueKey('oe-new-${widget.type.name}'),
+                onPressed: () => editOtherEntry(
+                  context,
+                  type: widget.type,
+                  month: selMonth ?? YearMonth.now(),
+                ),
+                icon: const Icon(Icons.add),
+                label: Text('Nova ${_typeNoun(widget.type)}'),
               ),
-              icon: const Icon(Icons.add),
-              label: Text('Nova ${_typeNoun(widget.type)}'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('oe-people'),
-              onPressed: () => editPersons(context),
-              icon: const Icon(Icons.group_outlined),
-              label: Text('Pessoas (${fc.people.length})'),
-            ),
-            PopupMenuButton<String>(
-              tooltip: 'Conta usada no orçamento',
-              onSelected: (id) =>
-                  runAction(context, () => fc.setOtherAccount(id)),
-              itemBuilder: (_) => [
-                for (final a in fc.activeAccounts)
-                  CheckedPopupMenuItem(
-                    value: a.id,
-                    checked: a.id == account?.id,
-                    child: Text(a.name),
-                  ),
-              ],
-              child: Chip(
-                avatar: const Icon(Icons.account_balance_outlined, size: 16),
-                label: Text('Conta: ${account?.name ?? 'nenhuma'}'),
+              OutlinedButton.icon(
+                key: const ValueKey('oe-people'),
+                onPressed: () => editPersons(context),
+                icon: const Icon(Icons.group_outlined),
+                label: Text('Pessoas (${fc.people.length})'),
               ),
-            ),
+              PopupMenuButton<String>(
+                tooltip: 'Conta usada no orçamento',
+                onSelected: (id) =>
+                    runAction(context, () => fc.setOtherAccount(id)),
+                itemBuilder: (_) => [
+                  for (final a in fc.activeAccounts)
+                    CheckedPopupMenuItem(
+                      value: a.id,
+                      checked: a.id == account?.id,
+                      child: Text(a.name),
+                    ),
+                ],
+                child: Chip(
+                  avatar: const Icon(Icons.account_balance_outlined, size: 16),
+                  label: Text('Conta: ${account?.name ?? 'nenhuma'}'),
+                ),
+              ),
+            ],
+            if (sc != null && wants(OtherSource.shared)) ...[
+              if (sc.managedGroups.isNotEmpty) ...[
+                (onlyShared ? FilledButton.icon : OutlinedButton.icon)(
+                  key: const ValueKey('oe-shared-new'),
+                  onPressed: () => newSharedExpense(context),
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Nova compartilhada'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('oe-shared-existing'),
+                  onPressed: () => pickTransactionToShare(context),
+                  icon: const Icon(Icons.call_split),
+                  label: const Text('Compartilhar lançada'),
+                ),
+              ] else if (withShared && groups.isEmpty)
+                OutlinedButton.icon(
+                  key: const ValueKey('oe-shared-create-group'),
+                  onPressed: () => createGroupFlow(context),
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Criar grupo para compartilhar'),
+                ),
+              OutlinedButton.icon(
+                key: const ValueKey('oe-shared-summary'),
+                onPressed: () => push(context, const SharedSummaryScreen()),
+                icon: const Icon(Icons.insights_outlined),
+                label: const Text('Resumo'),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('oe-shared-groups'),
+                onPressed: () => push(context, const SharedGroupsScreen()),
+                icon: Badge(
+                  isLabelVisible: invites > 0,
+                  label: Text('$invites'),
+                  child: const Icon(Icons.groups_outlined),
+                ),
+                label: Text('Grupos (${groups.length})'),
+              ),
+            ],
           ],
         ),
-        if (account == null)
+        if (account == null && wants(OtherSource.other))
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               'Cadastre uma conta para que os lançamentos entrem no orçamento.',
               style: TextStyle(color: context.fin.negative),
             ),
+          ),
+        if (sc != null && !withShared && wants(OtherSource.shared))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: sc.error != null
+                ? Text(
+                    'Não foi possível carregar as compartilhadas: ${sc.error}',
+                    style: TextStyle(color: context.fin.negative),
+                  )
+                : const LinearProgressIndicator(),
           ),
         const SizedBox(height: 12),
         // No celular os indicadores ficam dois por linha.
@@ -356,6 +627,40 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                     value: fmtCents(sum.outstanding),
                     icon: Icons.schedule,
                     color: context.fin.negative,
+                  ),
+                  _counts(context, sum, kpiW),
+                ]
+              : onlyShared
+              ? [
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-group-total'),
+                    width: kpiW,
+                    label: 'Total do grupo',
+                    value: fmtCents(sum.total),
+                    icon: Icons.groups_outlined,
+                  ),
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-my-part'),
+                    width: kpiW,
+                    label: 'Minha parte',
+                    value: fmtCents(sum.myPart),
+                    icon: Icons.person_outline,
+                  ),
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-i-owe'),
+                    width: kpiW,
+                    label: 'Eu devo',
+                    value: fmtCents(sum.iOwe),
+                    icon: Icons.call_made,
+                    color: context.fin.negative,
+                  ),
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-to-receive'),
+                    width: kpiW,
+                    label: 'A receber',
+                    value: fmtCents(sum.outstanding),
+                    icon: Icons.call_received,
+                    color: context.fin.positive,
                   ),
                   _counts(context, sum, kpiW),
                 ]
@@ -386,11 +691,19 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                     icon: Icons.schedule,
                     color: context.fin.negative,
                   ),
+                  if (sum.iOwe > 0)
+                    SimKpi(
+                      key: const ValueKey('oe-kpi-i-owe'),
+                      width: kpiW,
+                      label: 'Eu devo',
+                      value: fmtCents(sum.iOwe),
+                      icon: Icons.call_made,
+                      color: context.fin.negative,
+                    ),
                   _counts(context, sum, kpiW),
                 ],
         ),
-        const SizedBox(height: 12),
-        const SizedBox(height: 12),
+        const SizedBox(height: 24),
         Wrap(
           spacing: 10,
           runSpacing: 8,
@@ -413,34 +726,112 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
               onSelectionChanged: (v) => setFilters(() => sheet = v.first),
             ),
             if (sheet)
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Por lançamento')),
-                  ButtonSegment(value: true, label: Text('Por pessoa')),
+              SegmentedButton<String>(
+                key: const ValueKey('oe-sheet-group'),
+                segments: [
+                  const ButtonSegment(
+                    value: 'entry',
+                    label: Text('Por lançamento'),
+                  ),
+                  const ButtonSegment(
+                    value: 'person',
+                    label: Text('Por pessoa'),
+                  ),
+                  if (!isIncome)
+                    const ButtonSegment(
+                      value: 'category',
+                      label: Text('Por categoria'),
+                    ),
                 ],
-                selected: {sheetByPerson},
-                onSelectionChanged: (v) =>
-                    setFilters(() => sheetByPerson = v.first),
+                selected: {
+                  sheetByCategory && !isIncome
+                      ? 'category'
+                      : sheetByPerson
+                      ? 'person'
+                      : 'entry',
+                },
+                onSelectionChanged: (v) => setFilters(() {
+                  sheetByPerson = v.first == 'person';
+                  sheetByCategory = v.first == 'category';
+                }),
               ),
           ],
         ),
-        if (selMonth != null && !sheet) ...[
-          const SizedBox(height: 12),
-          _MonthLine(type: widget.type, month: selMonth),
-        ],
         if (sheet) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          // Período igual ao da Projeção financeira mensal.
+          SingleChildScrollView(
+            key: const ValueKey('oe-sheet-period'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final m in [3, 6, 12, 24])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      key: ValueKey('oe-sheet-preset-$m'),
+                      label: Text('$m meses'),
+                      selected: sheetPreset == m,
+                      onSelected: (_) => _setSheetPreset(m),
+                    ),
+                  ),
+                ChoiceChip(
+                  key: const ValueKey('oe-sheet-custom'),
+                  avatar: const Icon(Icons.date_range, size: 16),
+                  label: const Text('Personalizado'),
+                  selected: sheetPreset == null,
+                  onSelected: (_) => _customSheetRange(),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Voltar 1 ano',
+                onPressed: () => _shiftSheet(-12),
+                icon: const Icon(Icons.keyboard_double_arrow_left),
+              ),
+              IconButton(
+                key: const ValueKey('oe-sheet-prev'),
+                tooltip: 'Voltar 1 mês',
+                onPressed: () => _shiftSheet(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  '${sheetRange.from.shortLabel} – ${sheetRange.to.shortLabel}',
+                  key: const ValueKey('oe-sheet-range'),
+                  textAlign: TextAlign.center,
+                  style: context.text.titleMedium,
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('oe-sheet-next'),
+                tooltip: 'Avançar 1 mês',
+                onPressed: () => _shiftSheet(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+              IconButton(
+                tooltip: 'Avançar 1 ano',
+                onPressed: () => _shiftSheet(12),
+                icon: const Icon(Icons.keyboard_double_arrow_right),
+              ),
+            ],
+          ),
           Text(
-            (selMonth != null
-                    ? '${selMonth.shortLabel} a '
-                          '${selMonth.add(sheetSpan - 1).shortLabel}. '
-                    : '') +
-                (sheetByPerson
-                    ? 'Toque numa pessoa para ver os lançamentos dela.'
-                    : 'Toque num lançamento para abrir os valores por '
-                          'pessoa; toque num valor para abrir o mês.'),
+            sheetByCategory && !isIncome
+                ? 'Toque numa categoria para ver os lançamentos dela.'
+                : sheetByPerson
+                ? 'Toque numa pessoa para ver os lançamentos dela.'
+                : 'Toque num lançamento para abrir os valores por '
+                      'pessoa; toque num valor para abrir o mês.',
             style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
           ),
+        ],
+        if (selMonth != null && !sheet && wants(OtherSource.other)) ...[
+          const SizedBox(height: 12),
+          _MonthLine(type: widget.type, month: selMonth),
         ],
         const SizedBox(height: 12),
         if (list.isEmpty)
@@ -451,51 +842,89 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                   ? Icons.savings_outlined
                   : Icons.receipt_long_outlined,
               title: ofType.isEmpty
-                  ? 'Nenhuma ${_typeNoun(widget.type)} ainda'
+                  ? onlyShared
+                        ? 'Nenhuma despesa compartilhada ainda'
+                        : 'Nenhuma ${_typeNoun(widget.type)} ainda'
                   : 'Nada com esses filtros',
             ),
           )
         else if (sheet)
           OtherSheet(
             entries: list,
-            months: _sheetMonths(list),
+            months: _sheetMonths(),
             byPerson: sheetByPerson,
+            byCategory: sheetByCategory && !isIncome,
+            extras: extras,
+            onOpen: open,
           )
         else
           OtherGrid(
             entries: list,
             isIncome: isIncome,
-            onOpen: (e) => push(context, OtherEntryScreen(entryId: e.id)),
+            extras: extras,
+            showSource: sc != null,
+            onOpen: open,
           ),
       ],
     );
   }
 
-  Widget _counts(BuildContext context, OtherSummary s, double width) =>
-      SizedBox(
-        width: width,
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Situação',
-                  style: context.text.labelMedium?.copyWith(
-                    color: context.fin.subtle,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text('${s.pending} pendentes'),
-                Text('${s.partial} parciais'),
-                Text('${s.paid} pagos'),
-              ],
+  Widget _counts(BuildContext context, _Totals s, double width) => SizedBox(
+    width: width,
+    child: Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Situação',
+              style: context.text.labelMedium?.copyWith(
+                color: context.fin.subtle,
+              ),
             ),
-          ),
+            const SizedBox(height: 6),
+            Text('${s.pending} pendentes'),
+            Text('${s.partial} parciais'),
+            Text('${s.paid} pagos'),
+          ],
         ),
-      );
+      ),
+    ),
+  );
+}
+
+/// Totais das linhas exibidas (outras despesas e compartilhadas).
+class _Totals {
+  int total = 0, assigned = 0, received = 0, outstanding = 0;
+  int iOwe = 0, myPart = 0;
+  int pending = 0, partial = 0, paid = 0;
+
+  _Totals(Iterable<(OtherEntry, OtherRowValues)> rows) {
+    for (final (e, v) in rows) {
+      total += e.amount;
+      if (e.isIncome) {
+        received += e.received;
+        outstanding += e.amount - e.received;
+      } else {
+        assigned += v.assigned;
+        received += v.received;
+        outstanding += v.outstanding;
+        iOwe += v.iOwe;
+        myPart += v.myPart;
+      }
+      switch (v.status) {
+        case PayStatus.pending:
+          pending++;
+        case PayStatus.partial:
+          partial++;
+        case PayStatus.paid:
+          paid++;
+        case null:
+      }
+    }
+  }
 }
 
 /// Como o mês aparece no orçamento: a linha consolidada.
@@ -540,11 +969,16 @@ class _MonthLine extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // Cadastro de pessoas
 
-Future<void> editPersons(BuildContext context) async {
+Future<void> editPersons(BuildContext context, {AccountApi? api}) async {
   final fc = context.read<FinanceController>();
+  final me = Provider.of<AuthController?>(context, listen: false)?.user;
   final r = await showDialog<List<Person>>(
     context: context,
-    builder: (_) => _PersonsDialog(people: fc.people),
+    builder: (_) => PersonsDialog(
+      people: fc.people,
+      api: api ?? accountApiOf(context),
+      me: me,
+    ),
   );
   if (r == null || !context.mounted) return;
   final used = {
@@ -569,15 +1003,22 @@ Future<void> editPersons(BuildContext context) async {
   await runAction(context, () => fc.savePeople(r));
 }
 
-class _PersonsDialog extends StatefulWidget {
+/// Cadastro das pessoas das Outras despesas. Cada pessoa pode ser só um
+/// nome ou ficar vinculada a um usuário do sistema (alguém com login no app,
+/// como o dono da conta e as pessoas da conta).
+class PersonsDialog extends StatefulWidget {
   final List<Person> people;
-  const _PersonsDialog({required this.people});
+
+  /// Nulo sem a conta na nuvem: aí só dá para cadastrar nomes.
+  final AccountApi? api;
+  final AppUser? me;
+  const PersonsDialog({super.key, required this.people, this.api, this.me});
 
   @override
-  State<_PersonsDialog> createState() => _PersonsDialogState();
+  State<PersonsDialog> createState() => _PersonsDialogState();
 }
 
-class _PersonsDialogState extends State<_PersonsDialog> {
+class _PersonsDialogState extends State<PersonsDialog> {
   late final rows = [
     for (final p in widget.people)
       (p, TextEditingController(text: p.name), FocusNode()),
@@ -587,24 +1028,85 @@ class _PersonsDialogState extends State<_PersonsDialog> {
       if (p.isMe) p.id,
   };
 
+  /// Vínculo de cada linha com um usuário do sistema (id da pessoa → usuário).
+  late final links = <String, KnownPerson>{
+    for (final p in widget.people)
+      if (p.userId != null) p.id: KnownPerson(p.userId!, p.name, p.email ?? ''),
+  };
+
+  Future<List<KnownPerson>>? _users;
+
   @override
   void initState() {
     super.initState();
     if (rows.isEmpty) _add();
   }
 
-  void _add() {
+  void _add({KnownPerson? user}) {
     final f = FocusNode();
+    final p = Person(
+      id: newId('pp_'),
+      name: '',
+      color: simColors[rows.length % simColors.length],
+    );
     rows.add((
-      Person(
-        id: newId('pp_'),
-        name: '',
-        color: simColors[rows.length % simColors.length],
-      ),
-      TextEditingController(),
+      p,
+      TextEditingController(text: user == null ? '' : _nameOf(user)),
       f,
     ));
-    WidgetsBinding.instance.addPostFrameCallback((_) => f.requestFocus());
+    if (user != null) {
+      links[p.id] = user;
+      if (user.userId == widget.me?.id) {
+        isMe
+          ..clear()
+          ..add(p.id);
+      }
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => f.requestFocus());
+    }
+  }
+
+  static String _nameOf(KnownPerson u) => u.name.isEmpty ? u.email : u.name;
+
+  /// Escolhe um usuário do sistema que ainda não está vinculado.
+  Future<KnownPerson?> _pickUser({String? exceptRow}) {
+    final api = widget.api!;
+    _users ??= systemUsers(api, widget.me);
+    final users = _users!;
+    return showDialog<KnownPerson>(
+      context: context,
+      builder: (_) => KnownPeopleDialog(
+        load: () => users,
+        title: 'Usuário do sistema',
+        emptyText:
+            'Nenhum usuário encontrado. Aparecem aqui você, as pessoas da '
+            'conta e quem já divide despesas com você.',
+        exclude: {
+          for (final e in links.entries)
+            if (e.key != exceptRow) e.value.userId,
+        },
+      ),
+    );
+  }
+
+  Future<void> _addUser() async {
+    final u = await _pickUser();
+    if (u == null || !mounted) return;
+    setState(() => _add(user: u));
+  }
+
+  Future<void> _link(Person p, TextEditingController name) async {
+    final u = await _pickUser(exceptRow: p.id);
+    if (u == null || !mounted) return;
+    setState(() {
+      links[p.id] = u;
+      if (name.text.trim().isEmpty) name.text = _nameOf(u);
+      if (u.userId == widget.me?.id) {
+        isMe
+          ..clear()
+          ..add(p.id);
+      }
+    });
   }
 
   @override
@@ -616,12 +1118,138 @@ class _PersonsDialogState extends State<_PersonsDialog> {
     super.dispose();
   }
 
+  /// Linha de uma pessoa: avatar, nome, "Sou eu", vínculo e remover. A
+  /// vinculada fica destacada e mostra o usuário (nome e e-mail) embaixo.
+  Widget _personRow(
+    BuildContext context,
+    int i,
+    (Person, TextEditingController, FocusNode) r,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final link = links[r.$1.id];
+    final canLink = widget.api != null;
+    final initial = r.$2.text.trim().isEmpty
+        ? '?'
+        : r.$2.text.trim().characters.first.toUpperCase();
+    return Container(
+      key: ValueKey('oe-person-row-$i'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: link == null
+            ? null
+            : cs.primaryContainer.withValues(alpha: 0.35),
+        border: Border.all(
+          color: link == null ? cs.outlineVariant : cs.primary,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Badge(
+                isLabelVisible: link != null,
+                backgroundColor: cs.primary,
+                offset: const Offset(4, 18),
+                label: const Icon(Icons.link, size: 10, color: Colors.white),
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: Color(r.$1.color),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  key: ValueKey('oe-person-name-$i'),
+                  controller: r.$2,
+                  focusNode: r.$3,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Nome',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              FilterChip(
+                label: const Text('Sou eu'),
+                selected: isMe.contains(r.$1.id),
+                visualDensity: VisualDensity.compact,
+                onSelected: (v) => setState(() {
+                  isMe.clear();
+                  if (v) isMe.add(r.$1.id);
+                }),
+              ),
+              if (canLink || link != null)
+                link == null
+                    ? IconButton(
+                        key: ValueKey('oe-person-link-$i'),
+                        tooltip: 'Vincular a usuário do sistema',
+                        icon: const Icon(Icons.link),
+                        onPressed: () => _link(r.$1, r.$2),
+                      )
+                    : IconButton(
+                        key: ValueKey('oe-person-unlink-$i'),
+                        tooltip: 'Desvincular de ${link.email}',
+                        icon: const Icon(Icons.link_off),
+                        onPressed: () => setState(() => links.remove(r.$1.id)),
+                      ),
+              IconButton(
+                tooltip: 'Remover',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => setState(() {
+                  links.remove(r.$1.id);
+                  rows.removeAt(i);
+                }),
+              ),
+            ],
+          ),
+          if (link != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 42, top: 6),
+              child: Row(
+                key: ValueKey('oe-person-user-$i'),
+                children: [
+                  Icon(Icons.verified_user, size: 16, color: cs.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Usuário do sistema: '),
+                          TextSpan(
+                            text: link.email,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                      style: context.text.bodySmall?.copyWith(
+                        color: cs.onPrimaryContainer,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final canLink = widget.api != null;
     return AlertDialog(
       title: const Text('Pessoas'),
       content: SizedBox(
-        width: 420,
+        width: 520,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -629,48 +1257,41 @@ class _PersonsDialogState extends State<_PersonsDialog> {
             children: [
               Text(
                 'Quem divide as despesas com você. Marque "Sou eu" na sua '
-                'própria linha: a sua parte não é cobrada.',
+                'própria linha: a sua parte não é cobrada.'
+                '${canLink ? ' Use o ícone de vínculo para ligar a pessoa a '
+                          'um usuário do sistema (alguém com login no app).' : ''}',
                 style: context.text.bodySmall,
               ),
               const SizedBox(height: 8),
-              for (final (i, r) in rows.indexed)
-                Row(
-                  children: [
-                    CircleAvatar(radius: 8, backgroundColor: Color(r.$1.color)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        key: ValueKey('oe-person-name-$i'),
-                        controller: r.$2,
-                        focusNode: r.$3,
-                        decoration: const InputDecoration(labelText: 'Nome'),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    FilterChip(
-                      label: const Text('Sou eu'),
-                      selected: isMe.contains(r.$1.id),
-                      onSelected: (v) => setState(() {
-                        isMe.clear();
-                        if (v) isMe.add(r.$1.id);
-                      }),
-                    ),
-                    IconButton(
-                      tooltip: 'Remover',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => setState(() => rows.removeAt(i)),
-                    ),
-                  ],
+              if (links.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '${links.length} de ${rows.length} vinculada(s) a '
+                    'usuários do sistema',
+                    key: const ValueKey('oe-person-linked-count'),
+                    style: context.text.labelMedium,
+                  ),
                 ),
+              for (final (i, r) in rows.indexed) _personRow(context, i, r),
               const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('oe-person-add'),
-                  onPressed: () => setState(_add),
-                  icon: const Icon(Icons.person_add_alt),
-                  label: const Text('Adicionar pessoa'),
-                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey('oe-person-add'),
+                    onPressed: () => setState(_add),
+                    icon: const Icon(Icons.person_add_alt),
+                    label: const Text('Adicionar pessoa'),
+                  ),
+                  if (canLink)
+                    TextButton.icon(
+                      key: const ValueKey('oe-person-add-user'),
+                      onPressed: _addUser,
+                      icon: const Icon(Icons.manage_accounts_outlined),
+                      label: const Text('Adicionar usuário do sistema'),
+                    ),
+                ],
               ),
             ],
           ),
@@ -686,10 +1307,15 @@ class _PersonsDialogState extends State<_PersonsDialog> {
           onPressed: () => Navigator.pop(context, [
             for (final r in rows)
               if (r.$2.text.trim().isNotEmpty)
-                r.$1.copyWith(
-                  name: r.$2.text.trim(),
-                  isMe: isMe.contains(r.$1.id),
-                ),
+                r.$1
+                    .copyWith(
+                      name: r.$2.text.trim(),
+                      isMe: isMe.contains(r.$1.id),
+                    )
+                    .linkedTo(
+                      links[r.$1.id]?.userId,
+                      email: links[r.$1.id]?.email,
+                    ),
           ]),
           child: const Text('Salvar'),
         ),
@@ -1254,7 +1880,29 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
                             for (final p in fc.people)
                               DropdownMenuItem(
                                 value: p.id,
-                                child: Text(p.isMe ? '${p.name} (eu)' : p.name),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        p.isMe ? '${p.name} (eu)' : p.name,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (p.isUser) ...[
+                                      const SizedBox(width: 4),
+                                      Tooltip(
+                                        message:
+                                            'Usuário do sistema: '
+                                            '${p.email ?? ''}',
+                                        child: const Icon(
+                                          Icons.verified_user_outlined,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ),
                           ],
                           onChanged: (v) => setState(() => r.personId = v),

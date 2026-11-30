@@ -402,6 +402,7 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
     return SortGrid<_Group>(
       key: ValueKey('drill-groups-$_byCategory'),
       keyPrefix: 'drill-group',
+      noun: ('grupo', 'grupos'),
       rows: groups,
       rowId: (g) => g.key,
       accent: (context, g) => g.color,
@@ -457,6 +458,7 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
           minWidth: 150,
           flexible: true,
           fill: true,
+          text: (a) => a.label,
           compare: (a, b) => text(a.label, b.label),
           cell: (context, g) => GridCell(
             child: Row(
@@ -482,6 +484,7 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
             id: 'kind',
             label: 'Tipo',
             width: 90,
+            text: (a) => a.kind,
             compare: (a, b) => text(a.kind, b.kind),
             cell: (context, g) =>
                 GridCell(child: Text(g.kind, style: context.text.bodySmall)),

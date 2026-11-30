@@ -517,11 +517,31 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Despesa', 'Compartilhada', 'Corrigir']);
     assert.match(sent[0].text, /despesa sua ou compartilhada/);
     const id = sent[0].buttons[1].id.split(':')[1];
-    // Um só grupo/categoria: compartilha direto.
+    // Um só grupo/categoria: mostra o rateio antes de gravar.
     await deliver('5511999990000', button(`sh:${id}`));
+    assert.match(sent[0].text, /Rateio em Casa › Mercado/);
+    assert.match(sent[0].text, /1\. Você · 60% · R\$\s?60,00/);
+    assert.match(sent[0].text, /2\. Bia · 40% · R\$\s?40,00/);
+    assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Confirmar', 'Mudar %', 'Cancelar']);
+    // Nada gravado ainda.
+    assert.ok(!(await call('GET', '/docs', { token })).body.docs.some((d) => d.data.amount === 10000));
+    await deliver('5511999990000', button(`spct:${id}`));
+    assert.match(sent[0].text, /70 30/);
+    // Resposta que não fecha 100%.
+    await deliver('5511999990000', text('70 40'));
+    assert.match(sent[0].text, /100%/);
+    // Novo rateio por resposta simples.
+    await deliver('5511999990000', text('Bia 25'));
+    assert.match(sent[0].text, /^Atualizei ✅/);
+    assert.match(sent[0].text, /1\. Você · 75% · R\$\s?75,00/);
+    assert.match(sent[0].text, /2\. Bia · 25% · R\$\s?25,00/);
+    await deliver('5511999990000', text('70 30'));
+    assert.match(sent[0].text, /Bia · 30% · R\$\s?30,00/);
+    await deliver('5511999990000', button(`sok:${id}`));
     assert.match(sent[0].text, /compartilhado ✅ em Casa › Mercado/);
-    assert.match(sent[0].text, /Você: R\$\s?60,00/);
-    assert.match(sent[0].text, /Bia: R\$\s?40,00/);
+    assert.match(sent[0].text, /Você · 70% · R\$\s?70,00/);
+    assert.match(sent[0].text, /Bia · 30% · R\$\s?30,00/);
+    assert.match(sent[0].text, /só para esta despesa/);
 
     const docs = (await call('GET', '/docs', { token })).body.docs;
     const tx = docs.find((d) => d.coll === 'transactions' && d.data.amount === 10000);
@@ -532,8 +552,10 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     assert.equal(e.dueDate, '2026-11-08'); // fatura de novembro, vence dia 8
     assert.deepEqual(
       e.allocations.map((a) => a.amount).sort((a, b) => a - b),
-      [4000, 6000],
+      [3000, 7000],
     );
+    // O padrão da categoria continua 60/40.
+    assert.equal(after.groups[0].categories[0].percentages[me], 6000);
     // Bia vê a despesa no estado dela.
     const biaState = (await call('GET', '/shared/state', { token: bia.token })).body;
     assert.equal(biaState.groups[0].expenses.length, 1);
@@ -549,7 +571,10 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     assert.deepEqual(sent[0].rows.map((r) => r.title), ['Mercado', 'Hotel']);
     assert.match(sent[0].rows[0].description, /sugerida/);
     await deliver('5511999990000', listPick(sent[0].rows[1].id));
+    assert.match(sent[0].text, /Rateio em Viagem › Hotel/);
+    await deliver('5511999990000', button(sent[0].buttons[0].id));
     assert.match(sent[0].text, /compartilhado ✅ em Viagem › Hotel/);
+    assert.doesNotMatch(sent[0].text, /só para esta despesa/);
 
     // "Despesa" lança só no orçamento.
     nextRaw = raw({ amount: 12 });

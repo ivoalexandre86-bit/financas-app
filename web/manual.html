@@ -28,7 +28,7 @@
 </head>
 <body>
   <h1>Manual do Usuário</h1>
-  <p class="muted">App Finanças · atualizado em 27 de novembro de 2026</p>
+  <p class="muted">App Finanças · atualizado em 29 de novembro de 2026</p>
 
   <p>Este manual mostra, passo a passo, como fazer cada coisa no app. Use o índice para ir direto ao que precisa. O app abre em <a href="https://ivoalexandre86-bit.github.io/financas-app/">ivoalexandre86-bit.github.io/financas-app</a>, no computador ou no celular.</p>
 
@@ -42,7 +42,7 @@
       <li><a href="#despesas-compartilhadas">Despesas compartilhadas (dividir contas)</a></li>
       <li><a href="#dependentes">Dependentes (cartão adicional)</a></li>
       <li><a href="#entrar">Criar conta, entrar e sair</a></li>
-      <li><a href="#menu">Conhecendo o menu e a tela Início</a></li>
+      <li><a href="#menu">Conhecendo o menu e a tela Início</a> (e <a href="#grades">como usar as grades</a>)</li>
       <li><a href="#contas">Contas bancárias</a></li>
       <li><a href="#cartoes">Cartões de crédito</a></li>
       <li><a href="#lancamentos">Lançar despesas, receitas e transferências</a></li>
@@ -81,7 +81,7 @@
   <h3>Quem convida (dono da conta)</h3>
   <ol>
     <li>Abra <span class="path">Configurações › Pessoas na conta</span>.</li>
-    <li>Em <strong>Convidar pessoa</strong>, digite o <strong>e-mail da pessoa</strong>.</li>
+    <li>Em <strong>Convidar pessoa</strong>, digite o <strong>e-mail da pessoa</strong>. Se ela já tem cadastro no app, toque em <strong>Escolher pessoa já cadastrada</strong> e busque pelo nome ou e-mail: aparecem quem já usou a sua conta (inclusive quem você removeu), quem você convidou pelo WhatsApp e quem divide despesas com você. Administradores veem todos os usuários.</li>
     <li>Toque em <strong>Convidar</strong>. A pessoa aparece na lista como “Convite pendente”.</li>
     <li>O app não manda e-mail sozinho. Avise a pessoa: toque no ícone de <strong>copiar mensagem de convite</strong> ao lado do nome dela e cole no WhatsApp ou e-mail. A mensagem já traz o link do app.</li>
   </ol>
@@ -100,13 +100,20 @@
   <h3>Sair, remover ou cancelar convite</h3>
   <ul>
     <li><strong>Membro quer sair:</strong> <span class="path">Configurações › Pessoas na conta › Sair desta conta</span>. O que ele lançou continua na conta do dono.</li>
-    <li><strong>Dono quer remover alguém:</strong> na lista, toque no ícone de remover ao lado da pessoa e confirme.</li>
+    <li><strong>Dono quer remover alguém:</strong> na lista, toque no ícone de remover ao lado da pessoa e confirme. Só o acesso ao seu orçamento é retirado: o cadastro e o login da pessoa continuam, e ela volta para os próprios dados. Para chamá-la de novo, use <strong>Escolher pessoa já cadastrada</strong>.</li>
     <li><strong>Cancelar convite pendente:</strong> mesmo ícone, na linha “Convite pendente”.</li>
   </ul>
   <figure><img src="manual/3-membro-conta-de-ivo.png" alt="Tela Pessoas na conta vista pelo membro, com o botão Sair desta conta"><figcaption>Visão de quem entrou na conta de outra pessoa.</figcaption></figure>
 
-  <h3 id="acesso-limitado">Liberar só alguns cartões e contas</h3>
-  <p>Ao convidar alguém para a sua conta (pelo e-mail ou pelo WhatsApp), escolha <strong>Só o que eu escolher</strong> e marque os cartões e contas que a pessoa pode usar. Ela vê apenas esses cartões e contas, os lançamentos deles (movimentações, faturas, parcelamentos e recorrências) e as categorias, e só consegue lançar neles, no app e pelo WhatsApp. Orçamentos, metas, patrimônio, outras contas e cartões e as suas configurações ficam escondidos.</p>
+  <h3 id="acesso-limitado">Escolher o que cada pessoa pode ver</h3>
+  <p>Ao convidar alguém para a sua conta (pelo e-mail ou pelo WhatsApp), escolha <strong>Só o que eu escolher</strong> e marque o que a pessoa pode ver e usar. Dá para combinar as opções:</p>
+  <ul>
+    <li><strong>Cartões</strong> e <strong>Contas</strong>: tudo o que é lançado neles (movimentações, faturas, parcelamentos e recorrências).</li>
+    <li><strong>Categorias</strong>: só os lançamentos dessas categorias, em qualquer cartão ou conta. Marcar uma categoria marca as subcategorias junto.</li>
+    <li><strong>Dependentes (Quem usou)</strong>: só o que cada dependente gastou, por exemplo o cartão adicional do Tiago.</li>
+    <li><strong>Despesas compartilhadas</strong>: todas (inclusive as que forem criadas depois), todas as de um grupo, ou só as compras que você marcar em <strong>Escolher compras de …</strong>.</li>
+  </ul>
+  <p>Quando a pessoa vê um lançamento por categoria, dependente ou despesa compartilhada, ela também vê o nome do cartão ou conta dele, mas não os outros lançamentos desse cartão ou conta. Ela só consegue lançar ou alterar o que continua dentro do que foi liberado, no app e pelo WhatsApp. Orçamentos, metas, patrimônio e as suas configurações ficam escondidos.</p>
   <p>Para mudar depois: <span class="path">Configurações › Pessoas na conta</span>, toque no ícone de ajuste (⚙︎) ao lado da pessoa. Quem entrou pelo WhatsApp também aparece em <span class="path">Configurações › Usuários › Convidar pelo WhatsApp</span>, com o mesmo botão <strong>Editar acesso</strong>.</p>
 
   <h3 id="convite-whatsapp">Convidar pelo WhatsApp (quem ainda não tem conta)</h3>
@@ -123,12 +130,12 @@
   <!-- ================================================================ -->
   <h2 id="despesas-compartilhadas">3. Despesas compartilhadas (dividir contas)</h2>
   <p>Aqui cada pessoa continua com o próprio orçamento. Vocês criam um <strong>grupo</strong> (Casa, Casal, Apartamento 302…) e as despesas lançadas nele são divididas por percentual. Ninguém vê o seu orçamento particular, só as despesas do grupo.</p>
-  <p>Tudo fica em <span class="path">Lançamentos › Movimentações</span>, botão <strong>Compartilhadas</strong>, com as abas <strong>Despesas</strong>, <strong>Resumo</strong> e <strong>Grupos</strong>.</p>
+  <p>As despesas compartilhadas ficam junto com as outras despesas, em <span class="path">Lançamentos › Movimentações › Outras despesas</span> (veja <a href="#outras-despesas">Outras despesas</a>). No alto da tela, o filtro <strong>Todas / Outras despesas / Compartilhadas</strong> escolhe o que aparece. Ali também ficam os botões <strong>Nova compartilhada</strong>, <strong>Compartilhar lançada</strong>, <strong>Resumo</strong> e <strong>Grupos</strong>.</p>
 
   <h3>Passo 1: criar o grupo</h3>
   <ol>
-    <li>Abra <span class="path">Lançamentos › Movimentações</span> e toque em <strong>Compartilhadas</strong>.</li>
-    <li>Na aba <strong>Grupos</strong>, toque em <strong>Novo grupo</strong> (ou <strong>Criar grupo</strong>).</li>
+    <li>Abra <span class="path">Lançamentos › Movimentações › Outras despesas</span>.</li>
+    <li>Toque em <strong>Grupos</strong> e depois em <strong>Novo grupo</strong> (ou, sem grupo nenhum, em <strong>Criar grupo para compartilhar</strong>).</li>
     <li>Dê um nome (ex.: “Casa”) e toque em <strong>Criar</strong>. O grupo já vem com categorias padrão (moradia, luz e água, internet, mercado…).</li>
   </ol>
   <p class="muted">No plano Grátis cabe 1 grupo. Para mais grupos, é preciso o plano Básico.</p>
@@ -145,27 +152,49 @@
     </li>
     <li>Toque em <strong>Convidar</strong>. Avise a pessoa por mensagem.</li>
   </ol>
-  <p><strong>Para quem foi convidado:</strong> abra <span class="path">Lançamentos › Movimentações › Compartilhadas</span>. Aparece o aviso “Você tem convite pendente na aba Grupos”. Vá na aba <strong>Grupos</strong> e toque em <strong>Aceitar</strong>.</p>
+  <p>Os participantes aparecem numa <strong>grade</strong> (Pessoa, Papel, Situação, E-mail). O dono troca o papel de cada um entre <strong>Gestor</strong> e <strong>Participante</strong> direto na coluna Papel. No fim da linha ficam os botões para remover a pessoa ou cancelar o convite e, para quem recusou ou saiu, <strong>Convidar de novo</strong>.</p>
+  <p><strong>Participante sem login:</strong> para dividir com alguém que ainda não usa o app, toque em <strong>Sem login</strong> (ao lado de Convidar), informe só o <strong>nome</strong> e o <strong>percentual</strong>. A pessoa entra na divisão de todas as categorias com esse percentual (a parte dos demais diminui na mesma proporção) e aparece na grade como “Sem login”; você registra os pagamentos dela. Quando ela criar a conta, toque no ícone de <strong>vincular</strong> (🔗) na linha dela, digite o e-mail da conta e o papel: percentuais, partes e pagamentos passam para o login dela, que recebe o convite para aceitar.</p>
+  <p><strong>Para quem foi convidado:</strong> ao abrir o app aparece a janela <strong>Convite: nome do grupo</strong>, com <strong>Aceitar</strong>, <strong>Recusar</strong> e <strong>Agora não</strong>. Se escolher Agora não, o aviso continua no <strong>Início</strong> e em <span class="path">Lançamentos › Movimentações › Outras despesas</span> (com o número de convites no botão), com os mesmos botões, até você responder.</p>
 
   <h3>Passo 3: definir quanto cada um paga</h3>
   <ol>
     <li>No grupo, vá em <strong>Percentuais por categoria</strong>.</li>
-    <li>Toque na categoria (ex.: Moradia) e informe o percentual de cada pessoa. Os percentuais precisam somar 100%.</li>
-    <li>Salve. As próximas despesas dessa categoria usam essa divisão.</li>
+    <li>A grade tem uma linha por categoria e uma coluna por pessoa. Digite o percentual direto na célula e tecle Enter (ou saia do campo).</li>
+    <li>Com duas pessoas, a outra fica com o resto automaticamente. Com mais pessoas, o dono absorve a diferença quando você muda a parte de outra pessoa.</li>
+    <li>A coluna <strong>Total</strong> fica vermelha enquanto a linha não soma 100%; a linha só é gravada quando fecha 100%. As próximas despesas dessa categoria usam a nova divisão (o app oferece recalcular as que ainda não têm pagamento).</li>
+    <li>No menu ⋮ da linha: <strong>Dividir igualmente</strong>, <strong>Desfazer alterações</strong> e <strong>Renomear ou arquivar</strong>.</li>
   </ol>
   <div class="tip">Quem ainda não aceitou o convite já entra na divisão. Se recusar, a parte dela volta para o dono do grupo.</div>
 
   <h3>Passo 4: lançar uma despesa compartilhada</h3>
   <p><strong>Despesa nova:</strong></p>
   <ol>
-    <li>Em <strong>Compartilhadas</strong>, toque em <strong>Nova despesa</strong>.</li>
+    <li>Em <strong>Outras despesas</strong>, toque em <strong>Nova compartilhada</strong>.</li>
     <li>Preencha como uma despesa comum (descrição, valor, data, conta ou cartão) e toque em <strong>Continuar para a divisão</strong>.</li>
     <li>Escolha o <strong>grupo</strong> e a <strong>categoria do grupo</strong>. Se quiser uma divisão diferente só desta vez, ligue <strong>Divisão diferente só nesta despesa</strong>.</li>
     <li>Toque em <strong>Compartilhar</strong>.</li>
   </ol>
-  <p><strong>Despesa que já foi lançada:</strong> toque no botão pequeno <strong>Compartilhar despesa já lançada</strong> (acima de “Nova despesa”), escolha a despesa e siga os passos 3 e 4. Outra forma: abra a despesa em Movimentações e toque no ícone <strong>Compartilhar</strong> no topo.</p>
+  <p><strong>Despesa que já foi lançada:</strong> toque em <strong>Compartilhar lançada</strong>, escolha a despesa e siga os passos 3 e 4. Outra forma: abra a despesa em Movimentações e toque no ícone <strong>Compartilhar</strong> no topo.</p>
   <p><strong>Despesa que se repete (aluguel, internet):</strong> abra a recorrência em <span class="path">Lançamentos › Recorrências</span> e toque em <strong>Compartilhar</strong>. As próximas ocorrências entram no grupo sozinhas.</p>
   <p class="muted">Compra no cartão: continua uma única vez na sua fatura. Os outros veem só “Cartão de crédito” e a parte deles.</p>
+
+  <h3 id="compartilhada-recorrente-parcelada">Editar e tornar recorrente ou parcelada</h3>
+  <ol>
+    <li>Em <strong>Outras despesas</strong> (filtro <strong>Compartilhadas</strong>), toque na despesa para abrir e use o menu do topo (⋮).</li>
+    <li><strong>Editar despesa:</strong> muda valor, data, descrição, conta ou cartão. A divisão é recalculada e os outros participantes veem o novo valor.</li>
+    <li><strong>Tornar recorrente:</strong> escolha a frequência (ex.: todo mês) e quando termina, e toque em <strong>Salvar</strong>. As próximas ocorrências entram no grupo sozinhas, com a mesma categoria e a mesma divisão.</li>
+    <li><strong>Parcelar:</strong> informe o número de parcelas e toque em <strong>Salvar</strong>. Cada parcela vira uma despesa compartilhada no mês dela, com a mesma categoria e divisão.</li>
+  </ol>
+  <p>A despesa que você abriu continua valendo como a 1ª ocorrência (ou a 1ª parcela), com os pagamentos já registrados. Só quem pagou a conta vê essas opções, porque o lançamento está no orçamento dele. Se você já tinha uma despesa recorrente ou parcelada e compartilhou só uma delas, o menu mostra <strong>Compartilhar as próximas ocorrências</strong> ou <strong>Compartilhar todas as parcelas</strong>. Funciona também ao tornar recorrente ou parcelar o lançamento em Movimentações.</p>
+  <p>No <strong>Mês a mês</strong> (por lançamento), a despesa de origem e as ocorrências da recorrência aparecem <strong>na mesma linha</strong>, marcada “Compartilhada · Recorrente”. As parcelas de uma compra também ficam numa linha só (“Compartilhada · Parcelada”).</p>
+
+  <h3>Excluir uma despesa compartilhada</h3>
+  <ol>
+    <li>Em <strong>Outras despesas</strong> (filtro <strong>Compartilhadas</strong>), toque na despesa para abrir e use o menu do topo: <strong>Excluir despesa compartilhada</strong>.</li>
+    <li>Se a despesa se repete (ícone de setas girando), escolha <strong>Só esta</strong> ou <strong>Esta e as próximas</strong> (encerra o compartilhamento daquela recorrência).</li>
+    <li>Toque em <strong>Excluir</strong>.</li>
+  </ol>
+  <p>A despesa deixa de ser dividida e sai do orçamento dos outros participantes. No orçamento de quem pagou ela <strong>continua lançada</strong>; para apagá-la de vez, exclua também em <span class="path">Lançamentos › Movimentações</span> (ou em Outras despesas). Pagamentos já registrados ficam no histórico. Só quem pagou a conta ou um gestor do grupo pode excluir.</p>
 
   <h3>Passo 5: registrar pagamentos e acertar contas</h3>
   <ul>
@@ -173,7 +202,7 @@
     <li><strong>Acertar tudo de uma vez:</strong> no grupo, toque em <strong>Acertar contas</strong>, escolha <strong>quem paga</strong>, <strong>quem recebe</strong> e o <strong>valor transferido</strong>, e toque em <strong>Registrar</strong>. O acerto quita as partes mais antigas primeiro.</li>
     <li><strong>Errou?</strong> Em <strong>Acertos</strong>, use <strong>Desfazer acerto</strong>; as partes voltam a ficar em aberto.</li>
   </ul>
-  <p>A aba <strong>Resumo</strong> mostra, por mês, por categoria e por participante, quanto cada um deve e tem a receber. No seu orçamento, a sua parte aparece como despesa pendente e o que os outros te devem aparece como receita a receber.</p>
+  <p>O botão <strong>Resumo</strong> (em Outras despesas) mostra, por mês, por categoria e por participante, quanto cada um deve e tem a receber. No seu orçamento, a sua parte aparece como despesa pendente e o que os outros te devem aparece como receita a receber.</p>
 
   <!-- ================================================================ -->
   <h2 id="dependentes">4. Dependentes (cartão adicional)</h2>
@@ -222,6 +251,17 @@
   <p><strong>Saldo atual</strong> é o dinheiro real nas contas ativas (saldo inicial mais lançamentos concluídos, menos pagamentos de fatura). Se ele não bate com o banco, toque em <strong>Ajustar saldo</strong> no próprio card: escolha a conta, informe o saldo real e o app lança a diferença como “Ajuste de saldo”. O <strong>Projetado</strong> vem da Projeção e considera os fechamentos e ajustes de mês; o Saldo atual, não.</p>
   <p>Em mês fechado com ajuste manual, receitas e despesas mostram os valores dos lançamentos e o ajuste aparece num card próprio, <strong>Ajuste manual (mês fechado)</strong>, antes do resultado. No fim do menu, <strong>Ocultar valores</strong> esconde os números (útil em público).</p>
 
+  <h3 id="grades">Como usar as grades (Contas, Cartões, Recorrências, Parcelamentos, Metas…)</h3>
+  <p>As grades seguem o mesmo padrão dos outros sistemas (Gestão de Projetos e Cadastros de logística):</p>
+  <ul>
+    <li><strong>Contagem:</strong> acima da grade aparece quantos registros existem (ex.: “12 contas”) ou quantos sobraram depois de filtrar (“3 de 12 contas”).</li>
+    <li><strong>Ordenar:</strong> toque no título da coluna; toque de novo para inverter. A seta mostra a ordem atual.</li>
+    <li><strong>Filtrar por coluna</strong> (computador e tablet): toque em <strong>Filtrar por coluna</strong> e digite parte do texto no campo abaixo do título (não precisa de acento). Digite <strong>(vazio)</strong> para ver só as linhas sem valor. <strong>Limpar filtros das colunas</strong> desfaz tudo.</li>
+    <li><strong>Colunas visíveis:</strong> o botão <strong>Colunas</strong>, acima da grade, mostra ou esconde colunas; <strong>Mostrar todas</strong> volta ao padrão. A escolha fica salva por grade e vale nos seus outros aparelhos. A coluna principal (nome/descrição) não pode ser escondida.</li>
+    <li><strong>Páginas:</strong> com mais de 25 linhas a grade mostra 25 por vez. Escolha <strong>Por página</strong> (25, 50 ou 100) e use as setas no rodapé para trocar de página. O total do rodapé considera todas as linhas filtradas, não só a página.</li>
+    <li>No celular a grade vira uma lista compacta, com a mesma contagem e páginas.</li>
+  </ul>
+
   <!-- ================================================================ -->
   <h2 id="contas">7. Contas bancárias</h2>
   <ol>
@@ -261,7 +301,7 @@
 
   <!-- ================================================================ -->
   <h2 id="movimentacoes">10. Movimentações: ver, filtrar e editar</h2>
-  <p><span class="path">Lançamentos › Movimentações</span> reúne tudo. Os botões no topo trocam a visão: <strong>Todos</strong>, <strong>Transações</strong>, <strong>Outras despesas</strong>, <strong>Outras receitas</strong> e <strong>Compartilhadas</strong>.</p>
+  <p><span class="path">Lançamentos › Movimentações</span> reúne tudo. Os botões no topo trocam a visão: <strong>Todos</strong>, <strong>Transações</strong>, <strong>Outras despesas</strong> (que inclui as despesas compartilhadas) e <strong>Outras receitas</strong>.</p>
   <ul>
     <li><strong>Buscar:</strong> ícone de lupa (descrição, categoria ou valor).</li>
     <li><strong>Filtrar:</strong> ícone de filtros (tipo, status, categoria, conta/cartão, projeto, quem usou). Filtros ativos aparecem como etiquetas; toque no X para tirar.</li>
@@ -272,12 +312,16 @@
   </ul>
   <div class="tip">Não aparece uma receita ou despesa? Confira se não há um filtro ativo (número no ícone de filtros) e use <strong>Limpar filtros</strong>.</div>
 
-  <h3 id="outras-despesas">Outras despesas: recorrência, mês a mês e valores por pessoa</h3>
-  <p>No botão <strong>Outras despesas</strong> ficam as contas que você paga e divide com outras pessoas (ex.: apartamento dividido com a família).</p>
+  <h3 id="outras-despesas">Outras despesas e compartilhadas: recorrência, mês a mês e valores por pessoa</h3>
+  <p>No botão <strong>Outras despesas</strong> ficam as contas que você paga e divide com outras pessoas (ex.: apartamento dividido com a família) e também as <a href="#despesas-compartilhadas">despesas compartilhadas</a> dos seus grupos.</p>
   <ul>
+    <li id="outras-despesas-filtro"><strong>Filtro Outras despesas / Compartilhadas:</strong> no alto da tela escolha <strong>Todas</strong>, <strong>Outras despesas</strong> ou <strong>Compartilhadas</strong> (o mesmo filtro está no painel de filtros, como <strong>Tipo</strong>). A grade tem a coluna <strong>Tipo</strong>, que mostra se a linha é <strong>Outra despesa</strong> ou <strong>Compartilhada</strong>. Só com Compartilhadas, os indicadores passam a ser os do grupo: <strong>Total do grupo</strong>, <strong>Minha parte</strong>, <strong>Eu devo</strong> e <strong>A receber</strong>; em Todas, <strong>Eu devo</strong> aparece quando você deve alguma parte. Nas compartilhadas pagas por outra pessoa, a coluna A receber mostra <strong>devo R$ …</strong>. Com mais de um grupo, o painel de filtros tem <strong>Grupo</strong>.</li>
+    <li><strong>Resumo e Grupos:</strong> os botões <strong>Resumo</strong> (totais do ano por pessoa, categoria e mês, e o botão Acertar) e <strong>Grupos</strong> (criar grupo, convidar, percentuais) abrem as telas das despesas compartilhadas. O ícone de atualizar no topo busca as novidades do grupo.</li>
+    <li id="outras-despesas-usuarios"><strong>Pessoas que são usuários do sistema:</strong> em <strong>Pessoas</strong>, além de digitar um nome, você pode usar <strong>Adicionar usuário do sistema</strong> e escolher alguém que tem login no app: você mesmo, as pessoas da sua conta (<span class="path">Configurações › Pessoas na conta</span>) e quem já divide despesas com você. Para ligar uma pessoa já cadastrada a um usuário, toque no ícone de corrente ao lado do nome; o ícone de corrente cortada desfaz o vínculo. A pessoa vinculada fica num cartão destacado, com um selo de corrente na bolinha e a linha <strong>Usuário do sistema: e-mail</strong> logo abaixo do nome; no alto da lista aparece quantas estão vinculadas. Na escolha da divisão ela aparece com um selo. Ao vincular você mesmo, a linha fica marcada como <strong>Sou eu</strong>. Disponível quando você entra com a conta na nuvem.</li>
     <li><strong>Repetir todo mês:</strong> em <strong>Nova despesa</strong> escolha <strong>Recorrente</strong> (mensal, bimestral, anual...) e a quantidade de meses. Para uma despesa que já existe, abra-a, toque no lápis (<strong>Editar</strong>) e use <strong>Repetir nos próximos meses</strong>: ela vira o 1º mês da série e os pagamentos já registrados continuam nela.</li>
     <li><strong>Ver por pessoa sem abrir:</strong> na <strong>Grade</strong>, toque na seta <strong>⌄</strong> da linha. Abre logo abaixo a parte de cada pessoa, quanto já pagou, quanto falta e a situação.</li>
-    <li><strong>Mês a mês:</strong> troque a visão para <strong>Mês a mês</strong>. Os meses viram colunas, como na Projeção (12 meses a partir do mês escolhido no filtro, ou o ano inteiro). Toque no nome de uma despesa para abrir as linhas de cada pessoa; o ícone ao lado de <strong>Lançamento</strong> abre ou recolhe todas. Em <strong>Por pessoa</strong>, cada pessoa abre as despesas dela. Toque num valor para abrir aquele mês.</li>
+    <li id="outras-despesas-mes-a-mes"><strong>Mês a mês:</strong> troque a visão para <strong>Mês a mês</strong>. Os meses viram colunas, como na Projeção, e o período também é escolhido como lá: <strong>3</strong>, <strong>6</strong>, <strong>12</strong> ou <strong>24 meses</strong> ou <strong>Personalizado</strong> (mês inicial e final), com as setas para andar um mês ou um ano. Agrupe por <strong>Por lançamento</strong> (cada despesa abre as linhas de cada pessoa), <strong>Por pessoa</strong> (cada pessoa abre as despesas dela) ou <strong>Por categoria</strong> (as compartilhadas usam a categoria do grupo; as outras despesas ficam em “Outras despesas”). O ícone ao lado do título da primeira coluna abre ou recolhe todas. Toque num valor para abrir a despesa.</li>
+    <li id="outras-despesas-mesma-pessoa"><strong>Uma linha por pessoa:</strong> quem é a mesma pessoa aparece numa linha só em <strong>Por pessoa</strong>, no filtro <strong>Pessoa</strong> e nos nomes da grade, mesmo que tenha nomes diferentes nas outras despesas e nos grupos compartilhados (por exemplo “Ivo” e “Eu”, “Elis” e “Elis Beraldo”). O app junta: você mesmo (<strong>Sou eu</strong> e “Eu” nos grupos); a pessoa de Outras despesas <a href="#outras-despesas-usuarios">vinculada a um usuário do sistema</a> e esse mesmo usuário nos grupos (pelo login ou pelo e-mail); e, sem vínculo, só quem tem exatamente o mesmo nome. Vale o nome e a cor do cadastro de Outras despesas. Se duas linhas da mesma pessoa continuarem separadas, vincule a pessoa ao usuário em <strong>Pessoas</strong> (ícone de corrente). Se no grupo ela for um participante <strong>Sem login</strong>, vincule-o ao e-mail dela na tela do grupo.</li>
   </ul>
 
   <!-- ================================================================ -->
@@ -317,7 +361,7 @@
     <li>Informe o <strong>valor total da compra</strong> e o <strong>número de parcelas</strong>.</li>
     <li>Salve. No cartão, cada parcela vai para uma fatura; na conta, cada parcela tem seu vencimento.</li>
   </ol>
-  <p><span class="path">Lançamentos › Parcelamentos</span> mostra cada compra, as parcelas pagas, a próxima e o restante a pagar. Para mudar o valor total ou o número de parcelas, abra o parcelamento e edite (editar uma parcela só muda aquela parcela).</p>
+  <p><span class="path">Lançamentos › Parcelamentos</span> mostra cada compra, as parcelas pagas, a próxima e o restante a pagar. Para mudar o valor total ou o número de parcelas, abra o parcelamento e edite (editar uma parcela só muda aquela parcela). Parcelamentos de uma conta ou de um cartão <strong>inativo</strong> não aparecem nessa tela; para vê-los de novo, reative a conta ou o cartão.</p>
   <p><strong>Receita parcelada</strong> (ex.: reembolso em 3×): em <strong>Nova transação</strong>, escolha Receita e ligue <strong>Receita parcelada</strong>. Informe o <strong>valor total a receber</strong> e o <strong>número de parcelas</strong>; cada parcela entra num mês, a partir da data escolhida. Para ver ou editar, abra uma parcela e toque em <strong>Ver parcelamento</strong>. Receitas parceladas não entram em Parcelamentos nem nas “parcelas a pagar”.</p>
 
   <!-- ================================================================ -->
@@ -479,6 +523,18 @@
     <li>O bot mostra um resumo e só grava depois que você tocar em <strong>Confirmar</strong>. Também aceita foto do cupom ou comprovante.</li>
   </ol>
   <p><strong>Resumo do mês:</strong> peça do seu jeito, por exemplo “resumo”, “mande um resumo do mês atual”, “como está meu mês?”, “quanto gastei esse mês?” ou “resumo de outubro”. Os números são os mesmos da <strong>Projeção</strong> do app sem filtros: compras no cartão contam no mês em que a fatura é paga, pagamento de fatura e transferências não são despesa, o que está em aberto em conta ou cartão inativo fica de fora, e mês fechado ou ajustado usa os valores do fechamento. O resumo também mostra o saldo acumulado no fim do mês.</p>
+  <h3 id="whatsapp-rateio">Despesa compartilhada pelo WhatsApp: ver e ajustar o rateio</h3>
+  <p>Se você administra um grupo de despesas compartilhadas, o bot pergunta se o gasto é <strong>Despesa</strong> (só sua) ou <strong>Compartilhada</strong>. Ao tocar em Compartilhada (e escolher o grupo, se tiver mais de um), ele mostra o rateio antes de gravar, com o percentual e o valor de cada pessoa:</p>
+  <pre>Rateio em Casa › Mercado (R$ 100,00):
+1. Você · 60% · R$ 60,00
+2. Ana · 40% · R$ 40,00</pre>
+  <p>Para mudar, é só responder com uma mensagem curta. O bot recalcula e mostra de novo:</p>
+  <ul>
+    <li><strong>70 30</strong> (ou 70/30, 70% 30%): os percentuais na ordem da lista. Com várias pessoas, pode mandar todos menos o último, que fica com o resto.</li>
+    <li><strong>Ana 30</strong> (ou “eu 40 e Ana 60”): só quem muda; os outros dividem o resto na mesma proporção de antes.</li>
+    <li><strong>igual</strong> (ou “meio a meio”): divide em partes iguais.</li>
+  </ul>
+  <p>Quando estiver certo, toque em <strong>Confirmar</strong>. O rateio ajustado vale só para essa despesa; o padrão da categoria no grupo continua o mesmo (mude o padrão no app, na tela do grupo). Quem estava com 0% no grupo também aparece na lista e pode receber uma parte.</p>
   <p>Na mesma tela você liga os avisos: <strong>Lembrete de contas a vencer</strong> (todo dia às 8h) e <strong>Aviso de orçamento no limite</strong>. Para parar, use <strong>Desvincular</strong>.</p>
   <p>Dependentes também podem lançar os gastos deles pelo próprio WhatsApp: cadastre o número no dependente (veja <a href="#dependente-whatsapp">O dependente lança pelo WhatsApp</a>).</p>
   <p class="muted">Plano Grátis: 5 lançamentos por mês, só por texto.</p>
@@ -488,7 +544,7 @@
   <p>Pelo Open Finance, do Banco Central, o app lê o extrato das suas contas e cartões. O app nunca pede sua senha bancária.</p>
   <ol>
     <li>Abra <span class="path">Lançamentos › Open Finance</span> e toque em <strong>Conectar seus bancos</strong>.</li>
-    <li>Na janela que abre, escolha <strong>MeuPluggy</strong> e marque as contas e cartões. (Se ainda não tem, crie a conta no Meu Pluggy e autorize seus bancos lá; é gratuito.)</li>
+    <li>Toque em <strong>Conectar com o Meu Pluggy</strong>. A janela já abre no Meu Pluggy: entre com a sua conta de lá (a mesma do site meu.pluggy.ai, pode ser com o Google) e marque as contas e cartões. (Se ainda não tem, crie a conta no Meu Pluggy e conecte seus bancos lá primeiro; é gratuito.)</li>
     <li>De volta ao app, em cada conta ou cartão do banco, escolha em <strong>Vincular a conta/cartão</strong> qual conta do app é ela.</li>
     <li>Pronto: a partir daí a <strong>sincronização é automática</strong>. O banco atualiza os dados (em geral uma vez por dia) e o app traz o que mudou ao abrir e a cada 15 minutos, sem você tocar em nada.</li>
   </ol>

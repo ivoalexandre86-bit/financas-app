@@ -124,6 +124,12 @@ abstract class OpenFinanceProvider {
   Future<String> connectToken() =>
       throw UnsupportedError('Provedor sem janela de conexão');
 
+  /// Token + conector com que a janela já abre (Meu Pluggy). [meuPluggy]
+  /// falso: o conector não está liberado na aplicação do provedor.
+  Future<({String token, int? connectorId, bool? meuPluggy})>
+  connectSession() async =>
+      (token: await connectToken(), connectorId: null, meuPluggy: null);
+
   /// O servidor atualiza as conexões sozinho (webhook e varredura)?
   Future<bool> autoSyncs() async => false;
 

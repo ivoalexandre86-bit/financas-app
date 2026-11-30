@@ -262,6 +262,7 @@ class _SimulationsScreenState extends State<SimulationsScreen>
 
     return SortGrid<Simulation>(
       keyPrefix: 'simulations',
+      noun: ('simulação', 'simulações'),
       rows: list,
       rowId: (s) => s.id,
       accent: (context, s) => Color(s.color),
@@ -284,6 +285,7 @@ class _SimulationsScreenState extends State<SimulationsScreen>
           minWidth: 150,
           flexible: true,
           fill: true,
+          text: (a) => a.name,
           compare: (a, b) => text(a.name, b.name),
           cell: (context, s) => GridCell(
             child: Text.rich(
@@ -309,6 +311,7 @@ class _SimulationsScreenState extends State<SimulationsScreen>
           width: 180,
           minWidth: 110,
           flexible: true,
+          text: (a) => a.baseName,
           compare: (a, b) => text(a.baseName, b.baseName),
           cell: (context, s) => GridCell(
             child: Text(

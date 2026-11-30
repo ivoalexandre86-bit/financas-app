@@ -67,18 +67,24 @@ class ShareMember {
 
   /// active | invited | rejected | revoked | left | former
   final String status;
+
+  /// Participante sem login: só o nome, criado pelo dono. Pode ser vinculado
+  /// depois a um usuário do app.
+  final bool guest;
   const ShareMember({
     required this.userId,
     required this.name,
     this.email,
     this.role = ShareRole.member,
     this.status = 'active',
+    this.guest = false,
   });
 
   bool get isActive => status == 'active';
   bool get isInvited => status == 'invited';
 
   String get statusLabel => switch (status) {
+    'active' when guest => 'Sem login',
     'active' => 'Ativo',
     'invited' => 'Convidado',
     'rejected' => 'Recusou',
@@ -93,6 +99,7 @@ class ShareMember {
     email: j['email'] as String?,
     role: ShareRole.parse(j['role']),
     status: j['status'] as String? ?? 'active',
+    guest: j['guest'] == true,
   );
 }
 
@@ -128,6 +135,10 @@ class ShareRecurrence {
   final Map<String, int>? override;
   final bool paused;
   final DateTime? createdAt;
+
+  /// Ocorrências (chaves `r:<regra>:<data>`) que o dono excluiu do grupo
+  /// uma a uma; não voltam a ser compartilhadas.
+  final Set<String> skippedKeys;
   const ShareRecurrence({
     required this.id,
     required this.ownerId,
@@ -137,6 +148,7 @@ class ShareRecurrence {
     this.override,
     this.paused = false,
     this.createdAt,
+    this.skippedKeys = const {},
   });
 
   factory ShareRecurrence.fromJson(Map<String, Object?> j) => ShareRecurrence(
@@ -148,6 +160,9 @@ class ShareRecurrence {
     override: j['override'] == null ? null : _bpMap(j['override']),
     paused: j['paused'] as bool? ?? false,
     createdAt: _ts(j['createdAt']),
+    skippedKeys: {
+      for (final k in (j['skippedKeys'] as List?) ?? const []) k as String,
+    },
   );
 }
 

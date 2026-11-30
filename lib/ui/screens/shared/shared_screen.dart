@@ -18,6 +18,7 @@ import 'group_screen.dart';
 import 'payment_dialogs.dart';
 import 'share_dialog.dart';
 import 'shared_expense_screen.dart';
+import 'shared_invites.dart';
 import 'shared_widgets.dart';
 
 /// "Despesas compartilhadas": despesas, resumo mensal e grupos.
@@ -202,7 +203,7 @@ class _ExpensesTabState extends State<_ExpensesTab> {
                 FloatingActionButton.small(
                   heroTag: 'share-existing',
                   tooltip: 'Compartilhar despesa já lançada',
-                  onPressed: () => _pickTransaction(context),
+                  onPressed: () => pickTransactionToShare(context),
                   child: const Icon(Icons.group_add_outlined),
                 ),
                 const SizedBox(height: 12),
@@ -359,118 +360,118 @@ class _ExpensesTabState extends State<_ExpensesTab> {
       ),
     );
   }
+}
 
-  /// Lança uma despesa nova e já segue para a divisão no grupo.
-  Future<void> newSharedExpense(BuildContext context) async {
-    final saved = await push<Object>(
+/// Lança uma despesa nova e já segue para a divisão no grupo.
+Future<void> newSharedExpense(BuildContext context) async {
+  final saved = await push<Object>(
+    context,
+    const TransactionFormScreen(sharing: true),
+  );
+  if (saved == null || !context.mounted) return;
+  final ok = await showShareDialog(
+    context,
+    tx: saved is FinTransaction ? saved : null,
+    rule: saved is RecurringRule ? saved : null,
+  );
+  if (!ok && context.mounted) {
+    showMessage(
       context,
-      const TransactionFormScreen(sharing: true),
+      'A despesa foi lançada só no seu orçamento. Para dividir, use '
+      '"Compartilhar despesa já lançada".',
     );
-    if (saved == null || !context.mounted) return;
-    final ok = await showShareDialog(
-      context,
-      tx: saved is FinTransaction ? saved : null,
-      rule: saved is RecurringRule ? saved : null,
-    );
-    if (!ok && context.mounted) {
-      showMessage(
-        context,
-        'A despesa foi lançada só no seu orçamento. Para dividir, use '
-        '"Compartilhar despesa já lançada".',
-      );
-    }
   }
+}
 
-  /// Escolhe uma despesa minha (ainda não compartilhada) para compartilhar.
-  Future<void> _pickTransaction(BuildContext context) async {
-    final fc = context.read<FinanceController>();
-    final sc = context.read<SharedController>();
-    final from = YearMonth.now().add(-3).firstDay;
-    final to = YearMonth.now().add(2).lastDay;
-    final shared = {
-      for (final e in sc.state.allExpenses)
-        if (e.ownerId == sc.me && !e.isDeleted) ?e.sourceKey,
-    };
-    final txs =
-        fc.data.transactions
-            .where(
-              (t) =>
-                  t.type == TransactionType.expense &&
-                  t.status != TransactionStatus.cancelled &&
-                  !SharedBudgetSync.isDerived(t.id) &&
-                  !OtherSync.isDerived(t.id) &&
-                  !shared.contains(t.id) &&
-                  sc.expenseForTx(t) == null &&
-                  !t.date.isBefore(from) &&
-                  !t.date.isAfter(to),
-            )
-            .toList()
-          ..sort((a, b) => b.date.compareTo(a.date));
-    final query = ValueNotifier('');
-    final picked = await showDialog<FinTransaction>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Qual despesa?'),
-        content: SizedBox(
-          width: 460,
-          height: 480,
-          child: Column(
-            children: [
-              TextField(
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'Buscar',
-                ),
-                onChanged: (v) => query.value = v.toLowerCase(),
+/// Escolhe uma despesa minha (ainda não compartilhada) para compartilhar.
+Future<void> pickTransactionToShare(BuildContext context) async {
+  final fc = context.read<FinanceController>();
+  final sc = context.read<SharedController>();
+  final from = YearMonth.now().add(-3).firstDay;
+  final to = YearMonth.now().add(2).lastDay;
+  final shared = {
+    for (final e in sc.state.allExpenses)
+      if (e.ownerId == sc.me && !e.isDeleted) ?e.sourceKey,
+  };
+  final txs =
+      fc.data.transactions
+          .where(
+            (t) =>
+                t.type == TransactionType.expense &&
+                t.status != TransactionStatus.cancelled &&
+                !SharedBudgetSync.isDerived(t.id) &&
+                !OtherSync.isDerived(t.id) &&
+                !shared.contains(t.id) &&
+                sc.expenseForTx(t) == null &&
+                !t.date.isBefore(from) &&
+                !t.date.isAfter(to),
+          )
+          .toList()
+        ..sort((a, b) => b.date.compareTo(a.date));
+  final query = ValueNotifier('');
+  final picked = await showDialog<FinTransaction>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Qual despesa?'),
+      content: SizedBox(
+        width: 460,
+        height: 480,
+        child: Column(
+          children: [
+            TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Buscar',
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Para recorrências (aluguel, internet…), compartilhe pela tela '
-                'da recorrência: as próximas ocorrências entram sozinhas.',
-                style: ctx.text.bodySmall,
+              onChanged: (v) => query.value = v.toLowerCase(),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Para recorrências (aluguel, internet…), compartilhe pela tela '
+              'da recorrência: as próximas ocorrências entram sozinhas.',
+              style: ctx.text.bodySmall,
+            ),
+            Expanded(
+              child: ValueListenableBuilder(
+                valueListenable: query,
+                builder: (_, q, _) {
+                  final shown = txs
+                      .where((t) => t.description.toLowerCase().contains(q))
+                      .toList();
+                  if (shown.isEmpty) {
+                    return const Center(child: Text('Nenhuma despesa'));
+                  }
+                  return ListView.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (_, i) {
+                      final t = shown[i];
+                      return ListTile(
+                        title: Text(t.description),
+                        subtitle: Text(
+                          '${Dates.format(t.date)}'
+                          '${t.isCardTransaction ? ' · cartão' : ''}',
+                        ),
+                        trailing: MoneyText(t.amount),
+                        onTap: () => Navigator.pop(ctx, t),
+                      );
+                    },
+                  );
+                },
               ),
-              Expanded(
-                child: ValueListenableBuilder(
-                  valueListenable: query,
-                  builder: (_, q, _) {
-                    final shown = txs
-                        .where((t) => t.description.toLowerCase().contains(q))
-                        .toList();
-                    if (shown.isEmpty) {
-                      return const Center(child: Text('Nenhuma despesa'));
-                    }
-                    return ListView.builder(
-                      itemCount: shown.length,
-                      itemBuilder: (_, i) {
-                        final t = shown[i];
-                        return ListTile(
-                          title: Text(t.description),
-                          subtitle: Text(
-                            '${Dates.format(t.date)}'
-                            '${t.isCardTransaction ? ' · cartão' : ''}',
-                          ),
-                          trailing: MoneyText(t.amount),
-                          onTap: () => Navigator.pop(ctx, t),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-        ],
       ),
-    );
-    if (picked != null && context.mounted) {
-      await showShareDialog(context, tx: picked);
-    }
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancelar'),
+        ),
+      ],
+    ),
+  );
+  if (picked != null && context.mounted) {
+    await showShareDialog(context, tx: picked);
   }
 }
 
@@ -532,23 +533,74 @@ class _ExpenseTile extends StatelessWidget {
           '${sc.groups.length > 1 ? ' · ${g.name}' : ''}',
           maxLines: 2,
         ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            MoneyText(Money(e.total)),
-            Text(
-              mine == null
-                  ? 'sem parte'
-                  : 'minha: ${Money(mine.owed).format()}',
-              style: context.text.bodySmall,
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                MoneyText(Money(e.total)),
+                Text(
+                  mine == null
+                      ? 'sem parte'
+                      : 'minha: ${Money(mine.owed).format()}',
+                  style: context.text.bodySmall,
+                ),
+                payStatusPill(context, status),
+              ],
             ),
-            payStatusPill(context, status),
+            if (canDeleteSharedExpense(g, e, me))
+              PopupMenuButton<String>(
+                tooltip: 'Mais opções',
+                onSelected: (v) {
+                  if (v == 'open') {
+                    push(context, SharedExpenseScreen(expenseId: e.id));
+                  } else if (v == 'delete') {
+                    deleteSharedExpense(context, g, e);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'open', child: Text('Abrir')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('Excluir'),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
     );
   }
+}
+
+/// Resumo das despesas compartilhadas em tela própria (aberto pela tela
+/// de Outras despesas).
+class SharedSummaryScreen extends StatelessWidget {
+  const SharedSummaryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Resumo das compartilhadas')),
+    body: const _SummaryTab(),
+  );
+}
+
+/// Grupos de despesas compartilhadas em tela própria.
+class SharedGroupsScreen extends StatelessWidget {
+  const SharedGroupsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Grupos')),
+    body: const _GroupsTab(),
+  );
 }
 
 // Resumo -------------------------------------------------------------------------
@@ -791,39 +843,7 @@ class _GroupsTab extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
         children: [
-          for (final i in st.invites)
-            Card(
-              color: context.colors.primaryContainer,
-              child: ListTile(
-                leading: const Icon(Icons.mail_outline),
-                title: Text('Convite: ${i.groupName}'),
-                subtitle: Text(
-                  'De ${i.invitedBy ?? i.ownerName}. Ao aceitar, você vê as '
-                  'despesas compartilhadas no grupo e a sua parte entra no '
-                  'seu orçamento. Seu orçamento particular continua privado.',
-                ),
-                isThreeLine: true,
-                trailing: Wrap(
-                  children: [
-                    IconButton(
-                      tooltip: 'Recusar',
-                      icon: const Icon(Icons.close),
-                      onPressed: () =>
-                          runAction(context, () => sc.respondInvite(i, false)),
-                    ),
-                    IconButton(
-                      tooltip: 'Aceitar',
-                      icon: const Icon(Icons.check),
-                      onPressed: () => runAction(
-                        context,
-                        () => sc.respondInvite(i, true),
-                        success: 'Você entrou no grupo ${i.groupName}',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          const SharedInvitesCard(),
           if (st.groups.isEmpty && st.invites.isEmpty)
             const EmptyState(
               icon: Icons.groups_outlined,

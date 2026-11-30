@@ -6,8 +6,10 @@ import '../../../core/money.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/shared.dart';
 import '../../../state/shared_controller.dart';
+import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../transactions/transaction_form_screen.dart';
 import 'payment_dialogs.dart';
 import 'shared_widgets.dart';
 
@@ -41,6 +43,9 @@ class SharedExpenseScreen extends StatelessWidget {
         s.userId == me || e.ownerId == me || manage;
     final rec = g.recurrence(e.recurrenceId);
     final mine = e.shareOf(me);
+    final source = sc.sourceTxOf(e);
+    final convert = TransactionFormScreen.canConvert(source);
+    final extend = sc.canExtendToSeries(e);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Despesa compartilhada'),
@@ -49,6 +54,55 @@ class SharedExpenseScreen extends StatelessWidget {
             PopupMenuButton<String>(
               onSelected: (v) => _menu(context, g, e, v),
               itemBuilder: (_) => [
+                if (source != null)
+                  const PopupMenuItem(
+                    key: ValueKey('sh-edit'),
+                    value: 'edit',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('Editar despesa'),
+                      subtitle: Text('Valor, data, descrição, conta'),
+                    ),
+                  ),
+                if (convert) ...const [
+                  PopupMenuItem(
+                    key: ValueKey('sh-make-recurring'),
+                    value: 'recurring',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.autorenew),
+                      title: Text('Tornar recorrente'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    key: ValueKey('sh-make-installments'),
+                    value: 'installments',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.view_week_outlined),
+                      title: Text('Parcelar'),
+                    ),
+                  ),
+                ],
+                if (extend)
+                  PopupMenuItem(
+                    key: const ValueKey('sh-extend-series'),
+                    value: 'series',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.playlist_add),
+                      title: Text(
+                        source?.isInstallment == true
+                            ? 'Compartilhar todas as parcelas'
+                            : 'Compartilhar as próximas ocorrências',
+                      ),
+                    ),
+                  ),
                 if (manage)
                   const PopupMenuItem(
                     value: 'split',
@@ -66,7 +120,7 @@ class SharedExpenseScreen extends StatelessWidget {
                 const PopupMenuItem(value: 'notes', child: Text('Observação')),
                 const PopupMenuItem(
                   value: 'delete',
-                  child: Text('Excluir do grupo'),
+                  child: Text('Excluir despesa compartilhada'),
                 ),
               ],
             ),
@@ -92,7 +146,14 @@ class SharedExpenseScreen extends StatelessWidget {
                       Pill('Excluída', color: context.fin.negative),
                     if (e.overridden)
                       Pill('Divisão manual', color: context.colors.primary),
-                    if (rec != null)
+                    if (source?.isInstallment == true)
+                      Pill(
+                        'Parcela ${source!.installmentNumber}/'
+                        '${source.installmentCount}',
+                        color: context.colors.primary,
+                        icon: Icons.view_week_outlined,
+                      ),
+                    if (rec != null || source?.isRecurring == true)
                       Pill(
                         'Recorrente',
                         color: context.colors.primary,
@@ -212,6 +273,26 @@ class SharedExpenseScreen extends StatelessWidget {
   ) async {
     final sc = context.read<SharedController>();
     switch (v) {
+      case 'edit' || 'recurring' || 'installments':
+        final t = sc.sourceTxOf(e);
+        if (t == null) return;
+        await push<Object?>(
+          context,
+          TransactionFormScreen(
+            tx: t,
+            initialRecurring: v == 'recurring',
+            initialInstallment: v == 'installments',
+          ),
+        );
+      case 'series':
+        final installments = sc.sourceTxOf(e)?.isInstallment == true;
+        await runAction(
+          context,
+          () => sc.extendToSeries(e),
+          success: installments
+              ? 'Parcelas compartilhadas com ${g.name}'
+              : 'Recorrência compartilhada com ${g.name}',
+        );
       case 'split':
         await _override(context, g, e);
       case 'reset':
@@ -260,19 +341,8 @@ class SharedExpenseScreen extends StatelessWidget {
           await runAction(context, () => sc.updateExpense(e, notes: text));
         }
       case 'delete':
-        if (await confirmDialog(
-              context,
-              title: 'Excluir do grupo?',
-              message:
-                  'A despesa continua no seu orçamento, mas deixa de ser '
-                  'dividida. Pagamentos já registrados ficam no histórico.',
-              confirm: 'Excluir',
-              destructive: true,
-            ) &&
-            context.mounted) {
-          final ok = await runAction(context, () => sc.deleteExpense(e));
-          if (ok && context.mounted) Navigator.pop(context);
-        }
+        final ok = await deleteSharedExpense(context, g, e);
+        if (ok && context.mounted) Navigator.pop(context);
     }
   }
 
@@ -356,4 +426,107 @@ class SharedExpenseScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Quem pode excluir a despesa do grupo: quem pagou a conta ou um gestor.
+bool canDeleteSharedExpense(ShareGroup g, SharedExpense e, String me) =>
+    !e.isDeleted && (e.ownerId == me || g.myRole.canManage);
+
+/// Pergunta e exclui a despesa compartilhada. Em despesa recorrente,
+/// oferece "só esta" ou "esta e as próximas" (encerra o compartilhamento
+/// da recorrência). Retorna se excluiu.
+Future<bool> deleteSharedExpense(
+  BuildContext context,
+  ShareGroup g,
+  SharedExpense e,
+) async {
+  final sc = context.read<SharedController>();
+  final rec = g.recurrence(e.recurrenceId);
+  final mine = e.ownerId == sc.me;
+  var next = false;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Excluir despesa compartilhada?'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '“${e.description}” deixa de ser dividida e sai do '
+                  'orçamento dos outros participantes.',
+                ),
+                if (rec != null) ...[
+                  const SizedBox(height: 8),
+                  RadioGroup<bool>(
+                    groupValue: next,
+                    onChanged: (v) => set(() => next = v ?? false),
+                    child: Column(
+                      children: [
+                        RadioListTile<bool>(
+                          key: const ValueKey('delete-only-this'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: false,
+                          title: const Text('Só esta'),
+                          subtitle: Text(Dates.format(e.date)),
+                        ),
+                        const RadioListTile<bool>(
+                          key: ValueKey('delete-this-and-next'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: true,
+                          title: Text('Esta e as próximas'),
+                          subtitle: Text(
+                            'Encerra o compartilhamento da recorrência.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  mine
+                      ? 'No seu orçamento a despesa continua lançada (para '
+                            'apagá-la de vez, exclua também em Movimentações). '
+                            'Pagamentos já registrados ficam no histórico.'
+                      : 'No orçamento de quem pagou a despesa continua '
+                            'lançada. Pagamentos já registrados ficam no '
+                            'histórico.',
+                  style: ctx.text.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (go != true || !context.mounted) return false;
+  return runAction(
+    context,
+    () => next && rec != null
+        ? sc.deleteExpenseAndNext(e, rec)
+        : sc.deleteExpense(e),
+    success: 'Despesa excluída do grupo',
+  );
 }

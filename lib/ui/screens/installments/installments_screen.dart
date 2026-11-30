@@ -178,12 +178,21 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     situation = null;
   });
 
+  /// Parcelamentos de conta ou cartão inativo não aparecem na tela.
+  static bool _sourceActive(FinanceController fc, InstallmentGroup g) {
+    if (g.cardId != null) return fc.data.cardById[g.cardId]?.active ?? true;
+    if (g.accountId != null) {
+      return fc.data.accountById[g.accountId]?.active ?? true;
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final all = [
       for (final g in fc.data.installmentGroups)
-        if (!g.isIncome) InstallmentSummary.of(fc, g),
+        if (!g.isIncome && _sourceActive(fc, g)) InstallmentSummary.of(fc, g),
     ];
     final q = query.trim().toLowerCase();
     final list = all.where((s) {
@@ -544,6 +553,7 @@ class InstallmentsGrid extends StatelessWidget {
 
     return SortGrid<InstallmentSummary>(
       keyPrefix: 'inst',
+      noun: ('parcelamento', 'parcelamentos'),
       rows: rows,
       rowId: (s) => s.group.id,
       accent: (context, s) => accent(s),
@@ -559,6 +569,7 @@ class InstallmentsGrid extends StatelessWidget {
           minWidth: 120,
           flexible: true,
           fill: true,
+          text: (a) => a.group.description,
           compare: (a, b) => text(a.group.description, b.group.description),
           cell: (context, s) => GridCell(
             child: Text(
@@ -577,6 +588,7 @@ class InstallmentsGrid extends StatelessWidget {
           width: 120,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.where,
           compare: (a, b) => text(a.where, b.where),
           cell: (context, s) => GridCell(
             child: Text(
@@ -593,6 +605,7 @@ class InstallmentsGrid extends StatelessWidget {
           width: 130,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.category,
           compare: (a, b) => text(a.category, b.category),
           cell: (context, s) => GridCell(
             child: Text(

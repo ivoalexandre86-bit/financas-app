@@ -35,6 +35,7 @@ Future<String?> openPluggyConnect(
   String connectToken, {
   bool dark = false,
   String? updateItem,
+  int? connectorId,
 }) async {
   await _loadSdk();
   final result = Completer<String?>();
@@ -44,6 +45,8 @@ Future<String?> openPluggyConnect(
     ..['language'] = 'pt'.toJS
     ..['theme'] = (dark ? 'dark' : 'light').toJS
     ..['updateItem'] = updateItem?.toJS
+    // Abre direto no conector (Meu Pluggy), sem procurar na lista.
+    ..['selectedConnectorId'] = connectorId?.toJS
     ..['onSuccess'] = ((JSObject data) {
       final item = data['item'] as JSObject?;
       final id = (item?['id'] as JSString?)?.toDart;

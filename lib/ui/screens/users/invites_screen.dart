@@ -383,9 +383,7 @@ class _InviteDialogState extends State<_InviteDialog> {
   final phone = TextEditingController();
   bool joinAccount = false;
   // Ao usar o meu orçamento, o padrão é liberar só o que eu marcar.
-  bool limited = true;
-  final cards = <String>{};
-  final accounts = <String>{};
+  final scope = ScopeDraft(null, limited: true);
   String? scopeError;
   bool busy = false;
   String? error;
@@ -399,8 +397,8 @@ class _InviteDialogState extends State<_InviteDialog> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    if (joinAccount && limited && cards.isEmpty && accounts.isEmpty) {
-      setState(() => scopeError = 'Marque ao menos um cartão ou conta.');
+    if (joinAccount && scope.isEmpty) {
+      setState(() => scopeError = ScopeDraft.emptyError);
       return;
     }
     setState(() {
@@ -412,9 +410,7 @@ class _InviteDialogState extends State<_InviteDialog> {
         name: name.text.trim(),
         phone: phone.text.trim(),
         joinAccount: joinAccount,
-        scope: joinAccount && limited
-            ? AccessScope(cards: cards.toList(), accounts: accounts.toList())
-            : null,
+        scope: joinAccount ? scope.build() : null,
       );
       if (mounted) Navigator.pop(context, r);
     } catch (e) {
@@ -474,14 +470,8 @@ class _InviteDialogState extends State<_InviteDialog> {
             if (joinAccount)
               AccessScopeFields(
                 options: widget.options,
-                limited: limited,
-                cards: cards,
-                accounts: accounts,
+                draft: scope,
                 error: scopeError,
-                onLimited: (v) => setState(() {
-                  limited = v;
-                  scopeError = null;
-                }),
                 onChanged: () => setState(() => scopeError = null),
               ),
             if (error != null)

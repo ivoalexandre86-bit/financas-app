@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/cloud/account_api.dart';
+import '../../../data/auth_service.dart';
 import '../../../data/cloud/cloud_auth_service.dart';
 import '../../../data/cloud/cloud_finance_repository.dart';
 import '../../../state/auth_controller.dart';
@@ -57,9 +58,7 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
   bool _busy = false;
   // Acesso de quem eu convidar pelo e-mail (padrão: todo o orçamento,
   // como antes).
-  bool _limited = false;
-  final _cards = <String>{};
-  final _accounts = <String>{};
+  ScopeDraft _scope = ScopeDraft(null);
   String? _scopeError;
   late final ScopeOptions _options = ScopeOptions.of(context);
 
@@ -106,18 +105,19 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
   Future<void> _invite() async {
     if (!_form.currentState!.validate()) return;
     final email = _email.text.trim();
-    if (_limited && _cards.isEmpty && _accounts.isEmpty) {
-      setState(() => _scopeError = 'Marque ao menos um cartão ou conta.');
+    if (_scope.isEmpty) {
+      setState(() => _scopeError = ScopeDraft.emptyError);
       return;
     }
-    final scope = _limited
-        ? AccessScope(cards: _cards.toList(), accounts: _accounts.toList())
-        : null;
+    final scope = _scope.build();
     await _run(
       () => _api!.invite(email, scope: scope),
       success: 'Convite enviado para $email',
     );
-    if (mounted) _email.clear();
+    if (mounted) {
+      _email.clear();
+      setState(() => _scope = ScopeDraft(null));
+    }
   }
 
   Future<void> _editScope(AccountMember m) async {
@@ -185,6 +185,19 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Escolhe alguém que já tem cadastro no app (quem já usou a conta,
+  /// divide despesas comigo etc.) e preenche o e-mail do convite.
+  Future<void> _pickPerson() async {
+    final api = _api;
+    if (api == null) return;
+    final picked = await showDialog<KnownPerson>(
+      context: context,
+      builder: (_) => KnownPeopleDialog(load: api.people),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _email.text = picked.email);
   }
 
   Future<void> _copyInvite(AccountState s, String? email) async {
@@ -407,6 +420,17 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
                                 : 'Informe um e-mail válido',
                             onFieldSubmitted: (_) => _invite(),
                           ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              key: const ValueKey('pick-person'),
+                              icon: const Icon(Icons.person_search_outlined),
+                              label: const Text(
+                                'Escolher pessoa já cadastrada',
+                              ),
+                              onPressed: _pickPerson,
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             'A pessoa entra no app com este e-mail (ou cria a '
@@ -421,14 +445,8 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
                           ),
                           AccessScopeFields(
                             options: _options,
-                            limited: _limited,
-                            cards: _cards,
-                            accounts: _accounts,
+                            draft: _scope,
                             error: _scopeError,
-                            onLimited: (v) => setState(() {
-                              _limited = v;
-                              _scopeError = null;
-                            }),
                             onChanged: () => setState(() => _scopeError = null),
                           ),
                           const SizedBox(height: 12),
@@ -523,4 +541,134 @@ class _AccountInvitePromptState extends State<AccountInvitePrompt> {
     }
     return widget.child;
   }
+}
+
+/// Lista (com busca) das pessoas já cadastradas que posso convidar.
+/// Usuários do sistema que posso vincular a uma pessoa das Outras despesas:
+/// eu, as pessoas da conta (dono, quem entrou e convidados já cadastrados) e
+/// as pessoas já conhecidas ([AccountApi.people]). Sem repetições.
+Future<List<KnownPerson>> systemUsers(AccountApi api, AppUser? me) async {
+  final out = <String, KnownPerson>{};
+  if (me != null && !me.isDemo) {
+    out[me.id] = KnownPerson(me.id, me.name, me.email);
+  }
+  try {
+    final s = await api.state();
+    for (final m in s.members) {
+      final id = m.userId;
+      if (id == null || out.containsKey(id)) continue;
+      out[id] = KnownPerson(id, m.name ?? '', m.email);
+    }
+  } catch (_) {
+    // Sem a lista da conta, ainda mostra os conhecidos.
+  }
+  for (final p in await api.people()) {
+    out.putIfAbsent(p.userId, () => p);
+  }
+  return out.values.toList();
+}
+
+/// Lista pesquisável de usuários do sistema; devolve o escolhido.
+class KnownPeopleDialog extends StatefulWidget {
+  final Future<List<KnownPerson>> Function() load;
+  final String title;
+  final String emptyText;
+
+  /// Usuários que não podem ser escolhidos (já vinculados).
+  final Set<String> exclude;
+  const KnownPeopleDialog({
+    super.key,
+    required this.load,
+    this.title = 'Pessoa já cadastrada',
+    this.emptyText =
+        'Nenhuma pessoa encontrada. Aparecem aqui quem já '
+        'usou a sua conta, quem você convidou pelo WhatsApp '
+        'e quem divide despesas com você.',
+    this.exclude = const {},
+  });
+  @override
+  State<KnownPeopleDialog> createState() => _PeopleDialogState();
+}
+
+class _PeopleDialogState extends State<KnownPeopleDialog> {
+  late final Future<List<KnownPerson>> _people = widget.load();
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: SizedBox(
+      width: 460,
+      height: 420,
+      child: FutureBuilder<List<KnownPerson>>(
+        future: _people,
+        builder: (context, snap) {
+          if (snap.hasError) return Text('${snap.error}');
+          if (!snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final q = _q.trim().toLowerCase();
+          final all = snap.data!
+              .where((p) => !widget.exclude.contains(p.userId))
+              .toList();
+          final list = all
+              .where(
+                (p) =>
+                    q.isEmpty ||
+                    p.name.toLowerCase().contains(q) ||
+                    p.email.toLowerCase().contains(q),
+              )
+              .toList();
+          return Column(
+            children: [
+              TextField(
+                key: const ValueKey('people-search'),
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Buscar por nome ou e-mail',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (v) => setState(() => _q = v),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: all.isEmpty
+                    ? Center(
+                        child: Text(
+                          widget.emptyText,
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : ListView(
+                        children: [
+                          for (final p in list)
+                            ListTile(
+                              key: ValueKey('person-${p.email}'),
+                              leading: CircleAvatar(
+                                child: Text(
+                                  (p.name.isEmpty ? p.email : p.name)
+                                      .characters
+                                      .first
+                                      .toUpperCase(),
+                                ),
+                              ),
+                              title: Text(p.name.isEmpty ? p.email : p.name),
+                              subtitle: Text(p.email),
+                              onTap: () => Navigator.pop(context, p),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+    ],
+  );
 }

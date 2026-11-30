@@ -9,6 +9,7 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
 import 'other_entries.dart' show OtherEntryScreen, payStatusColor;
+import 'other_shared.dart';
 
 /// Visão mês a mês (como a Projeção): linhas = lançamento/série ou pessoa,
 /// colunas = meses, com total por linha e por mês. Cada linha abre ali
@@ -18,11 +19,24 @@ class OtherSheet extends StatefulWidget {
   final List<OtherEntry> entries;
   final List<YearMonth> months;
   final bool byPerson;
+
+  /// Linhas por categoria (as compartilhadas usam a categoria do grupo;
+  /// as outras despesas ficam em "Outras despesas").
+  final bool byCategory;
+
+  /// Despesas compartilhadas misturadas (nomes, situação e como abrir).
+  final OtherExtras extras;
+
+  /// Abre um lançamento; padrão: a tela da outra despesa.
+  final ValueChanged<OtherEntry>? onOpen;
   const OtherSheet({
     super.key,
     required this.entries,
     required this.months,
     required this.byPerson,
+    this.byCategory = false,
+    this.extras = OtherExtras.none,
+    this.onOpen,
   });
 
   @override
@@ -45,20 +59,51 @@ class _OtherSheetState extends State<OtherSheet> {
   List<SheetRow> _rows(FinanceController fc) {
     final live = widget.entries.where((e) => !e.isDeleted).toList();
     final meId = fc.meIds.firstOrNull;
-    String name(String id) => fc.personById(id)?.name ?? '?';
+    final x = widget.extras;
+    final meIds = {...fc.meIds, ...x.meIds};
+    String name(String id) => x.name(id) ?? fc.personById(id)?.name ?? '?';
+    // Cadastros vinculados ao mesmo usuário (ou "eu") viram uma pessoa só.
+    final who = PersonUnifier.of(fc.people, x);
+    // Linha de cada pessoa real: o id do primeiro cadastro dela que aparece.
+    final keyIds = <String, String>{};
+    String rowKey(String personId) => personId == '~'
+        ? '~'
+        : keyIds.putIfAbsent(who.keyOf(personId), () => personId);
     final rows = <String, SheetRow>{};
-    if (widget.byPerson) {
+    if (widget.byCategory) {
       for (final e in live) {
-        for (final s in _shares(e, meId)) {
-          final r = rows[s.personId] ??= SheetRow(
-            s.personId,
-            s.personId == '~' ? 'Sem divisão' : name(s.personId),
-            color: fc.personById(s.personId)?.color,
-            mine: fc.meIds.contains(s.personId) || s.personId == '~',
+        final meta = x.meta(e);
+        final cat = meta?.expense.categoryName ?? 'Outras despesas';
+        final r = rows['cat:$cat'] ??= SheetRow('cat:$cat', cat, mine: true);
+        r.add(e.month, e.amount, null, e);
+        final c = r.child(
+          x.rowKeyOf(e),
+          e.description,
+          mine: true,
+          detail: meta != null
+              ? 'Compartilhada'
+              : e.inSeries
+              ? e.seriesKind!.label
+              : null,
+        );
+        c.add(e.month, e.amount, null, e);
+      }
+    } else if (widget.byPerson) {
+      for (final e in live) {
+        for (final s in _shares(e, x.isShared(e) ? null : meId)) {
+          final k = rowKey(s.personId);
+          final r = rows[k] ??= SheetRow(
+            k,
+            k == '~'
+                ? 'Sem divisão'
+                : who.labelOf(who.keyOf(k)) ?? name(s.personId),
+            color:
+                who.colorOf(who.keyOf(k)) ?? fc.personById(s.personId)?.color,
+            mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           r.add(e.month, s.owed, s.paid, e);
           final c = r.child(
-            e.seriesId ?? e.id,
+            x.rowKeyOf(e),
             e.description,
             mine: r.mine,
             detail: e.inSeries ? e.seriesKind!.label : null,
@@ -68,30 +113,39 @@ class _OtherSheetState extends State<OtherSheet> {
       }
     } else {
       for (final e in live) {
-        final key = e.seriesId ?? e.id;
+        final meta = x.meta(e);
+        final key = x.rowKeyOf(e);
         final r = rows[key] ??= SheetRow(
           key,
           e.description,
-          detail: e.inSeries
+          detail: meta != null
+              ? ['Compartilhada', ?meta.seriesLabel, meta.groupName].join(' · ')
+              : e.inSeries
               ? '${e.seriesKind!.label} · ${e.seriesCount}×'
               : null,
           mine: true,
         );
         r.add(e.month, e.amount, null, e);
-        r.status[e.month] = e.status(fc.meIds);
-        for (final s in _shares(e, meId)) {
+        r.status[e.month] = x.meta(e)?.status ?? e.status(fc.meIds);
+        for (final s in _shares(e, x.isShared(e) ? null : meId)) {
+          final k = rowKey(s.personId);
           final c = r.child(
-            s.personId,
-            s.personId == '~' ? 'Sem divisão' : name(s.personId),
-            color: fc.personById(s.personId)?.color,
-            mine: fc.meIds.contains(s.personId) || s.personId == '~',
+            k,
+            k == '~'
+                ? 'Sem divisão'
+                : who.labelOf(who.keyOf(k)) ?? name(s.personId),
+            color:
+                who.colorOf(who.keyOf(k)) ?? fc.personById(s.personId)?.color,
+            mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           c.add(e.month, s.owed, s.paid, e);
         }
       }
     }
     final list = rows.values.toList();
-    if (widget.byPerson) {
+    if (widget.byCategory) {
+      list.sort((a, b) => a.label.compareTo(b.label));
+    } else if (widget.byPerson) {
       // Quem é "eu" e "Sem divisão" ficam por último.
       list.sort((a, b) {
         final c = (a.mine ? 1 : 0).compareTo(b.mine ? 1 : 0);
@@ -304,31 +358,37 @@ class _OtherSheetState extends State<OtherSheet> {
                   hoverColor: p.hover,
                   onTap: e == null
                       ? null
-                      : () => push(context, OtherEntryScreen(entryId: e.id)),
+                      : () => widget.onOpen != null
+                            ? widget.onOpen!(e)
+                            : push(context, OtherEntryScreen(entryId: e.id)),
                   child: GridCell(
                     right: true,
                     child: v == null
                         ? Text('—', style: subtle)
-                        : Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                _plain(v),
-                                maxLines: 1,
-                                style:
-                                    (sub
-                                            ? context.text.bodySmall
-                                            : context.text.bodyMedium)
-                                        ?.copyWith(
-                                          fontWeight: sub
-                                              ? FontWeight.w500
-                                              : FontWeight.w600,
-                                          fontFeatures: tab,
-                                        ),
-                              ),
-                              ?note,
-                            ],
+                        : FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  _plain(v),
+                                  maxLines: 1,
+                                  style:
+                                      (sub
+                                              ? context.text.bodySmall
+                                              : context.text.bodyMedium)
+                                          ?.copyWith(
+                                            fontWeight: sub
+                                                ? FontWeight.w500
+                                                : FontWeight.w600,
+                                            fontFeatures: tab,
+                                          ),
+                                ),
+                                ?note,
+                              ],
+                            ),
                           ),
                   ),
                 ),
@@ -444,25 +504,31 @@ class _OtherSheetState extends State<OtherSheet> {
                               : null,
                           alignment: Alignment.centerRight,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                m.shortLabel.toUpperCase(),
-                                style: headerStyle?.copyWith(
-                                  color: m == now ? p.neon : null,
-                                ),
-                              ),
-                              if (m == now)
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
                                 Text(
-                                  'atual',
-                                  style: context.text.labelSmall?.copyWith(
-                                    color: p.headerText.withValues(alpha: 0.6),
-                                    fontSize: 9,
+                                  m.shortLabel.toUpperCase(),
+                                  style: headerStyle?.copyWith(
+                                    color: m == now ? p.neon : null,
                                   ),
                                 ),
-                            ],
+                                if (m == now)
+                                  Text(
+                                    'atual',
+                                    style: context.text.labelSmall?.copyWith(
+                                      color: p.headerText.withValues(
+                                        alpha: 0.6,
+                                      ),
+                                      fontSize: 9,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       Container(

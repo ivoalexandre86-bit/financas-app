@@ -208,7 +208,37 @@ class FinanceController extends ChangeNotifier {
         // Falha na nuvem: segue com a cópia local.
       }
     }
-    if (!_disposed) _startAutoSync();
+    if (!_disposed) {
+      await _dropDemoConnections();
+      _startAutoSync();
+    }
+  }
+
+  /// Com o provedor real, as conexões de demonstração (dados simulados de
+  /// quando o app ainda não estava na nuvem) só atrapalham: saem sozinhas,
+  /// junto com as transações simuladas ainda não importadas. O que já foi
+  /// importado como lançamento continua.
+  Future<void> _dropDemoConnections() async {
+    if (openFinance.isSandbox) return;
+    final demo = [
+      for (final c in connections)
+        if (c.providerId != openFinance.id && c.providerAccountId == null) c,
+    ];
+    if (demo.isEmpty) return;
+    final ids = {for (final c in demo) c.id};
+    try {
+      await repo.write([
+        for (final c in demo) WriteOp.delete(Coll.openFinanceConnections, c.id),
+        for (final e in externalTransactions)
+          if (ids.contains(e.connectionId))
+            WriteOp.delete(Coll.externalTransactions, e.id),
+      ]);
+      connections = await repo.loadConnections();
+      externalTransactions = await repo.loadExternalTransactions();
+      notifyListeners();
+    } catch (_) {
+      // Sem conexão: tenta de novo na próxima abertura.
+    }
   }
 
   /// Corrige no orçamento as linhas geradas por "Outras despesas" que não
@@ -575,9 +605,9 @@ class FinanceController extends ChangeNotifier {
   }
 
   /// Transforma um lançamento à vista já salvo em compra parcelada: o
-  /// lançamento é substituído pelas parcelas do grupo [g] (no cartão, cada
-  /// parcela cai na fatura correspondente). A 1ª parcela herda o status do
-  /// lançamento original.
+  /// lançamento vira a 1ª parcela do grupo [g] (mesmo ID e status) e as
+  /// demais são criadas (no cartão, cada parcela cai na fatura
+  /// correspondente).
   Future<InstallmentGroup> convertToInstallments(
     FinTransaction t,
     InstallmentGroup g,
@@ -586,18 +616,18 @@ class FinanceController extends ChangeNotifier {
       throw ArgumentError('Este lançamento não pode ser parcelado');
     }
     _checkGroup(g);
-    final parts = Installments.build(
+    final built = Installments.build(
       g,
       firstStatus: t.status,
       today: engine.today,
     );
+    // A 1ª parcela fica com o ID do lançamento original: vínculos com ele
+    // (conciliação bancária, despesa compartilhada) continuam valendo.
+    final parts = [built.first.copyWith(id: t.id), ...built.skip(1)];
     await _commit([
-      WriteOp.delete(Coll.transactions, t.id),
       WriteOp.put(Coll.installmentGroups, g.id, g.toJson()),
       ...parts.map(_putTx),
-      ..._relinkExternal(t.id, parts.first.id),
     ]);
-    externalTransactions = await repo.loadExternalTransactions();
     if (g.cardId != null) await _syncCardInvoices(g.cardId!, parts);
     return g;
   }
@@ -689,16 +719,6 @@ class FinanceController extends ChangeNotifier {
       throw ArgumentError('Selecione uma conta ou um cartão');
     }
   }
-
-  /// Transações externas conciliadas com [fromId] passam a apontar [toId].
-  List<WriteOp> _relinkExternal(String fromId, String toId) => [
-    for (final e in externalTransactions)
-      if (e.matchedTransactionId == fromId)
-        () {
-          final u = e.copyWith(matchedTransactionId: toId);
-          return WriteOp.put(Coll.externalTransactions, u.id, u.toJson());
-        }(),
-  ];
 
   /// Reaplica o status das faturas tocadas por [txs] (o status das compras
   /// acompanha a fatura).
