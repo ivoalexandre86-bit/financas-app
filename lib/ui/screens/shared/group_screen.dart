@@ -505,6 +505,12 @@ Future<void> showCategoryDialog(
                           }
                         }
                       : null,
+                  onAddGuest: cur.myRole == ShareRole.owner
+                      ? () async {
+                          await addGuestDialog(ctx, cur);
+                          set(() => cur = sc.group(g.id) ?? cur);
+                        }
+                      : null,
                   onChanged: (v, e) {
                     value = v;
                     set(() => error = e);

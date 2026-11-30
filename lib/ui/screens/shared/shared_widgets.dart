@@ -27,6 +27,9 @@ class PercentEditor extends StatefulWidget {
   /// Convida uma pessoa nova para o grupo (ela entra na divisão depois de
   /// aceitar o convite).
   final Future<void> Function()? onInvite;
+
+  /// Adiciona ao grupo alguém sem login (só o nome).
+  final Future<void> Function()? onAddGuest;
   final void Function(Map<String, int> value, String? error) onChanged;
   const PercentEditor({
     super.key,
@@ -36,6 +39,7 @@ class PercentEditor extends StatefulWidget {
     required this.onChanged,
     this.total,
     this.onInvite,
+    this.onAddGuest,
   });
 
   @override
@@ -330,12 +334,24 @@ class _PercentEditorState extends State<PercentEditor> {
                   icon: const Icon(Icons.add),
                   label: const Text('Adicionar pessoa'),
                 )
-              : widget.onInvite != null
-              ? TextButton.icon(
-                  key: const ValueKey('share-invite-person'),
-                  onPressed: widget.onInvite,
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
-                  label: const Text('Convidar pessoa para o grupo'),
+              : widget.onInvite != null || widget.onAddGuest != null
+              ? Wrap(
+                  children: [
+                    if (widget.onAddGuest != null)
+                      TextButton.icon(
+                        key: const ValueKey('share-add-guest'),
+                        onPressed: widget.onAddGuest,
+                        icon: const Icon(Icons.person_add_alt_outlined),
+                        label: const Text('Adicionar pessoa sem login'),
+                      ),
+                    if (widget.onInvite != null)
+                      TextButton.icon(
+                        key: const ValueKey('share-invite-person'),
+                        onPressed: widget.onInvite,
+                        icon: const Icon(Icons.person_add_alt_1_outlined),
+                        label: const Text('Convidar pessoa para o grupo'),
+                      ),
+                  ],
                 )
               : const SizedBox.shrink(),
         ),

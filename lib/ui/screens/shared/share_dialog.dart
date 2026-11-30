@@ -9,6 +9,7 @@ import '../../../state/shared_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import 'group_grids.dart' show addGuestDialog;
 import 'group_screen.dart';
 import 'shared_widgets.dart';
 
@@ -256,6 +257,14 @@ class _ShareDialogState extends State<_ShareDialog> {
                   onInvite: group.myRole == ShareRole.owner
                       ? () async {
                           if (await inviteToGroup(context, group)) {
+                            setState(() => group = sc.group(group.id) ?? group);
+                          }
+                        }
+                      : null,
+                  onAddGuest: group.myRole == ShareRole.owner
+                      ? () async {
+                          await addGuestDialog(context, group);
+                          if (mounted) {
                             setState(() => group = sc.group(group.id) ?? group);
                           }
                         }
