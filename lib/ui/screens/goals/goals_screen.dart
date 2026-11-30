@@ -158,6 +158,7 @@ class GoalsGrid extends StatelessWidget {
 
     return SortGrid<GoalStatus>(
       keyPrefix: 'goals',
+      noun: ('meta', 'metas'),
       rows: statuses,
       rowId: (s) => s.goal.id,
       accent: accent,
@@ -173,6 +174,7 @@ class GoalsGrid extends StatelessWidget {
           minWidth: 130,
           flexible: true,
           fill: true,
+          text: (a) => a.goal.name,
           compare: (a, b) => text(a.goal.name, b.goal.name),
           cell: (context, s) => GridCell(
             child: Row(

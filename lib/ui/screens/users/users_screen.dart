@@ -171,6 +171,7 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
 
     return SortGrid<AppUser>(
       keyPrefix: 'users',
+      noun: ('usuário', 'usuários'),
       rows: users,
       rowId: (u) => u.email,
       accent: (context, u) =>
@@ -186,6 +187,7 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
           minWidth: 140,
           flexible: true,
           fill: true,
+          text: (a) => a.name,
           compare: (a, b) => text(a.name, b.name),
           cell: (context, u) => GridCell(
             child: Row(
@@ -212,6 +214,7 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
           width: 260,
           minWidth: 150,
           flexible: true,
+          text: (a) => a.email,
           compare: (a, b) => text(a.email, b.email),
           cell: (context, u) => GridCell(
             child: Text(

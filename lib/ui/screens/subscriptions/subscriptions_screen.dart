@@ -291,6 +291,7 @@ class SubscriptionsGrid extends StatelessWidget {
 
     return SortGrid<Subscription>(
       keyPrefix: 'subs',
+      noun: ('assinatura', 'assinaturas'),
       rows: subscriptions,
       rowId: (s) => '${s.source.name}:${s.rule?.id ?? s.name}',
       accent: (context, s) => s.priceIncreased
@@ -310,6 +311,7 @@ class SubscriptionsGrid extends StatelessWidget {
           minWidth: 140,
           flexible: true,
           fill: true,
+          text: (a) => a.name,
           compare: (a, b) => text(a.name, b.name),
           cell: (context, s) => GridCell(
             child: Text(

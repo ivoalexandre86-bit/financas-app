@@ -486,6 +486,7 @@ class AssetsGrid extends StatelessWidget {
         MoneyText(v, colorize: true, style: style);
     return SortGrid<Asset>(
       keyPrefix: 'networth',
+      noun: ('item', 'itens'),
       rows: assets,
       rowId: (a) => a.id,
       accent: (context, a) =>
@@ -501,6 +502,7 @@ class AssetsGrid extends StatelessWidget {
           minWidth: 140,
           flexible: true,
           fill: true,
+          text: (a) => a.name,
           compare: (a, b) => text(a.name, b.name),
           cell: (context, a) => GridCell(
             child: Row(

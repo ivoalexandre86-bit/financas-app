@@ -175,6 +175,7 @@ class ProjectsGrid extends StatelessWidget {
 
     return SortGrid<ProjectSummary>(
       keyPrefix: 'projects',
+      noun: ('projeto', 'projetos'),
       rows: summaries,
       rowId: (s) => s.project.id,
       accent: (context, s) => Color(s.project.color),
@@ -191,6 +192,7 @@ class ProjectsGrid extends StatelessWidget {
           minWidth: 130,
           flexible: true,
           fill: true,
+          text: (a) => a.project.name,
           compare: (a, b) => text(a.project.name, b.project.name),
           cell: (context, s) => GridCell(
             child: Row(

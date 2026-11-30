@@ -142,6 +142,7 @@ class RulesGrid extends StatelessWidget {
 
     return SortGrid<CategoryRule>(
       keyPrefix: 'rules',
+      noun: ('regra', 'regras'),
       rows: rules,
       rowId: (r) => r.id,
       accent: (context, r) => color(r),
@@ -156,6 +157,7 @@ class RulesGrid extends StatelessWidget {
           minWidth: 140,
           flexible: true,
           fill: true,
+          text: (a) => a.pattern,
           compare: (a, b) => text(a.pattern, b.pattern),
           cell: (context, r) => GridCell(
             child: Text(
@@ -174,6 +176,7 @@ class RulesGrid extends StatelessWidget {
           width: 240,
           minWidth: 140,
           flexible: true,
+          text: (a) => label(a),
           compare: (a, b) => text(label(a), label(b)),
           cell: (context, r) => GridCell(
             child: Row(
@@ -196,6 +199,7 @@ class RulesGrid extends StatelessWidget {
           id: 'kind',
           label: 'Tipo',
           width: 110,
+          text: (a) => kind(a),
           compare: (a, b) => text(kind(a), kind(b)),
           cell: (context, r) => GridCell(
             child: NeonStatus(
