@@ -265,6 +265,7 @@ class BudgetsGrid extends StatelessWidget {
 
     return SortGrid<BudgetStatus>(
       keyPrefix: 'budgets',
+      noun: ('orçamento', 'orçamentos'),
       rows: statuses,
       rowId: (s) => s.budget.id,
       accent: (context, s) => budgetStatusLabel(context, s)?.$2 ?? color(s),
@@ -280,6 +281,7 @@ class BudgetsGrid extends StatelessWidget {
           minWidth: 130,
           flexible: true,
           fill: true,
+          text: (a) => name(a),
           compare: (a, b) => text(name(a), name(b)),
           cell: (context, s) => GridCell(
             child: Row(

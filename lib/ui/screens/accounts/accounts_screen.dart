@@ -221,6 +221,7 @@ class AccountsGrid extends StatelessWidget {
 
     return SortGrid<Account>(
       keyPrefix: 'acc',
+      noun: ('conta', 'contas'),
       rows: accounts,
       rowId: (a) => a.id,
       accent: (context, a) => Color(a.color),
@@ -236,6 +237,7 @@ class AccountsGrid extends StatelessWidget {
           minWidth: 130,
           flexible: true,
           fill: true,
+          text: (a) => a.name,
           compare: (a, b) =>
               a.active == b.active ? text(a.name, b.name) : (a.active ? -1 : 1),
           cell: (context, a) => GridCell(
@@ -263,6 +265,7 @@ class AccountsGrid extends StatelessWidget {
           width: 130,
           minWidth: 100,
           flexible: true,
+          text: (a) => a.type.label,
           compare: (a, b) => text(a.type.label, b.type.label),
           cell: (context, a) => GridCell(
             child: Text(
@@ -279,6 +282,7 @@ class AccountsGrid extends StatelessWidget {
           width: 180,
           minWidth: 110,
           flexible: true,
+          text: (a) => inst(a),
           compare: (a, b) => text(inst(a), inst(b)),
           cell: (context, a) => GridCell(
             child: Text(
@@ -315,6 +319,7 @@ class AccountsGrid extends StatelessWidget {
           id: 'status',
           label: 'Situação',
           width: 112,
+          text: (a) => a.active ? 'Ativa' : 'Inativa',
           compare: (a, b) => (a.active ? 0 : 1).compareTo(b.active ? 0 : 1),
           cell: (context, a) => GridCell(child: status(a)),
         ),

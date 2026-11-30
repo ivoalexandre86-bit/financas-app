@@ -553,6 +553,7 @@ class InstallmentsGrid extends StatelessWidget {
 
     return SortGrid<InstallmentSummary>(
       keyPrefix: 'inst',
+      noun: ('parcelamento', 'parcelamentos'),
       rows: rows,
       rowId: (s) => s.group.id,
       accent: (context, s) => accent(s),
@@ -568,6 +569,7 @@ class InstallmentsGrid extends StatelessWidget {
           minWidth: 120,
           flexible: true,
           fill: true,
+          text: (a) => a.group.description,
           compare: (a, b) => text(a.group.description, b.group.description),
           cell: (context, s) => GridCell(
             child: Text(
@@ -586,6 +588,7 @@ class InstallmentsGrid extends StatelessWidget {
           width: 120,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.where,
           compare: (a, b) => text(a.where, b.where),
           cell: (context, s) => GridCell(
             child: Text(
@@ -602,6 +605,7 @@ class InstallmentsGrid extends StatelessWidget {
           width: 130,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.category,
           compare: (a, b) => text(a.category, b.category),
           cell: (context, s) => GridCell(
             child: Text(

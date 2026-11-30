@@ -518,6 +518,7 @@ class RecurringGrid extends StatelessWidget {
 
     return SortGrid<RecurringSummary>(
       keyPrefix: 'rec',
+      noun: ('recorrência', 'recorrências'),
       rows: rows,
       rowId: (s) => s.rule.id,
       accent: (context, s) =>
@@ -534,6 +535,7 @@ class RecurringGrid extends StatelessWidget {
           minWidth: 120,
           flexible: true,
           fill: true,
+          text: (a) => a.rule.description,
           compare: (a, b) => text(a.rule.description, b.rule.description),
           cell: (context, s) => GridCell(
             child: Text(
@@ -550,6 +552,7 @@ class RecurringGrid extends StatelessWidget {
           id: 'type',
           label: 'Tipo',
           width: 84,
+          text: (a) => a.isIncome ? 'Receita' : 'Despesa',
           compare: (a, b) => (a.isIncome ? 0 : 1).compareTo(b.isIncome ? 0 : 1),
           cell: (context, s) => GridCell(
             child: Text(
@@ -567,6 +570,7 @@ class RecurringGrid extends StatelessWidget {
           width: 130,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.category,
           compare: (a, b) => text(a.category, b.category),
           cell: (context, s) => GridCell(
             child: Text(
@@ -583,6 +587,7 @@ class RecurringGrid extends StatelessWidget {
           width: 120,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.where,
           compare: (a, b) => text(a.where, b.where),
           cell: (context, s) => GridCell(
             child: Text(
@@ -597,6 +602,7 @@ class RecurringGrid extends StatelessWidget {
           id: 'frequency',
           label: 'Frequência',
           width: 130,
+          text: (a) => frequencyLabel(a.rule),
           compare: (a, b) =>
               text(frequencyLabel(a.rule), frequencyLabel(b.rule)),
           cell: (context, s) => GridCell(

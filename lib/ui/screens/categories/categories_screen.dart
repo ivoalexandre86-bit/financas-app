@@ -318,6 +318,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
 
     return SortGrid<FinCategory>(
       keyPrefix: 'categories',
+      noun: ('categoria', 'categorias'),
       rows: rows,
       rowId: (c) => c.id,
       accent: (context, c) => Color(c.color),
@@ -332,6 +333,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           minWidth: 150,
           flexible: true,
           fill: true,
+          text: (a) => path(a),
           compare: (a, b) => text(path(a), path(b)),
           cell: (context, c) => GridCell(
             child: Row(
@@ -373,6 +375,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           width: 170,
           minWidth: 110,
           flexible: true,
+          text: (a) => parentName(a),
           compare: (a, b) => text(parentName(a), parentName(b)),
           cell: (context, c) => GridCell(
             child: Text(

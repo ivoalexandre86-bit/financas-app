@@ -188,6 +188,7 @@ class CardsGrid extends StatelessWidget {
 
     return SortGrid<CreditCard>(
       keyPrefix: 'card',
+      noun: ('cartão', 'cartões'),
       rows: cards,
       rowId: (c) => c.id,
       accent: (context, c) => Color(c.color),
@@ -203,6 +204,7 @@ class CardsGrid extends StatelessWidget {
           minWidth: 120,
           flexible: true,
           fill: true,
+          text: (a) => a.name,
           compare: (a, b) =>
               a.active == b.active ? text(a.name, b.name) : (a.active ? -1 : 1),
           cell: (context, c) => GridCell(
@@ -222,6 +224,7 @@ class CardsGrid extends StatelessWidget {
           width: 150,
           minWidth: 100,
           flexible: true,
+          text: (a) => bank(a),
           compare: (a, b) => text(bank(a), bank(b)),
           cell: (context, c) => GridCell(
             child: Text(
@@ -238,6 +241,7 @@ class CardsGrid extends StatelessWidget {
           width: 110,
           minWidth: 90,
           flexible: true,
+          text: (a) => a.brand,
           compare: (a, b) => text(a.brand, b.brand),
           cell: (context, c) => GridCell(
             child: Text(
@@ -313,6 +317,7 @@ class CardsGrid extends StatelessWidget {
           id: 'status',
           label: 'Situação',
           width: 104,
+          text: (c) => c.active ? 'Ativo' : 'Inativo',
           compare: (a, b) => (a.active ? 0 : 1).compareTo(b.active ? 0 : 1),
           cell: (context, c) => GridCell(child: status(c)),
         ),
