@@ -1320,6 +1320,12 @@ class AppSettings {
   /// (id do lançamento, ou `rule:<id>`): não voltam a ser compartilhadas.
   final List<String> sharedAutoSkip;
 
+  /// Anotações da calculadora (JSON de `CalcNote`), deste usuário.
+  final List<Object?>? calculatorNotes;
+
+  /// Últimas contas da calculadora (JSON de `CalcHistoryEntry`).
+  final List<Object?>? calculatorHistory;
+
   const AppSettings({
     this.themeMode = 'system',
     this.themePalette,
@@ -1347,6 +1353,8 @@ class AppSettings {
     this.sharedBudgetMode = SharedBudgetMode.total,
     this.sharedGroupCardSince = const {},
     this.sharedAutoSkip = const [],
+    this.calculatorNotes,
+    this.calculatorHistory,
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
@@ -1383,6 +1391,8 @@ class AppSettings {
     SharedBudgetMode? sharedBudgetMode,
     Map<String, String>? sharedGroupCardSince,
     List<String>? sharedAutoSkip,
+    List<Object?>? calculatorNotes,
+    List<Object?>? calculatorHistory,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
@@ -1415,6 +1425,8 @@ class AppSettings {
     sharedBudgetMode: sharedBudgetMode ?? this.sharedBudgetMode,
     sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
     sharedAutoSkip: sharedAutoSkip ?? this.sharedAutoSkip,
+    calculatorNotes: calculatorNotes ?? this.calculatorNotes,
+    calculatorHistory: calculatorHistory ?? this.calculatorHistory,
   );
 
   Map<String, Object?> toJson() => {
@@ -1446,6 +1458,10 @@ class AppSettings {
     if (sharedGroupCardSince.isNotEmpty)
       'sharedGroupCardSince': sharedGroupCardSince,
     if (sharedAutoSkip.isNotEmpty) 'sharedAutoSkip': sharedAutoSkip,
+    if (calculatorNotes?.isNotEmpty ?? false)
+      'calculatorNotes': calculatorNotes,
+    if (calculatorHistory?.isNotEmpty ?? false)
+      'calculatorHistory': calculatorHistory,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -1508,6 +1524,12 @@ class AppSettings {
               if (x is String) x,
           ]
         : const [],
+    calculatorNotes: j['calculatorNotes'] is List
+        ? List<Object?>.from(j['calculatorNotes'] as List)
+        : null,
+    calculatorHistory: j['calculatorHistory'] is List
+        ? List<Object?>.from(j['calculatorHistory'] as List)
+        : null,
   );
 }
 
