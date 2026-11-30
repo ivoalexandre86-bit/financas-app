@@ -9,6 +9,7 @@ import '../state/auth_controller.dart';
 import '../state/finance_controller.dart';
 import '../state/shared_controller.dart';
 import 'appearance.dart';
+import 'branding.dart';
 import 'menu_layout.dart';
 import 'theme.dart';
 import 'widgets/appearance_picker.dart';
@@ -65,6 +66,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int index = 0;
   Appearance? _appliedLook;
+  Branding? _appliedBrand;
   DateTime _lastRefresh = DateTime.now();
 
   /// Bloqueado pelo PIN (`null` = ainda não decidido: os dados carregando).
@@ -180,6 +182,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => appearance.value = look,
         );
+      }
+      final brand = Branding.fromSettings(fc.data.settings);
+      if (_appliedBrand != brand) {
+        _appliedBrand = brand;
+        rememberBranding(brand).ignore();
       }
     }
     if (fc.loading) {
@@ -715,26 +722,12 @@ class _SideMenuState extends State<SideMenu> {
                     children: [
                       if (wide) ...[
                         const SizedBox(width: 16),
-                        CircleAvatar(
-                          radius: 15,
-                          backgroundColor: fin.accent,
-                          child: Icon(
-                            Icons.account_balance_wallet,
-                            size: 16,
-                            color: inkOn(fin.accent),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            'Finanças',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w500,
-                            ),
+                        Expanded(
+                          child: BrandMark(
+                            branding: _brandingOf(context),
+                            textColor: fg,
+                            badgeColor: fin.accent,
+                            badgeInk: inkOn(fin.accent),
                           ),
                         ),
                       ],
@@ -832,5 +825,16 @@ class _SideMenuState extends State<SideMenu> {
         ),
       ),
     );
+  }
+}
+
+/// Identidade do usuário (padrão quando a tela não tem os dados, ex. testes).
+Branding _brandingOf(BuildContext context) {
+  try {
+    return Branding.fromSettings(
+      Provider.of<FinanceController>(context).data.settings,
+    );
+  } on ProviderNotFoundException {
+    return const Branding();
   }
 }

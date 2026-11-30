@@ -1289,6 +1289,12 @@ class AppSettings {
   /// dívidas e planejamento do fechamento do mês avisam abaixo dela).
   final Money minimumReserve;
 
+  /// Identidade visual deste usuário: logo (PNG em base64, sem o prefixo
+  /// data:), título e subtítulo mostrados no menu e na tela de entrada.
+  final String? brandLogo;
+  final String? brandTitle;
+  final String? brandSubtitle;
+
   const AppSettings({
     this.themeMode = 'system',
     this.themePalette,
@@ -1307,6 +1313,9 @@ class AppSettings {
     this.pinLock,
     this.filterStyle = FilterStyle.classic,
     this.minimumReserve = Money.zero,
+    this.brandLogo,
+    this.brandTitle,
+    this.brandSubtitle,
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
@@ -1332,6 +1341,10 @@ class AppSettings {
     bool clearPin = false,
     FilterStyle? filterStyle,
     Money? minimumReserve,
+    String? brandLogo,
+    String? brandTitle,
+    String? brandSubtitle,
+    bool removeBrandLogo = false,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
@@ -1350,6 +1363,14 @@ class AppSettings {
     pinLock: clearPin ? null : pinLock ?? this.pinLock,
     filterStyle: filterStyle ?? this.filterStyle,
     minimumReserve: minimumReserve ?? this.minimumReserve,
+    brandLogo: removeBrandLogo ? null : brandLogo ?? this.brandLogo,
+    // Título/subtítulo vazios voltam ao padrão.
+    brandTitle: brandTitle == null
+        ? this.brandTitle
+        : (brandTitle.trim().isEmpty ? null : brandTitle.trim()),
+    brandSubtitle: brandSubtitle == null
+        ? this.brandSubtitle
+        : (brandSubtitle.trim().isEmpty ? null : brandSubtitle.trim()),
   );
 
   Map<String, Object?> toJson() => {
@@ -1370,6 +1391,9 @@ class AppSettings {
     'pinLock': pinLock,
     'filterStyle': filterStyle.name,
     'minimumReserve': minimumReserve.cents,
+    'brandLogo': brandLogo,
+    'brandTitle': brandTitle,
+    'brandSubtitle': brandSubtitle,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -1402,6 +1426,9 @@ class AppSettings {
       FilterStyle.classic,
     ),
     minimumReserve: Money((j['minimumReserve'] as num?)?.toInt() ?? 0),
+    brandLogo: j['brandLogo'] as String?,
+    brandTitle: j['brandTitle'] as String?,
+    brandSubtitle: j['brandSubtitle'] as String?,
   );
 }
 

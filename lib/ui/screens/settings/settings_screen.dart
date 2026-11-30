@@ -8,6 +8,7 @@ import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/appearance_picker.dart';
+import '../../widgets/branding_editor.dart';
 import '../../widgets/common.dart';
 import '../referral/referral_screen.dart';
 import '../users/users_screen.dart';
@@ -34,6 +35,11 @@ class SettingsScreen extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
             child: AppearancePicker(),
+          ),
+          _h(context, 'Identidade visual'),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: BrandingEditor(),
           ),
           _h(context, 'Privacidade'),
           SwitchListTile(
