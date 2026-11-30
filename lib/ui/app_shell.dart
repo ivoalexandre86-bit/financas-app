@@ -17,6 +17,7 @@ import 'screens/accounts/accounts_screen.dart';
 import 'screens/admin/business_screen.dart';
 import 'screens/assistant/assistant_screen.dart';
 import 'screens/budgets/budgets_screen.dart';
+import 'screens/calculator/calculator_screen.dart';
 import 'screens/calculators/calculators_screen.dart';
 import 'screens/debts/debts_screen.dart';
 import 'screens/calendar/calendar_screen.dart';
@@ -369,6 +370,12 @@ const menuGroups = <MenuGroup>[
       Icons.request_quote_outlined,
       'Dívidas e contratos',
       DebtsScreen(),
+    ),
+    MenuDest(
+      'calculator',
+      Icons.calculate,
+      'Calculadora e anotações',
+      CalculatorScreen(),
     ),
     MenuDest(
       'calculators',
@@ -795,6 +802,13 @@ class _SideMenuState extends State<SideMenu> {
                         : Icons.light_mode_outlined,
                     label: 'Aparência',
                     onTap: () => showAppearanceSheet(context),
+                  ),
+                if (fc != null)
+                  entry(
+                    key: const ValueKey('menu-calculator'),
+                    icon: Icons.calculate,
+                    label: 'Calculadora',
+                    onTap: () => showCalculatorDialog(context),
                   ),
                 if (fc?.hasPin ?? false)
                   entry(

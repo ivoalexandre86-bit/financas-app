@@ -30,6 +30,7 @@ import '../domain/engine/shared_engine.dart';
 import '../domain/engine/simulation_engine.dart';
 import '../domain/import/expense_import.dart';
 import '../domain/models/asset.dart';
+import '../domain/models/calc_notes.dart';
 import '../domain/models/dashboard.dart';
 import '../domain/models/debt.dart';
 import '../domain/models/entities.dart';
@@ -1124,6 +1125,34 @@ class FinanceController extends ChangeNotifier {
     final s = data.settings.copyWith(
       homeLayout: layout,
       resetHomeLayout: layout == null,
+    );
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
+  /// Anotações da calculadora deste usuário.
+  List<CalcNote> get calculatorNotes =>
+      CalcNote.listFrom(data.settings.calculatorNotes);
+
+  /// Últimas contas da calculadora (mais recente primeiro).
+  List<CalcHistoryEntry> get calculatorHistory =>
+      CalcHistoryEntry.listFrom(data.settings.calculatorHistory);
+
+  Future<void> saveCalculatorNotes(List<CalcNote> notes) {
+    final s = data.settings.copyWith(
+      calculatorNotes: [for (final n in notes) n.toJson()],
+    );
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
+  Future<void> saveCalculatorHistory(List<CalcHistoryEntry> history) {
+    final s = data.settings.copyWith(
+      calculatorHistory: [
+        for (final h in history.take(CalcHistoryEntry.max)) h.toJson(),
+      ],
     );
     data = data.copyWith(settings: s);
     notifyListeners();
