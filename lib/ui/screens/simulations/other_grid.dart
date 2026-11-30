@@ -2,28 +2,33 @@ import 'package:flutter/material.dart' hide Simulation;
 import 'package:provider/provider.dart';
 
 import '../../../core/dates.dart';
-import '../../../domain/engine/other_entries_engine.dart';
 import '../../../domain/models/other_entry.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
 import '../cards/invoice_purchases.dart' show GlowDot;
 import 'other_entries.dart' show payStatusColor;
+import 'other_shared.dart';
 import 'sim_common.dart';
 
 /// Valores de um lançamento usados nas colunas e no rodapé.
 class _Row {
   final OtherEntry e;
-  final int assigned, received, outstanding;
+  final OtherSource source;
+  final int assigned, received, outstanding, iOwe;
   final PayStatus? status;
-  _Row(this.e, Set<String> me)
-    : assigned = OtherSummary.of([e], me).assigned,
-      received = OtherSummary.of([e], me).received,
-      outstanding = OtherSummary.of([e], me).outstanding,
-      status = e.status(me);
+  _Row._(this.e, this.source, OtherRowValues v)
+    : assigned = v.assigned,
+      received = v.received,
+      outstanding = v.outstanding,
+      iOwe = v.iOwe,
+      status = v.status;
+  factory _Row(OtherEntry e, Set<String> me, OtherExtras x) =>
+      _Row._(e, x.sourceOf(e), OtherRowValues.of(e, me, x));
 }
 
 enum OtherCol {
+  source('Tipo', 150),
   description('Descrição', 220, minWidth: 140, flexible: true),
   month('Mês', 80),
   due('Vencimento', 104),
@@ -88,11 +93,19 @@ class OtherGrid extends StatefulWidget {
   final List<OtherEntry> entries;
   final bool isIncome;
   final ValueChanged<OtherEntry> onOpen;
+
+  /// Despesas compartilhadas misturadas na grade (nomes e valores delas).
+  final OtherExtras extras;
+
+  /// Mostra a coluna "Tipo" (Outra despesa / Compartilhada).
+  final bool showSource;
   const OtherGrid({
     super.key,
     required this.entries,
     required this.isIncome,
     required this.onOpen,
+    this.extras = OtherExtras.none,
+    this.showSource = false,
   });
 
   @override
@@ -112,7 +125,9 @@ class _OtherGridState extends State<OtherGrid> {
 
   List<OtherCol> get _cols => [
     for (final c in OtherCol.values)
-      if (!(widget.isIncome && c == OtherCol.assigned)) c,
+      if (!(widget.isIncome && c == OtherCol.assigned) &&
+          (widget.showSource || c != OtherCol.source))
+        c,
   ];
 
   void _onSort(OtherCol c) => setState(() {
@@ -127,6 +142,7 @@ class _OtherGridState extends State<OtherGrid> {
   int _cmp(_Row a, _Row b, String Function(OtherEntry) people) {
     int text(String x, String y) => x.toLowerCase().compareTo(y.toLowerCase());
     final c = switch (sort) {
+      OtherCol.source => a.source.index.compareTo(b.source.index),
       OtherCol.description => text(a.e.description, b.e.description),
       OtherCol.month => a.e.month.compareTo(b.e.month),
       OtherCol.due => (a.e.dueDate ?? a.e.month.lastDay).compareTo(
@@ -137,7 +153,9 @@ class _OtherGridState extends State<OtherGrid> {
       OtherCol.amount => a.e.amount.compareTo(b.e.amount),
       OtherCol.assigned => a.assigned.compareTo(b.assigned),
       OtherCol.received => a.received.compareTo(b.received),
-      OtherCol.outstanding => a.outstanding.compareTo(b.outstanding),
+      OtherCol.outstanding => (a.outstanding - a.iOwe).compareTo(
+        b.outstanding - b.iOwe,
+      ),
       OtherCol.status => (a.status?.index ?? 9).compareTo(b.status?.index ?? 9),
     };
     final r = ascending ? c : -c;
@@ -149,11 +167,13 @@ class _OtherGridState extends State<OtherGrid> {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final me = fc.meIds;
-    String people(OtherEntry e) =>
-        [for (final s in e.shares()) fc.personById(s.personId)?.name ?? '?']
-            .join(', ');
-    final rows = [for (final e in widget.entries) _Row(e, me)]
+    final x = widget.extras;
+    final me = {...fc.meIds, ...x.meIds};
+    String people(OtherEntry e) => [
+      for (final s in e.shares())
+        x.name(s.personId) ?? fc.personById(s.personId)?.name ?? '?',
+    ].join(', ');
+    final rows = [for (final e in widget.entries) _Row(e, me, x)]
       ..sort((a, b) => _cmp(a, b, people));
     return LayoutBuilder(
       builder: (context, box) {
@@ -168,6 +188,7 @@ class _OtherGridState extends State<OtherGrid> {
                     index: i,
                     people: people(r.e),
                     isIncome: widget.isIncome,
+                    showSource: widget.showSource,
                     expanded: expanded.contains(r.e.id),
                     onToggle: () => _toggle(r.e.id),
                     onOpen: () => widget.onOpen(r.e),
@@ -185,6 +206,7 @@ class _OtherGridState extends State<OtherGrid> {
               _Shares(
                 e: r.e,
                 isIncome: widget.isIncome,
+                extras: x,
                 width: layout?.totalWidth,
                 onOpen: () => widget.onOpen(r.e),
               ),
@@ -337,6 +359,7 @@ class _GridRow extends StatelessWidget {
             style: (style ?? context.text.bodySmall)?.copyWith(color: color),
           );
     Widget cell(OtherCol c) => switch (c) {
+      OtherCol.source => GridCell(child: SourceTag(r.source)),
       OtherCol.description => GridCell(
         child: Text(
           [
@@ -404,6 +427,19 @@ class _GridRow extends StatelessWidget {
         right: true,
         child: money(r.received, color: context.fin.positive),
       ),
+      OtherCol.outstanding when r.iOwe > 0 => GridCell(
+        right: true,
+        child: Tooltip(
+          message: 'Quanto você ainda deve a quem pagou',
+          child: Text(
+            'devo ${fmtCents(r.iOwe)}',
+            style: context.text.bodySmall?.copyWith(
+              color: context.fin.negative,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
       OtherCol.outstanding => GridCell(
         right: true,
         child: money(
@@ -450,6 +486,7 @@ class _CompactRow extends StatelessWidget {
   final int index;
   final String people;
   final bool isIncome;
+  final bool showSource;
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback onOpen;
@@ -458,6 +495,7 @@ class _CompactRow extends StatelessWidget {
     required this.index,
     required this.people,
     required this.isIncome,
+    required this.showSource,
     required this.expanded,
     required this.onToggle,
     required this.onOpen,
@@ -478,11 +516,21 @@ class _CompactRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
         child: Row(
           children: [
-            Icon(
-              e.linked ? Icons.link : Icons.link_off,
-              size: 16,
-              color: e.linked ? context.fin.positive : context.fin.subtle,
-            ),
+            if (showSource)
+              Tooltip(
+                message: r.source.single,
+                child: Icon(
+                  r.source.icon,
+                  size: 16,
+                  color: _sourceColor(context, r.source),
+                ),
+              )
+            else
+              Icon(
+                e.linked ? Icons.link : Icons.link_off,
+                size: 16,
+                color: e.linked ? context.fin.positive : context.fin.subtle,
+              ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -502,6 +550,7 @@ class _CompactRow extends StatelessWidget {
                   ),
                   Text(
                     [
+                      if (showSource) r.source.single,
                       e.month.shortLabel,
                       if (e.inSeries)
                         '${e.seriesKind?.label ?? ''} ${e.seriesLabel}'.trim(),
@@ -510,6 +559,7 @@ class _CompactRow extends StatelessWidget {
                       if (r.outstanding > 0)
                         '${isIncome ? 'a receber' : 'falta'} '
                             '${fmtCents(r.outstanding)}',
+                      if (r.iOwe > 0) 'devo ${fmtCents(r.iOwe)}',
                     ].join(' · '),
                     style: subtle,
                   ),
@@ -666,11 +716,13 @@ class _ExpandButton extends StatelessWidget {
 class _Shares extends StatelessWidget {
   final OtherEntry e;
   final bool isIncome;
+  final OtherExtras extras;
   final double? width;
   final VoidCallback onOpen;
   const _Shares({
     required this.e,
     required this.isIncome,
+    required this.extras,
     required this.width,
     required this.onOpen,
   });
@@ -679,13 +731,20 @@ class _Shares extends StatelessWidget {
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final p = GridPalette.of(context);
-    final me = fc.meIds;
+    final meta = extras.meta(e);
+    final me = {...fc.meIds, ...extras.meIds};
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     final tab = context.text.bodySmall?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final meId = me.firstOrNull;
-    final shares = meId == null ? e.shares() : e.sharesWithOwner(meId);
+    final meId = fc.meIds.firstOrNull;
+    // Compartilhada: a divisão do grupo já soma o total.
+    final shares = meta != null || meId == null
+        ? e.shares()
+        : e.sharesWithOwner(meId);
+    final payer = meta == null
+        ? null
+        : OtherExtras.personId(meta.expense.ownerId);
     final rest = e.amount - shares.fold<int>(0, (a, s) => a + s.owed);
     Widget money(double w, int v, {Color? color, bool bold = false}) =>
         SizedBox(
@@ -747,8 +806,10 @@ class _Shares extends StatelessWidget {
                   Builder(
                     builder: (context) {
                       final person = fc.personById(s.personId);
+                      final name = extras.name(s.personId) ?? person?.name;
                       final mine = me.contains(s.personId);
-                      final balance = mine ? 0 : (s.owed - s.paid);
+                      final isPayer = s.personId == payer;
+                      final balance = mine || isPayer ? 0 : (s.owed - s.paid);
                       return Padding(
                         key: ValueKey('oe-share-${e.id}-${s.personId}'),
                         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -759,7 +820,7 @@ class _Shares extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 [
-                                  person?.name ?? '?',
+                                  name ?? '?',
                                   if (s.percent != null)
                                     '· ${_pct(s.percent!)}',
                                 ].join(' '),
@@ -772,7 +833,7 @@ class _Shares extends StatelessWidget {
                             if (!narrow)
                               money(
                                 w,
-                                mine ? 0 : s.paid,
+                                mine || isPayer ? 0 : s.paid,
                                 color: context.fin.positive,
                               ),
                             money(
@@ -785,7 +846,12 @@ class _Shares extends StatelessWidget {
                                 width: 120,
                                 child: Align(
                                   alignment: Alignment.centerRight,
-                                  child: mine
+                                  child: isPayer
+                                      ? Text(
+                                          mine ? 'você pagou' : 'pagou a conta',
+                                          style: subtle,
+                                        )
+                                      : mine && meta == null
                                       ? Text('sua parte', style: subtle)
                                       : _status(context, s.status),
                                 ),
@@ -816,7 +882,9 @@ class _Shares extends StatelessWidget {
                   onPressed: onOpen,
                   icon: const Icon(Icons.open_in_new, size: 16),
                   label: Text(
-                    'Abrir ${isIncome ? 'receita' : 'despesa'} completa',
+                    meta != null
+                        ? 'Abrir despesa compartilhada · ${meta.groupName}'
+                        : 'Abrir ${isIncome ? 'receita' : 'despesa'} completa',
                   ),
                 ),
               ),
@@ -832,4 +900,38 @@ class _Shares extends StatelessWidget {
 String _pct(double v) {
   final r = (v * 10).round() / 10;
   return '${r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toStringAsFixed(1).replaceAll('.', ',')}%';
+}
+
+Color _sourceColor(BuildContext context, OtherSource s) => switch (s) {
+  OtherSource.other => context.colors.primary,
+  OtherSource.shared => Colors.teal,
+};
+
+/// Etiqueta da coluna "Tipo": Outra despesa ou Compartilhada.
+class SourceTag extends StatelessWidget {
+  final OtherSource source;
+  const SourceTag(this.source, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _sourceColor(context, source);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(source.icon, size: 15, color: color),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            source.single,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.text.bodySmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

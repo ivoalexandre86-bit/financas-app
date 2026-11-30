@@ -137,7 +137,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
   Future<void> _customRange() async {
     final r = await showDialog<MonthRange>(
       context: context,
-      builder: (_) => _RangeDialog(initial: range),
+      builder: (_) => MonthRangeDialog(initial: range),
     );
     if (r != null) {
       setFilters(() {
@@ -1204,14 +1204,14 @@ class _ActiveFilters extends StatelessWidget {
   }
 }
 
-class _RangeDialog extends StatefulWidget {
+class MonthRangeDialog extends StatefulWidget {
   final MonthRange initial;
-  const _RangeDialog({required this.initial});
+  const MonthRangeDialog({super.key, required this.initial});
   @override
-  State<_RangeDialog> createState() => _RangeDialogState();
+  State<MonthRangeDialog> createState() => _MonthRangeDialogState();
 }
 
-class _RangeDialogState extends State<_RangeDialog> {
+class _MonthRangeDialogState extends State<MonthRangeDialog> {
   late YearMonth from = widget.initial.from;
   late YearMonth to = widget.initial.to;
 

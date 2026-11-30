@@ -12,6 +12,8 @@ import 'package:financas_app/state/shared_controller.dart';
 import 'package:financas_app/ui/screens/shared/shared_expense_screen.dart';
 import 'package:financas_app/ui/screens/shared/shared_screen.dart';
 import 'package:financas_app/ui/screens/shared/shared_widgets.dart';
+import 'package:financas_app/ui/screens/simulations/other_entries.dart';
+import 'package:financas_app/domain/models/other_entry.dart';
 import 'package:financas_app/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -664,6 +666,126 @@ void main() {
         sc.dispose();
       },
     );
+  });
+
+  testWidgets('Outras despesas e compartilhadas na mesma tela, com filtro', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fc = FinanceController(MemoryRepo());
+    final now = Dates.today();
+    await tester.runAsync(() async {
+      await fc.load();
+      await fc.saveAccount(Account(id: 'acc', name: 'Conta'));
+      await fc.saveOtherEntry(
+        OtherEntry(
+          id: 'o1',
+          type: TransactionType.expense,
+          description: 'Apartamento',
+          amount: 100000,
+          month: YearMonth.of(now),
+        ),
+      );
+    });
+    final e = SharedExpense(
+      id: 'e1',
+      groupId: 'g1',
+      ownerId: ana,
+      categoryId: 'c-luz',
+      categoryName: 'Luz e água',
+      description: 'Conta de luz',
+      total: 30000,
+      date: now,
+      allocations: const [
+        ShareAllocation(ana, 6000, 18000),
+        ShareAllocation(bia, 4000, 12000),
+      ],
+    );
+    final api = FakeSharedApi(
+      SharedState(
+        userId: bia,
+        groups: [
+          _group(role: ShareRole.member, expenses: [e]),
+        ],
+      ),
+    );
+    final sc = SharedController(api, fc);
+    await tester.runAsync(sc.refresh);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: fc),
+          ChangeNotifierProvider.value(value: sc),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(
+            body: OtherEntriesView(type: TransactionType.expense),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // As duas na grade, com a coluna "Tipo".
+    expect(find.text('Apartamento'), findsOneWidget);
+    expect(find.text('Conta de luz'), findsOneWidget);
+    expect(find.text('TIPO'), findsOneWidget);
+    expect(find.text('Compartilhada'), findsOneWidget);
+    expect(find.text('Outra despesa'), findsOneWidget);
+    // Bia deve a parte dela (R\$ 120,00) para a Ana.
+    expect(find.textContaining(RegExp(r'devo R\$\s120,00')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-shared-groups')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-shared-summary')), findsOneWidget);
+
+    // Filtro: só compartilhadas, com os indicadores do grupo.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('oe-source')),
+        matching: find.text('Compartilhadas'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Apartamento'), findsNothing);
+    expect(find.text('Conta de luz'), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-kpi-group-total')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-kpi-i-owe')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-people')), findsNothing);
+
+    // Só outras despesas.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('oe-source')),
+        matching: find.text('Outras despesas'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Apartamento'), findsOneWidget);
+    expect(find.text('Conta de luz'), findsNothing);
+
+    // Mês a mês com período da Projeção e agrupado por categoria.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('oe-source')),
+        matching: find.text('Todas'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mês a mês'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-preset-3')));
+    await tester.pumpAndSettle();
+    final m = YearMonth.of(now);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('oe-sheet-range'))).data,
+      '${m.shortLabel} – ${m.add(2).shortLabel}',
+    );
+    await tester.tap(find.text('Por categoria'));
+    await tester.pumpAndSettle();
+    expect(find.text('Luz e água'), findsOneWidget);
+    expect(find.text('Outras despesas'), findsWidgets);
+    sc.dispose();
   });
 
   testWidgets('tela de despesas e detalhe da despesa', (tester) async {

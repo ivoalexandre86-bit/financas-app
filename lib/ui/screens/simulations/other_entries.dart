@@ -9,9 +9,21 @@ import '../../../data/cloud/account_api.dart';
 import '../../../domain/engine/other_entries_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/other_entry.dart';
+import '../../../domain/models/shared.dart' show ShareGroup;
 import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
+import '../../../domain/engine/projection_filter.dart' show MonthRange;
 import '../account/account_members_screen.dart';
+import '../projection/projection_screen.dart' show MonthRangeDialog;
+import '../shared/group_screen.dart' show createGroupFlow;
+import '../shared/shared_expense_screen.dart';
+import '../shared/shared_screen.dart'
+    show
+        SharedGroupsScreen,
+        SharedSummaryScreen,
+        newSharedExpense,
+        pickTransactionToShare;
+import '../shared/shared_invites.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -22,6 +34,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import 'sim_common.dart';
 import 'other_grid.dart';
+import 'other_shared.dart';
 import 'other_sheet.dart';
 
 Color payStatusColor(BuildContext context, PayStatus? s) => switch (s) {
@@ -43,6 +56,9 @@ class OtherEntriesView extends StatefulWidget {
   final YearMonth? initialMonth;
   const OtherEntriesView({super.key, required this.type, this.initialMonth});
 
+  /// Pedido de abrir já filtrado (ex.: o antigo botão "Compartilhadas").
+  static final requestedSource = ValueNotifier<OtherSource?>(null);
+
   @override
   State<OtherEntriesView> createState() => _OtherEntriesViewState();
 }
@@ -62,6 +78,18 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
   /// Planilha (meses em colunas) em vez da lista agrupada por mês.
   bool sheet = false;
   bool sheetByPerson = false;
+  bool sheetByCategory = false;
+
+  /// Outras despesas e/ou compartilhadas (vazio = as duas).
+  Set<OtherSource> sources = {};
+
+  /// Grupos das despesas compartilhadas (vazio = todos).
+  Set<String> groupIds = {};
+
+  /// Período da visão mês a mês, como na Projeção: 3/6/12/24 meses a partir
+  /// do mês inicial, ou personalizado (preset nulo).
+  int? sheetPreset = 12;
+  MonthRange sheetRange = MonthRange.starting(YearMonth.now(), 12);
 
   final searchCtrl = TextEditingController();
 
@@ -77,6 +105,12 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     'deleted': showDeleted,
     'sheet': sheet,
     'byPerson': sheetByPerson,
+    'byCategory': sheetByCategory,
+    'sources': FilterJson.enums(sources),
+    'groups': FilterJson.ids(groupIds),
+    'sheetPreset': sheetPreset,
+    'sheetFrom': sheetRange.from.key,
+    'sheetTo': sheetRange.to.key,
   };
 
   @override
@@ -95,10 +129,69 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     showDeleted = j['deleted'] as bool? ?? false;
     sheet = j['sheet'] as bool? ?? false;
     sheetByPerson = j['byPerson'] as bool? ?? false;
+    sheetByCategory = j['byCategory'] as bool? ?? false;
+    sources = FilterJson.enumsOrOne(OtherSource.values, j['sources']);
+    groupIds = FilterJson.idsOrOne(j['groups'], null);
+    final from = j['sheetFrom'], to = j['sheetTo'];
+    if (from is String && to is String) {
+      try {
+        final r = MonthRange(YearMonth.parse(from), YearMonth.parse(to));
+        if (r.from <= r.to) sheetRange = r;
+      } on FormatException {
+        // mantém o padrão
+      }
+    }
+    sheetPreset = (j['sheetPreset'] as num?)?.toInt();
+    if (!j.containsKey('sheetPreset')) sheetPreset = 12;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _takeRequest();
+    OtherEntriesView.requestedSource.addListener(_takeRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || isIncome) return;
+      final sc = sharedControllerOf(context, listen: false);
+      if (sc != null) sc.refresh();
+    });
+  }
+
+  void _takeRequest() {
+    final r = OtherEntriesView.requestedSource.value;
+    if (r == null || isIncome) return;
+    OtherEntriesView.requestedSource.value = null;
+    if (mounted) setFilters(() => sources = {r});
+  }
+
+  void _setSheetPreset(int months) => setFilters(() {
+    sheetPreset = months;
+    sheetRange = MonthRange.starting(sheetRange.from, months);
+  });
+
+  void _shiftSheet(int months) => setFilters(
+    () => sheetRange = MonthRange(
+      sheetRange.from.add(months),
+      sheetRange.to.add(months),
+    ),
+  );
+
+  Future<void> _customSheetRange() async {
+    final r = await showDialog<MonthRange>(
+      context: context,
+      builder: (_) => MonthRangeDialog(initial: sheetRange),
+    );
+    if (r != null) {
+      setFilters(() {
+        sheetRange = r;
+        sheetPreset = null;
+      });
+    }
   }
 
   @override
   void dispose() {
+    OtherEntriesView.requestedSource.removeListener(_takeRequest);
     searchCtrl.dispose();
     super.dispose();
   }
@@ -110,6 +203,8 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     statuses.isNotEmpty,
     linked != null,
     showDeleted,
+    sources.isNotEmpty,
+    groupIds.isNotEmpty,
   ].where((b) => b).length;
 
   void _clearFilters() => setFilters(() {
@@ -120,71 +215,92 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     statuses = {};
     linked = null;
     showDeleted = false;
+    sources = {};
+    groupIds = {};
   });
 
   bool get isIncome => widget.type == TransactionType.income;
 
-  /// Na visão mês a mês, um mês escolhido abre 12 meses a partir dele.
-  static const sheetSpan = 12;
-
   bool _inPeriod(OtherEntry e) {
+    if (sheet) {
+      return e.month >= sheetRange.from && e.month <= sheetRange.to;
+    }
     if (period == 'all') return true;
     if (period.startsWith('y:')) {
       return '${e.month.year}' == period.substring(2);
     }
-    final m = YearMonth.parse(period.substring(2));
-    if (sheet) {
-      return e.month.compareTo(m) >= 0 &&
-          e.month.compareTo(m.add(sheetSpan - 1)) <= 0;
-    }
-    return e.month == m;
+    return e.month == YearMonth.parse(period.substring(2));
   }
 
   /// Colunas da visão mês a mês: todos os meses do período, mesmo vazios.
-  List<YearMonth> _sheetMonths(List<OtherEntry> list) {
-    YearMonth first, last;
-    if (period.startsWith('m:')) {
-      first = YearMonth.parse(period.substring(2));
-      last = first.add(sheetSpan - 1);
-    } else if (period.startsWith('y:')) {
-      final y = int.parse(period.substring(2));
-      first = YearMonth(y, 1);
-      last = YearMonth(y, 12);
-    } else {
-      final ms = [for (final e in list) e.month]..sort();
-      if (ms.isEmpty) return const [];
-      first = ms.first;
-      last = ms.last;
-    }
-    return [for (var m = first; m.compareTo(last) <= 0; m = m.add(1)) m];
-  }
+  List<YearMonth> _sheetMonths() => sheetRange.months;
 
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final me = fc.meIds;
-    final ofType = fc.otherEntries.where((e) => e.type == widget.type).toList();
+    // Compartilhadas (grupos na nuvem) entram junto com as outras despesas.
+    final sc = isIncome ? null : sharedControllerOf(context);
+    final withShared = sc != null && sc.loaded;
+    final (sharedEntries, extras) = withShared
+        ? OtherExtras.fromShared(sc.state)
+        : (const <OtherEntry>[], OtherExtras.none);
+    final me = {...fc.meIds, ...extras.meIds};
+    bool wants(OtherSource s) =>
+        sc == null || sources.isEmpty || sources.contains(s);
+    final ofType = [
+      if (wants(OtherSource.other))
+        ...fc.otherEntries.where((e) => e.type == widget.type),
+      if (wants(OtherSource.shared)) ...sharedEntries,
+    ];
+    // Pessoa do cadastro → usuário do sistema (para as compartilhadas).
+    final userIds = {
+      for (final p in fc.people)
+        if (personIds.contains(p.id)) ...{
+          ?p.userId,
+          if (p.isMe && sc != null) sc.me,
+        },
+    };
+    final values = <String, OtherRowValues>{};
+    OtherRowValues valuesOf(OtherEntry e) =>
+        values[e.id] ??= OtherRowValues.of(e, me, extras);
     final q = query.trim().toLowerCase();
     final list =
         ofType.where((e) {
           if (e.isDeleted != showDeleted) return false;
           if (!_inPeriod(e)) return false;
-          if (personIds.isNotEmpty &&
-              !e.allocations.any((a) => personIds.contains(a.personId))) {
+          final meta = extras.meta(e);
+          if (personIds.isNotEmpty) {
+            final hit = meta == null
+                ? e.allocations.any((a) => personIds.contains(a.personId))
+                : meta.expense.allocations.any(
+                    (a) => userIds.contains(a.userId),
+                  );
+            if (!hit) return false;
+          }
+          if (groupIds.isNotEmpty &&
+              meta != null &&
+              !groupIds.contains(meta.expense.groupId)) {
             return false;
           }
-          if (statuses.isNotEmpty && !statuses.contains(e.status(me))) {
+          if (statuses.isNotEmpty && !statuses.contains(valuesOf(e).status)) {
             return false;
           }
           if (linked != null && e.linked != linked) return false;
           return q.isEmpty ||
               e.description.toLowerCase().contains(q) ||
-              e.notes.toLowerCase().contains(q);
+              e.notes.toLowerCase().contains(q) ||
+              (meta?.groupName.toLowerCase().contains(q) ?? false);
         }).toList()..sort((a, b) {
           final c = a.month.compareTo(b.month);
           return c != 0 ? c : a.description.compareTo(b.description);
         });
-    final sum = OtherSummary.of(list.where((e) => !e.isDeleted), me);
+    final sum = _Totals([
+      for (final e in list.where((e) => !e.isDeleted)) (e, valuesOf(e)),
+    ]);
+    final onlyShared =
+        sc != null &&
+        sources.length == 1 &&
+        sources.first == OtherSource.shared;
     final months = {for (final e in ofType) e.month}.toList()
       ..sort((a, b) => b.compareTo(a));
     final years = {for (final m in months) m.year}.toList()..sort();
@@ -202,6 +318,17 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
         ? YearMonth.parse(period.substring(2))
         : null;
     final account = fc.otherAccount;
+    final groups = withShared ? sc.state.groups : const <ShareGroup>[];
+    final invites = withShared ? sc.state.invites.length : 0;
+
+    void open(OtherEntry e) {
+      final meta = extras.meta(e);
+      if (meta != null) {
+        push(context, SharedExpenseScreen(expenseId: meta.expense.id));
+      } else {
+        push(context, OtherEntryScreen(entryId: e.id));
+      }
+    }
 
     final filterButton = FilterButton(
       keyPrefix: 'oe',
@@ -216,17 +343,36 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             controller: searchCtrl,
             onChanged: (v) => setFiltersUnsaved(() => query = v),
           ),
-          FilterSelect<String>(
-            keyName: 'oe-period',
-            label: 'Mês/ano',
-            multiple: false,
-            allLabel: null,
-            selected: {period},
-            active: period != 'all',
-            onClear: () => setFilters(() => period = 'all'),
-            options: periodOptions,
-            onChanged: (v) => setFilters(() => period = v.firstOrNull ?? 'all'),
-          ),
+          if (sc != null)
+            FilterSelect<OtherSource>(
+              keyName: 'oe-source-filter',
+              label: 'Tipo',
+              allLabel: 'Todas',
+              selected: sources,
+              options: {for (final s in OtherSource.values) s: s.label},
+              onChanged: (v) => setFilters(() => sources = v),
+            ),
+          if (sheet)
+            Text(
+              'Na visão mês a mês o período é escolhido nos botões acima '
+              'da grade (3, 6, 12, 24 meses ou personalizado).',
+              style: context.text.bodySmall?.copyWith(
+                color: context.fin.subtle,
+              ),
+            )
+          else
+            FilterSelect<String>(
+              keyName: 'oe-period',
+              label: 'Mês/ano',
+              multiple: false,
+              allLabel: null,
+              selected: {period},
+              active: period != 'all',
+              onClear: () => setFilters(() => period = 'all'),
+              options: periodOptions,
+              onChanged: (v) =>
+                  setFilters(() => period = v.firstOrNull ?? 'all'),
+            ),
           FilterSelect<String>(
             keyName: 'oe-person',
             label: 'Pessoa',
@@ -235,6 +381,15 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             options: {for (final p in fc.people) p.id: p.name},
             onChanged: (v) => setFilters(() => personIds = v),
           ),
+          if (groups.length > 1)
+            FilterSelect<String>(
+              keyName: 'oe-group',
+              label: 'Grupo (compartilhadas)',
+              allLabel: 'Todos',
+              selected: groupIds,
+              options: {for (final g in groups) g.id: g.name},
+              onChanged: (v) => setFilters(() => groupIds = v),
+            ),
           FilterSelect<PayStatus>(
             keyName: 'oe-status',
             label: isIncome ? 'Recebimento' : 'Pagamento',
@@ -259,7 +414,26 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
       ),
     );
     // Dentro de Movimentações o botão vai para a barra de título.
-    final inHeader = HeaderActionsScope.publish(context, [filterButton]);
+    final inHeader = HeaderActionsScope.publish(context, [
+      if (sc != null)
+        if (sc.loading)
+          const Padding(
+            padding: EdgeInsets.all(14),
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else
+          IconButton(
+            key: const ValueKey('oe-shared-refresh'),
+            tooltip: 'Atualizar compartilhadas',
+            icon: const Icon(Icons.refresh),
+            onPressed: sc.refresh,
+          ),
+      filterButton,
+    ]);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -277,7 +451,10 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                           'vinculadas entram no orçamento como uma linha "Outras '
                           'despesas" por mês (como a fatura do cartão), e cada '
                           'reembolso recebido vira uma receita na data do pagamento. '
-                          'O que não for dividido fica com você.',
+                          'O que não for dividido fica com você.'
+                          '${sc != null ? ' As compartilhadas são as despesas '
+                                    'dos seus grupos (cada pessoa vê a própria '
+                                    'parte no orçamento).' : ''}',
                 style: context.text.bodySmall?.copyWith(
                   color: context.fin.subtle,
                 ),
@@ -286,54 +463,139 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             if (!inHeader) ...[const SizedBox(width: 8), filterButton],
           ],
         ),
+        if (sc != null) ...[
+          const SizedBox(height: 12),
+          // Filtro principal da tela: Outras despesas / Compartilhadas.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<OtherSource?>(
+              key: const ValueKey('oe-source'),
+              segments: [
+                const ButtonSegment(
+                  value: null,
+                  icon: Icon(Icons.select_all),
+                  label: Text('Todas'),
+                ),
+                for (final s in OtherSource.values)
+                  ButtonSegment(
+                    value: s,
+                    icon: Icon(s.icon),
+                    label: s == OtherSource.shared && invites > 0
+                        ? Badge(
+                            label: Text('$invites'),
+                            offset: const Offset(12, -6),
+                            child: Text(s.label),
+                          )
+                        : Text(s.label),
+                  ),
+              ],
+              selected: {sources.length == 1 ? sources.first : null},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) =>
+                  setFilters(() => sources = v.first == null ? {} : {v.first!}),
+            ),
+          ),
+          if (wants(OtherSource.shared))
+            const SharedInvitesCard(padding: EdgeInsets.only(top: 12)),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FilledButton.icon(
-              key: ValueKey('oe-new-${widget.type.name}'),
-              onPressed: () => editOtherEntry(
-                context,
-                type: widget.type,
-                month: selMonth ?? YearMonth.now(),
+            if (wants(OtherSource.other)) ...[
+              FilledButton.icon(
+                key: ValueKey('oe-new-${widget.type.name}'),
+                onPressed: () => editOtherEntry(
+                  context,
+                  type: widget.type,
+                  month: selMonth ?? YearMonth.now(),
+                ),
+                icon: const Icon(Icons.add),
+                label: Text('Nova ${_typeNoun(widget.type)}'),
               ),
-              icon: const Icon(Icons.add),
-              label: Text('Nova ${_typeNoun(widget.type)}'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('oe-people'),
-              onPressed: () => editPersons(context),
-              icon: const Icon(Icons.group_outlined),
-              label: Text('Pessoas (${fc.people.length})'),
-            ),
-            PopupMenuButton<String>(
-              tooltip: 'Conta usada no orçamento',
-              onSelected: (id) =>
-                  runAction(context, () => fc.setOtherAccount(id)),
-              itemBuilder: (_) => [
-                for (final a in fc.activeAccounts)
-                  CheckedPopupMenuItem(
-                    value: a.id,
-                    checked: a.id == account?.id,
-                    child: Text(a.name),
-                  ),
-              ],
-              child: Chip(
-                avatar: const Icon(Icons.account_balance_outlined, size: 16),
-                label: Text('Conta: ${account?.name ?? 'nenhuma'}'),
+              OutlinedButton.icon(
+                key: const ValueKey('oe-people'),
+                onPressed: () => editPersons(context),
+                icon: const Icon(Icons.group_outlined),
+                label: Text('Pessoas (${fc.people.length})'),
               ),
-            ),
+              PopupMenuButton<String>(
+                tooltip: 'Conta usada no orçamento',
+                onSelected: (id) =>
+                    runAction(context, () => fc.setOtherAccount(id)),
+                itemBuilder: (_) => [
+                  for (final a in fc.activeAccounts)
+                    CheckedPopupMenuItem(
+                      value: a.id,
+                      checked: a.id == account?.id,
+                      child: Text(a.name),
+                    ),
+                ],
+                child: Chip(
+                  avatar: const Icon(Icons.account_balance_outlined, size: 16),
+                  label: Text('Conta: ${account?.name ?? 'nenhuma'}'),
+                ),
+              ),
+            ],
+            if (sc != null && wants(OtherSource.shared)) ...[
+              if (sc.managedGroups.isNotEmpty) ...[
+                (onlyShared ? FilledButton.icon : OutlinedButton.icon)(
+                  key: const ValueKey('oe-shared-new'),
+                  onPressed: () => newSharedExpense(context),
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Nova compartilhada'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('oe-shared-existing'),
+                  onPressed: () => pickTransactionToShare(context),
+                  icon: const Icon(Icons.call_split),
+                  label: const Text('Compartilhar lançada'),
+                ),
+              ] else if (withShared && groups.isEmpty)
+                OutlinedButton.icon(
+                  key: const ValueKey('oe-shared-create-group'),
+                  onPressed: () => createGroupFlow(context),
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Criar grupo para compartilhar'),
+                ),
+              OutlinedButton.icon(
+                key: const ValueKey('oe-shared-summary'),
+                onPressed: () => push(context, const SharedSummaryScreen()),
+                icon: const Icon(Icons.insights_outlined),
+                label: const Text('Resumo'),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('oe-shared-groups'),
+                onPressed: () => push(context, const SharedGroupsScreen()),
+                icon: Badge(
+                  isLabelVisible: invites > 0,
+                  label: Text('$invites'),
+                  child: const Icon(Icons.groups_outlined),
+                ),
+                label: Text('Grupos (${groups.length})'),
+              ),
+            ],
           ],
         ),
-        if (account == null)
+        if (account == null && wants(OtherSource.other))
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               'Cadastre uma conta para que os lançamentos entrem no orçamento.',
               style: TextStyle(color: context.fin.negative),
             ),
+          ),
+        if (sc != null && !withShared && wants(OtherSource.shared))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: sc.error != null
+                ? Text(
+                    'Não foi possível carregar as compartilhadas: ${sc.error}',
+                    style: TextStyle(color: context.fin.negative),
+                  )
+                : const LinearProgressIndicator(),
           ),
         const SizedBox(height: 12),
         // No celular os indicadores ficam dois por linha.
@@ -360,6 +622,40 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                     value: fmtCents(sum.outstanding),
                     icon: Icons.schedule,
                     color: context.fin.negative,
+                  ),
+                  _counts(context, sum, kpiW),
+                ]
+              : onlyShared
+              ? [
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-group-total'),
+                    width: kpiW,
+                    label: 'Total do grupo',
+                    value: fmtCents(sum.total),
+                    icon: Icons.groups_outlined,
+                  ),
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-my-part'),
+                    width: kpiW,
+                    label: 'Minha parte',
+                    value: fmtCents(sum.myPart),
+                    icon: Icons.person_outline,
+                  ),
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-i-owe'),
+                    width: kpiW,
+                    label: 'Eu devo',
+                    value: fmtCents(sum.iOwe),
+                    icon: Icons.call_made,
+                    color: context.fin.negative,
+                  ),
+                  SimKpi(
+                    key: const ValueKey('oe-kpi-to-receive'),
+                    width: kpiW,
+                    label: 'A receber',
+                    value: fmtCents(sum.outstanding),
+                    icon: Icons.call_received,
+                    color: context.fin.positive,
                   ),
                   _counts(context, sum, kpiW),
                 ]
@@ -390,11 +686,19 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                     icon: Icons.schedule,
                     color: context.fin.negative,
                   ),
+                  if (sum.iOwe > 0)
+                    SimKpi(
+                      key: const ValueKey('oe-kpi-i-owe'),
+                      width: kpiW,
+                      label: 'Eu devo',
+                      value: fmtCents(sum.iOwe),
+                      icon: Icons.call_made,
+                      color: context.fin.negative,
+                    ),
                   _counts(context, sum, kpiW),
                 ],
         ),
-        const SizedBox(height: 12),
-        const SizedBox(height: 12),
+        const SizedBox(height: 24),
         Wrap(
           spacing: 10,
           runSpacing: 8,
@@ -417,34 +721,112 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
               onSelectionChanged: (v) => setFilters(() => sheet = v.first),
             ),
             if (sheet)
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Por lançamento')),
-                  ButtonSegment(value: true, label: Text('Por pessoa')),
+              SegmentedButton<String>(
+                key: const ValueKey('oe-sheet-group'),
+                segments: [
+                  const ButtonSegment(
+                    value: 'entry',
+                    label: Text('Por lançamento'),
+                  ),
+                  const ButtonSegment(
+                    value: 'person',
+                    label: Text('Por pessoa'),
+                  ),
+                  if (!isIncome)
+                    const ButtonSegment(
+                      value: 'category',
+                      label: Text('Por categoria'),
+                    ),
                 ],
-                selected: {sheetByPerson},
-                onSelectionChanged: (v) =>
-                    setFilters(() => sheetByPerson = v.first),
+                selected: {
+                  sheetByCategory && !isIncome
+                      ? 'category'
+                      : sheetByPerson
+                      ? 'person'
+                      : 'entry',
+                },
+                onSelectionChanged: (v) => setFilters(() {
+                  sheetByPerson = v.first == 'person';
+                  sheetByCategory = v.first == 'category';
+                }),
               ),
           ],
         ),
-        if (selMonth != null && !sheet) ...[
-          const SizedBox(height: 12),
-          _MonthLine(type: widget.type, month: selMonth),
-        ],
         if (sheet) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          // Período igual ao da Projeção financeira mensal.
+          SingleChildScrollView(
+            key: const ValueKey('oe-sheet-period'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final m in [3, 6, 12, 24])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      key: ValueKey('oe-sheet-preset-$m'),
+                      label: Text('$m meses'),
+                      selected: sheetPreset == m,
+                      onSelected: (_) => _setSheetPreset(m),
+                    ),
+                  ),
+                ChoiceChip(
+                  key: const ValueKey('oe-sheet-custom'),
+                  avatar: const Icon(Icons.date_range, size: 16),
+                  label: const Text('Personalizado'),
+                  selected: sheetPreset == null,
+                  onSelected: (_) => _customSheetRange(),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Voltar 1 ano',
+                onPressed: () => _shiftSheet(-12),
+                icon: const Icon(Icons.keyboard_double_arrow_left),
+              ),
+              IconButton(
+                key: const ValueKey('oe-sheet-prev'),
+                tooltip: 'Voltar 1 mês',
+                onPressed: () => _shiftSheet(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  '${sheetRange.from.shortLabel} – ${sheetRange.to.shortLabel}',
+                  key: const ValueKey('oe-sheet-range'),
+                  textAlign: TextAlign.center,
+                  style: context.text.titleMedium,
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('oe-sheet-next'),
+                tooltip: 'Avançar 1 mês',
+                onPressed: () => _shiftSheet(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+              IconButton(
+                tooltip: 'Avançar 1 ano',
+                onPressed: () => _shiftSheet(12),
+                icon: const Icon(Icons.keyboard_double_arrow_right),
+              ),
+            ],
+          ),
           Text(
-            (selMonth != null
-                    ? '${selMonth.shortLabel} a '
-                          '${selMonth.add(sheetSpan - 1).shortLabel}. '
-                    : '') +
-                (sheetByPerson
-                    ? 'Toque numa pessoa para ver os lançamentos dela.'
-                    : 'Toque num lançamento para abrir os valores por '
-                          'pessoa; toque num valor para abrir o mês.'),
+            sheetByCategory && !isIncome
+                ? 'Toque numa categoria para ver os lançamentos dela.'
+                : sheetByPerson
+                ? 'Toque numa pessoa para ver os lançamentos dela.'
+                : 'Toque num lançamento para abrir os valores por '
+                      'pessoa; toque num valor para abrir o mês.',
             style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
           ),
+        ],
+        if (selMonth != null && !sheet && wants(OtherSource.other)) ...[
+          const SizedBox(height: 12),
+          _MonthLine(type: widget.type, month: selMonth),
         ],
         const SizedBox(height: 12),
         if (list.isEmpty)
@@ -455,51 +837,89 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                   ? Icons.savings_outlined
                   : Icons.receipt_long_outlined,
               title: ofType.isEmpty
-                  ? 'Nenhuma ${_typeNoun(widget.type)} ainda'
+                  ? onlyShared
+                        ? 'Nenhuma despesa compartilhada ainda'
+                        : 'Nenhuma ${_typeNoun(widget.type)} ainda'
                   : 'Nada com esses filtros',
             ),
           )
         else if (sheet)
           OtherSheet(
             entries: list,
-            months: _sheetMonths(list),
+            months: _sheetMonths(),
             byPerson: sheetByPerson,
+            byCategory: sheetByCategory && !isIncome,
+            extras: extras,
+            onOpen: open,
           )
         else
           OtherGrid(
             entries: list,
             isIncome: isIncome,
-            onOpen: (e) => push(context, OtherEntryScreen(entryId: e.id)),
+            extras: extras,
+            showSource: sc != null,
+            onOpen: open,
           ),
       ],
     );
   }
 
-  Widget _counts(BuildContext context, OtherSummary s, double width) =>
-      SizedBox(
-        width: width,
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Situação',
-                  style: context.text.labelMedium?.copyWith(
-                    color: context.fin.subtle,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text('${s.pending} pendentes'),
-                Text('${s.partial} parciais'),
-                Text('${s.paid} pagos'),
-              ],
+  Widget _counts(BuildContext context, _Totals s, double width) => SizedBox(
+    width: width,
+    child: Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Situação',
+              style: context.text.labelMedium?.copyWith(
+                color: context.fin.subtle,
+              ),
             ),
-          ),
+            const SizedBox(height: 6),
+            Text('${s.pending} pendentes'),
+            Text('${s.partial} parciais'),
+            Text('${s.paid} pagos'),
+          ],
         ),
-      );
+      ),
+    ),
+  );
+}
+
+/// Totais das linhas exibidas (outras despesas e compartilhadas).
+class _Totals {
+  int total = 0, assigned = 0, received = 0, outstanding = 0;
+  int iOwe = 0, myPart = 0;
+  int pending = 0, partial = 0, paid = 0;
+
+  _Totals(Iterable<(OtherEntry, OtherRowValues)> rows) {
+    for (final (e, v) in rows) {
+      total += e.amount;
+      if (e.isIncome) {
+        received += e.received;
+        outstanding += e.amount - e.received;
+      } else {
+        assigned += v.assigned;
+        received += v.received;
+        outstanding += v.outstanding;
+        iOwe += v.iOwe;
+        myPart += v.myPart;
+      }
+      switch (v.status) {
+        case PayStatus.pending:
+          pending++;
+        case PayStatus.partial:
+          partial++;
+        case PayStatus.paid:
+          paid++;
+        case null:
+      }
+    }
+  }
 }
 
 /// Como o mês aparece no orçamento: a linha consolidada.
