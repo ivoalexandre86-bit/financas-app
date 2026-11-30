@@ -390,6 +390,7 @@ class _SortGridState<T> extends State<SortGrid<T>> {
                     (active > 0 ? ' ($active)' : ''),
               ),
             ),
+          if (wide) _columnChooser(context),
           if (active > 0)
             TextButton(
               key: ValueKey('${widget.keyPrefix}-clear-col-filters'),
@@ -555,13 +556,14 @@ class _SortGridState<T> extends State<SortGrid<T>> {
         children: [
           const SizedBox(width: _Layout.stripeW),
           for (final (c, w) in layout.cells) SizedBox(width: w, child: cell(c)),
-          SizedBox(width: _Layout.actionW, child: _columnChooser(context)),
+          const SizedBox(width: _Layout.actionW),
         ],
       ),
     );
   }
 
-  /// Botão "Colunas visíveis" no canto direito do cabeçalho.
+  /// Botão "Colunas" (colunas visíveis) na barra acima da grade, sempre à
+  /// vista mesmo quando a grade rola na horizontal.
   Widget _columnChooser(BuildContext context) {
     final p = GridPalette.of(context);
     final optional = widget.columns.where((c) => !c.alwaysVisible).toList();
@@ -599,13 +601,19 @@ class _SortGridState<T> extends State<SortGrid<T>> {
           ),
         ),
       ],
-      builder: (context, controller, _) => IconButton(
+      builder: (context, controller, _) => TextButton.icon(
         key: ValueKey('${widget.keyPrefix}-columns'),
-        tooltip: 'Escolher colunas',
-        padding: EdgeInsets.zero,
-        iconSize: 18,
-        color: hidden.isEmpty ? p.headerText : p.neon,
-        icon: const Icon(Icons.view_column_outlined),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          textStyle: context.text.bodySmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        icon: const Icon(Icons.view_column_outlined, size: 16),
+        label: Text(
+          hidden.isEmpty ? 'Colunas' : 'Colunas (${hidden.length} ocultas)',
+        ),
         onPressed: () =>
             controller.isOpen ? controller.close() : controller.open(),
       ),

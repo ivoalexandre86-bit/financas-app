@@ -552,6 +552,7 @@ class RecurringGrid extends StatelessWidget {
           id: 'type',
           label: 'Tipo',
           width: 84,
+          text: (a) => a.isIncome ? 'Receita' : 'Despesa',
           compare: (a, b) => (a.isIncome ? 0 : 1).compareTo(b.isIncome ? 0 : 1),
           cell: (context, s) => GridCell(
             child: Text(
