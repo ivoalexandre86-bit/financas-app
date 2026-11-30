@@ -378,7 +378,117 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
         errors.add('${tx.description}: ${e is ArgumentError ? e.message : e}');
       }
     }
+    // Compras no cartão vinculado ao grupo entram sozinhas no grupo com a
+    // divisão padrão; nesse caso o servidor mantém a divisão já gravada.
+    // Aplica agora os % da planilha onde ficaram diferentes.
+    errors.addAll(
+      await _applySplits(shared, [
+        for (final (tx, item) in batch.shares)
+          if (item.shareOverride != null) (tx, item.shareOverride!),
+      ]),
+    );
     return errors;
+  }
+
+  static bool _sameSplit(SharedExpense e, Map<String, int> want) {
+    final have = {
+      for (final a in e.allocations)
+        if (a.bp > 0) a.userId: a.bp,
+    };
+    final w = {
+      for (final x in want.entries)
+        if (x.value > 0) x.key: x.value,
+    };
+    return have.length == w.length &&
+        w.entries.every((x) => have[x.key] == x.value);
+  }
+
+  /// Grava a divisão [want] nas despesas compartilhadas dos lançamentos.
+  Future<List<String>> _applySplits(
+    SharedController shared,
+    List<(FinTransaction, Map<String, int>)> list,
+  ) async {
+    if (list.isEmpty) return const [];
+    final errors = <String>[];
+    await shared.refresh();
+    for (final (tx, want) in list) {
+      final e = shared.expenseForTx(tx);
+      if (e == null) {
+        errors.add('${tx.description}: não entrou no grupo');
+        continue;
+      }
+      if (_sameSplit(e, want)) continue;
+      try {
+        await shared.updateExpense(e, override: want);
+      } catch (err) {
+        errors.add(
+          '${tx.description}: ${err is ArgumentError ? err.message : err}',
+        );
+      }
+    }
+    return errors;
+  }
+
+  /// Lançamentos já gravados iguais às linhas duplicadas (compartilhadas com
+  /// % na planilha), para corrigir a divisão deles.
+  List<(FinTransaction, Map<String, int>)> _existingSplits(
+    ExpenseImportPlan p,
+  ) {
+    final fc = context.read<FinanceController>();
+    final shared = _sharedOf(context);
+    if (shared == null || p.target != ImportTarget.shared) return const [];
+    final out = <(FinTransaction, Map<String, int>)>[];
+    final used = <String>{};
+    for (final i in p.items) {
+      final want = i.shareOverride;
+      if (!i.possibleDuplicate || want == null || i.date == null) continue;
+      final tx = fc.data.transactions
+          .where(
+            (t) =>
+                !used.contains(t.id) &&
+                t.type == TransactionType.expense &&
+                t.status != TransactionStatus.cancelled &&
+                t.installmentGroupId == null &&
+                Dates.dateOnly(t.date) == i.date &&
+                t.amount == i.row.amount &&
+                normalizeKey(t.description) == normalizeKey(i.row.description),
+          )
+          .firstOrNull;
+      if (tx == null) continue;
+      final e = shared.expenseForTx(tx);
+      if (e != null && _sameSplit(e, want)) continue;
+      used.add(tx.id);
+      out.add((tx, want));
+    }
+    return out;
+  }
+
+  Future<void> _fixExistingSplits(
+    List<(FinTransaction, Map<String, int>)> list,
+  ) async {
+    final shared = _sharedOf(context);
+    if (shared == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Corrigir a divisão de ${list.length} já importadas?',
+      message:
+          'As despesas compartilhadas desses lançamentos passam a usar os % '
+          'da planilha (como estão nesta prévia).',
+      confirm: 'Corrigir',
+    );
+    if (!ok || !mounted) return;
+    setState(() => busy = true);
+    final errors = await _applySplits(shared, list);
+    if (!mounted) return;
+    setState(() => busy = false);
+    showMessage(
+      context,
+      errors.isEmpty
+          ? 'Divisão corrigida em ${list.length} despesas'
+          : '${list.length - errors.length} corrigidas; ${errors.length} com '
+                'erro: ${errors.take(3).join('; ')}',
+      error: errors.isNotEmpty,
+    );
   }
 
   /// Onde as despesas foram parar (cartões e faturas, contas e meses).
@@ -804,6 +914,26 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
                   'Nenhuma despesa encontrada. Preencha a aba "Despesas" '
                   'abaixo do cabeçalho.',
                   style: context.text.bodyMedium,
+                ),
+              ],
+              if (_existingSplits(p) case final fix when fix.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _Banner(
+                  icon: Icons.call_split,
+                  color: context.colors.primary,
+                  text:
+                      '${fix.length} já importadas estão com a divisão '
+                      'diferente da planilha.',
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.tonalIcon(
+                    key: const ValueKey('import-fix-splits'),
+                    onPressed: busy ? null : () => _fixExistingSplits(fix),
+                    icon: const Icon(Icons.percent),
+                    label: Text('Corrigir a divisão das ${fix.length}'),
+                  ),
                 ),
               ],
               if (parsed!.ignoredColumns.isNotEmpty) ...[
