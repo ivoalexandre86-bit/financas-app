@@ -102,7 +102,12 @@ class SharedController extends ChangeNotifier {
       state: state,
       engine: finance.engine,
     );
-    if (ups.isEmpty && dels.isEmpty && paidInBudget().isEmpty) return;
+    if (ups.isEmpty &&
+        dels.isEmpty &&
+        paidInBudget().isEmpty &&
+        groupCardPlan().isEmpty) {
+      return;
+    }
     await refresh();
   }
 
@@ -132,7 +137,118 @@ class SharedController extends ChangeNotifier {
     for (final id in dels) {
       await api.deleteExpense(id);
     }
-    return payments.isNotEmpty || ups.isNotEmpty || dels.isNotEmpty;
+    // Compras novas do cartão do grupo (ex.: cartão casa) entram no grupo.
+    final auto = groupCardPlan();
+    for (final x in auto.expenses) {
+      await api.upsertExpense({
+        ...x.source.toJson(),
+        'categoryId': x.categoryId,
+        'budgetCategoryId': ?x.budgetCategoryId,
+        'notes': 'Cartão do grupo',
+      });
+    }
+    for (final x in auto.rules) {
+      await api.createRecurrence({
+        'groupId': x.groupId,
+        'categoryId': x.categoryId,
+        'sourceRuleId': x.rule.id,
+        'description': x.rule.description,
+      });
+    }
+    return payments.isNotEmpty ||
+        ups.isNotEmpty ||
+        dels.isNotEmpty ||
+        !auto.isEmpty;
+  }
+
+  /// Compras do cartão vinculado a cada grupo que eu gerencio e ainda não
+  /// estão em grupo nenhum: lançamentos (inclusive parcelas) cuja fatura é
+  /// paga a partir do mês do vínculo, e recorrências no cartão (assinaturas).
+  /// O que eu tirei do grupo ([AppSettings.sharedAutoSkip]) não volta.
+  GroupCardPlan groupCardPlan() {
+    final expenses = <GroupCardExpense>[];
+    final rules = <GroupCardRule>[];
+    final settings = finance.data.settings;
+    if (settings.sharedGroupCards.isEmpty)
+      return GroupCardPlan(expenses, rules);
+    final engine = finance.engine;
+    final today = Dates.dateOnly(engine.today);
+    final until = YearMonth.of(today).add(OwnerReconcile.horizonMonths).lastDay;
+    final skip = settings.sharedAutoSkip.toSet();
+    final shared = {
+      for (final e in state.allExpenses)
+        if (e.ownerId == me && !e.isDeleted) ?e.sourceKey,
+    };
+    final taken = <String>{};
+    final rulesTaken = <String>{};
+    for (final g in managedGroups) {
+      if (g.archived) continue;
+      final card = groupCard(g.id);
+      if (card == null) continue;
+      final iso = settings.sharedGroupCardSince[g.id];
+      final since = iso == null
+          ? YearMonth.of(today).firstDay
+          : Dates.fromIso(iso);
+      ShareCategory? categoryFor(String? budgetCat) =>
+          suggestCategory(g, budgetCat) ?? g.activeCategories.firstOrNull;
+      for (final t in finance.data.transactions) {
+        if (t.cardId != card.id ||
+            t.type != TransactionType.expense ||
+            t.status == TransactionStatus.cancelled ||
+            t.recurringId != null ||
+            SharedBudgetSync.isDerived(t.id) ||
+            shared.contains(t.id) ||
+            skip.contains(t.id) ||
+            !taken.add(t.id)) {
+          continue;
+        }
+        final cash = engine.cashDate(t);
+        if (cash.isBefore(since) || cash.isAfter(until)) {
+          taken.remove(t.id);
+          continue;
+        }
+        final cat = categoryFor(t.categoryId);
+        if (cat == null) continue;
+        expenses.add(
+          GroupCardExpense(
+            OwnerReconcile.sourceOf(engine, t, groupId: g.id),
+            cat.id,
+            t.categoryId,
+          ),
+        );
+      }
+      final all = finance.data.recurringRules;
+      for (final r in all) {
+        if (r.cardId != card.id ||
+            r.type != TransactionType.expense ||
+            skip.contains('rule:${r.id}') ||
+            all.any((x) => x.previousRuleId == r.id) ||
+            (r.endDate != null && r.endDate!.isBefore(since)) ||
+            recurrenceForRule(r) != null ||
+            !rulesTaken.add(r.id)) {
+          continue;
+        }
+        final cat = categoryFor(r.categoryId);
+        if (cat == null) continue;
+        rules.add(GroupCardRule(g.id, r, cat.id));
+      }
+    }
+    return GroupCardPlan(expenses, rules);
+  }
+
+  /// Ao tirar do grupo uma despesa minha que veio do cartão do grupo, ela
+  /// não volta sozinha.
+  Future<void> _rememberSkip(SharedExpense e, {bool rule = false}) async {
+    if (e.ownerId != me) return;
+    if (rule) {
+      final r = sourceRuleOf(e);
+      if (r != null) await finance.addSharedAutoSkip(['rule:${r.id}']);
+      return;
+    }
+    final key = e.sourceKey;
+    if (key != null && e.recurrenceId == null) {
+      await finance.addSharedAutoSkip([key]);
+    }
   }
 
   /// Lançamentos derivados em aberto (`sh_pr_` / `sh_rr_`) que o usuário
@@ -552,16 +668,20 @@ class SharedController extends ChangeNotifier {
     }),
   );
 
-  Future<void> deleteExpense(SharedExpense e) =>
-      _act((a) => a.deleteExpense(e.id));
+  Future<void> deleteExpense(SharedExpense e) async {
+    await _rememberSkip(e);
+    await _act((a) => a.deleteExpense(e.id));
+  }
 
   /// "Esta e as próximas": exclui esta ocorrência e encerra o
   /// compartilhamento da recorrência a partir dela.
-  Future<void> deleteExpenseAndNext(SharedExpense e, ShareRecurrence r) =>
-      _act((a) async {
-        await a.deleteExpense(e.id);
-        await a.cancelRecurrence(r.id, Dates.today(), from: e.date);
-      });
+  Future<void> deleteExpenseAndNext(SharedExpense e, ShareRecurrence r) async {
+    await _rememberSkip(e, rule: true);
+    await _act((a) async {
+      await a.deleteExpense(e.id);
+      await a.cancelRecurrence(r.id, Dates.today(), from: e.date);
+    });
+  }
 
   // Pagamentos e acertos -------------------------------------------------------
 
@@ -610,4 +730,27 @@ class SharedController extends ChangeNotifier {
     if (api == null) return Future.value(const []);
     return api.history(g.id);
   }
+}
+
+/// Compra do cartão do grupo a compartilhar.
+class GroupCardExpense {
+  final ShareSource source;
+  final String categoryId;
+  final String? budgetCategoryId;
+  const GroupCardExpense(this.source, this.categoryId, this.budgetCategoryId);
+}
+
+/// Recorrência no cartão do grupo a compartilhar.
+class GroupCardRule {
+  final String groupId;
+  final RecurringRule rule;
+  final String categoryId;
+  const GroupCardRule(this.groupId, this.rule, this.categoryId);
+}
+
+class GroupCardPlan {
+  final List<GroupCardExpense> expenses;
+  final List<GroupCardRule> rules;
+  const GroupCardPlan(this.expenses, this.rules);
+  bool get isEmpty => expenses.isEmpty && rules.isEmpty;
 }

@@ -10,7 +10,11 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import 'package:financas_app/domain/models/shared.dart';
+import 'package:financas_app/state/shared_controller.dart';
+
 import 'controller_test.dart' show MemoryRepo;
+import 'shared_test.dart' show FakeSharedApi;
 
 void main() {
   Future<(FinanceController, YearMonth)> setup(WidgetTester tester) async {
@@ -187,5 +191,70 @@ void main() {
     expect(find.text('Mercado'), findsWidgets);
     expect(find.text('Parcela 1/12'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fatura: coluna Divisão mostra o grupo e compartilha o resto', (
+    tester,
+  ) async {
+    final (fc, month) = await setup(tester);
+    const me = 'u-ana';
+    final g = ShareGroup(
+      id: 'g1',
+      name: 'Casa',
+      ownerId: me,
+      myRole: ShareRole.owner,
+      members: const [
+        ShareMember(userId: me, name: 'Ana', role: ShareRole.owner),
+        ShareMember(userId: 'u-bia', name: 'Bia'),
+      ],
+      categories: const [
+        ShareCategory(
+          id: 'c',
+          name: 'Casa',
+          percentages: {me: 6000, 'u-bia': 4000},
+        ),
+      ],
+      expenses: [
+        SharedExpense(
+          id: 'e1',
+          groupId: 'g1',
+          ownerId: me,
+          categoryId: 'c',
+          categoryName: 'Casa',
+          description: 'Mercado',
+          total: 30000,
+          date: DateTime(2026, 1, 1),
+          source: 'card',
+          sourceKey: 'big',
+          allocations: const [
+            ShareAllocation(me, 6000, 18000),
+            ShareAllocation('u-bia', 4000, 12000),
+          ],
+        ),
+      ],
+    );
+    final sc = SharedController(
+      FakeSharedApi(SharedState(userId: me, groups: [g])),
+      fc,
+    );
+    await tester.runAsync(sc.refresh);
+    await tester.binding.setSurfaceSize(const Size(1800, 3000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SharedController>.value(
+        value: sc,
+        child: app(fc, month),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('invoice-sort-split')), findsOneWidget);
+    expect(find.byKey(const ValueKey('invoice-split-big')), findsOneWidget);
+    expect(find.text('Casa 60/40'), findsOneWidget);
+    expect(find.byKey(const ValueKey('invoice-share-small')), findsOneWidget);
+    // Tocar abre o ajuste dos percentuais desta compra.
+    await tester.tap(find.byKey(const ValueKey('invoice-split-big')));
+    await tester.pumpAndSettle();
+    expect(find.text('Divisão desta despesa'), findsOneWidget);
+    sc.dispose();
   });
 }

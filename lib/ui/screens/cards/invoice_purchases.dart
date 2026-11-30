@@ -12,6 +12,10 @@ import '../../widgets/common.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/tx_inline_edit.dart';
 import '../installments/installment_edit_screen.dart';
+import '../shared/invoice_split.dart';
+import '../shared/share_dialog.dart';
+import '../shared/shared_expense_screen.dart';
+import '../shared/shared_widgets.dart' show watchShared;
 import '../recurring/recurring_form_screen.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
@@ -202,7 +206,13 @@ enum InvoiceColumn {
     tooltip: 'Parcelas que ainda virão nas próximas faturas',
   ),
   amount('Valor', 124, 104, right: true),
-  share('% fatura', 96, 88, right: true);
+  share('% fatura', 96, 88, right: true),
+  split(
+    'Divisão',
+    130,
+    104,
+    tooltip: 'Despesa compartilhada: grupo e % de cada pessoa',
+  );
 
   final String label;
   final double width;
@@ -297,6 +307,7 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
       InvoiceColumn.future => a.future.cents.compareTo(b.future.cents),
       InvoiceColumn.amount ||
       InvoiceColumn.share => a.signed.cents.compareTo(b.signed.cents),
+      InvoiceColumn.split => 0,
     };
     final r = ascending ? c : -c;
     return r != 0 ? r : b.tx.date.compareTo(a.tx.date);
@@ -471,7 +482,12 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
                     ]
                   : [(null, rows)];
               final compact = width < 640;
-              final layout = compact ? null : _Layout.of(width);
+              final layout = compact
+                  ? null
+                  : _Layout.of(
+                      width,
+                      split: showsInvoiceSplit(watchShared(context)),
+                    );
               var index = 0;
               final body = <Widget>[];
               for (final (root, list) in groups) {
@@ -567,8 +583,11 @@ class _Layout {
   static const stripeW = GridLayout.stripeW;
   static const actionW = 44.0;
 
-  factory _Layout.of(double width) {
-    const cols = InvoiceColumn.values;
+  factory _Layout.of(double width, {bool split = false}) {
+    final cols = [
+      for (final c in InvoiceColumn.values)
+        if (c != InvoiceColumn.split || split) c,
+    ];
     var sum = stripeW + actionW;
     var slack = 0.0;
     for (final c in cols) {
@@ -807,6 +826,7 @@ class _GridRow extends StatelessWidget {
         onSubmit: (v) => save(tx.copyWith(amount: Money.tryEval(v))),
         display: _money(context, tx),
       ),
+      InvoiceColumn.split => InvoiceSplitCell(tx: tx),
       InvoiceColumn.share => GridCell(
         right: true,
         child: Text(
@@ -894,6 +914,17 @@ class _CompactRow extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (sharedOfPurchase(watchShared(context), tx) case (
+                    final g,
+                    final e,
+                  ))
+                    Text(
+                      'Dividida: ${splitLabel(g, e)}',
+                      key: ValueKey('invoice-compact-split-${tx.id}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: subtle?.copyWith(color: context.colors.primary),
+                    ),
                   if (tx.notes.trim().isNotEmpty)
                     Text(
                       tx.notes.trim(),
@@ -1141,6 +1172,9 @@ class InvoicePurchaseMenu extends StatelessWidget {
     final group = fc.data.groupById[t.installmentGroupId];
     final plain = TransactionFormScreen.canConvert(t);
     final expense = t.type == TransactionType.expense;
+    final sc = watchShared(context);
+    final shared = sharedOfPurchase(sc, t);
+    final canShare = canSharePurchase(sc, t);
     return PopupMenuButton<String>(
       key: ValueKey('purchase-menu-${t.id}'),
       tooltip: 'Ações da compra',
@@ -1149,6 +1183,16 @@ class InvoicePurchaseMenu extends StatelessWidget {
         switch (v) {
           case 'open':
             push(context, TransactionDetailsScreen(tx: t));
+          case 'shared-split':
+            if (shared case (final g, final e)) {
+              await adjustSharedSplit(context, g, e);
+            }
+          case 'shared-open':
+            if (shared case (_, final e)) {
+              push(context, SharedExpenseScreen(expenseId: e.id));
+            }
+          case 'share':
+            await showShareDialog(context, tx: t);
           case 'edit':
             push(context, TransactionFormScreen(tx: t));
           case 'split':
@@ -1188,6 +1232,23 @@ class InvoicePurchaseMenu extends StatelessWidget {
           value: 'open',
           child: _MenuRow(Icons.open_in_new, 'Ver detalhes'),
         ),
+        if (shared != null && shared.$1.myRole.canManage)
+          const PopupMenuItem(
+            key: ValueKey('purchase-shared-split'),
+            value: 'shared-split',
+            child: _MenuRow(Icons.tune, 'Ajustar divisão (%)'),
+          ),
+        if (shared != null)
+          const PopupMenuItem(
+            value: 'shared-open',
+            child: _MenuRow(Icons.group_outlined, 'Ver despesa compartilhada'),
+          ),
+        if (canShare)
+          const PopupMenuItem(
+            key: ValueKey('purchase-share'),
+            value: 'share',
+            child: _MenuRow(Icons.group_add_outlined, 'Compartilhar'),
+          ),
         PopupMenuItem(
           value: 'edit',
           child: _MenuRow(

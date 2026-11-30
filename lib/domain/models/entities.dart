@@ -1304,6 +1304,15 @@ class AppSettings {
   /// do grupo já vêm nesse cartão e entram na fatura dele.
   final Map<String, String> sharedGroupCards;
 
+  /// Desde quando (data ISO, 1º dia do mês do vínculo) as compras do
+  /// cartão do grupo entram sozinhas no grupo, pela data de pagamento da
+  /// fatura. Sem data = mês atual.
+  final Map<String, String> sharedGroupCardSince;
+
+  /// Compras/recorrências do cartão do grupo que o usuário tirou do grupo
+  /// (id do lançamento, ou `rule:<id>`): não voltam a ser compartilhadas.
+  final List<String> sharedAutoSkip;
+
   const AppSettings({
     this.themeMode = 'system',
     this.themePalette,
@@ -1327,6 +1336,8 @@ class AppSettings {
     this.brandTitle,
     this.brandSubtitle,
     this.sharedGroupCards = const {},
+    this.sharedGroupCardSince = const {},
+    this.sharedAutoSkip = const [],
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
@@ -1359,6 +1370,8 @@ class AppSettings {
     String? brandSubtitle,
     bool removeBrandLogo = false,
     Map<String, String>? sharedGroupCards,
+    Map<String, String>? sharedGroupCardSince,
+    List<String>? sharedAutoSkip,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
@@ -1387,6 +1400,8 @@ class AppSettings {
         ? this.brandSubtitle
         : (brandSubtitle.trim().isEmpty ? null : brandSubtitle.trim()),
     sharedGroupCards: sharedGroupCards ?? this.sharedGroupCards,
+    sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
+    sharedAutoSkip: sharedAutoSkip ?? this.sharedAutoSkip,
   );
 
   Map<String, Object?> toJson() => {
@@ -1412,6 +1427,9 @@ class AppSettings {
     'brandTitle': brandTitle,
     'brandSubtitle': brandSubtitle,
     if (sharedGroupCards.isNotEmpty) 'sharedGroupCards': sharedGroupCards,
+    if (sharedGroupCardSince.isNotEmpty)
+      'sharedGroupCardSince': sharedGroupCardSince,
+    if (sharedAutoSkip.isNotEmpty) 'sharedAutoSkip': sharedAutoSkip,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -1456,6 +1474,18 @@ class AppSettings {
               if (e.value is String) '${e.key}': e.value as String,
           }
         : const {},
+    sharedGroupCardSince: j['sharedGroupCardSince'] is Map
+        ? {
+            for (final e in (j['sharedGroupCardSince'] as Map).entries)
+              if (e.value is String) '${e.key}': e.value as String,
+          }
+        : const {},
+    sharedAutoSkip: j['sharedAutoSkip'] is List
+        ? [
+            for (final x in j['sharedAutoSkip'] as List)
+              if (x is String) x,
+          ]
+        : const [],
   );
 }
 
