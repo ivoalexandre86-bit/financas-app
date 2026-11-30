@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/shared.dart';
+import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -483,6 +484,19 @@ Future<void> addGuestDialog(BuildContext context, ShareGroup g) async {
   final sc = context.read<SharedController>();
   final name = TextEditingController();
   final n = g.splitIds.length + 1;
+  // Pessoas de Outras despesas que ainda não estão no grupo (ex.: Elida).
+  final inGroup = {
+    for (final m in g.members)
+      if (m.isActive || m.isInvited) SharedBudgetSync.foldName(m.name),
+  };
+  final suggestions = [
+    for (final p in context.read<FinanceController>().people)
+      if (!p.isMe &&
+          p.userId == null &&
+          p.name.trim().isNotEmpty &&
+          !inGroup.contains(SharedBudgetSync.foldName(p.name)))
+        p.name.trim(),
+  ];
   final pct = TextEditingController(
     text: bpLabel(fullBp ~/ n).replaceAll('%', ''),
   );
@@ -505,6 +519,24 @@ Future<void> addGuestDialog(BuildContext context, ShareGroup g) async {
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(labelText: 'Nome'),
               ),
+              if (suggestions.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('Das suas Pessoas', style: ctx.text.labelMedium),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final s in suggestions)
+                      ActionChip(
+                        key: ValueKey('guest-suggest-$s'),
+                        avatar: const Icon(Icons.person_outline, size: 16),
+                        label: Text(s),
+                        onPressed: () => set(() => name.text = s),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 key: const ValueKey('guest-pct'),

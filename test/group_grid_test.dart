@@ -1,3 +1,4 @@
+import 'package:financas_app/domain/models/other_entry.dart';
 import 'package:financas_app/domain/models/shared.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/state/shared_controller.dart';
@@ -114,13 +115,15 @@ void main() {
 
   Future<(_Api, SharedController)> pumpGroup(
     WidgetTester tester,
-    ShareGroup g,
-  ) async {
+    ShareGroup g, {
+    List<Person> people = const [],
+  }) async {
     tester.view.physicalSize = const Size(1200, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final fc = FinanceController(MemoryRepo());
     await tester.runAsync(fc.load);
+    if (people.isNotEmpty) await tester.runAsync(() => fc.savePeople(people));
     final api = _Api(SharedState(userId: ana, groups: [g]));
     final sc = SharedController(api, fc);
     await tester.runAsync(sc.refresh);
@@ -262,6 +265,36 @@ void main() {
     await tester.tap(find.text('Vincular'));
     await tester.pumpAndSettle();
     expect(api.calls, contains('link g-elis elis@x.com member'));
+  });
+
+  testWidgets('sem login sugere as Pessoas de Outras despesas fora do grupo', (
+    tester,
+  ) async {
+    final (api, _) = await pumpGroup(
+      tester,
+      _group(
+        const [
+          ShareMember(userId: ana, name: 'Ana', role: ShareRole.owner),
+          ShareMember(userId: 'g-elis', name: 'Elis', guest: true),
+        ],
+        const {ana: 6000, 'g-elis': 4000},
+      ),
+      people: const [
+        Person(id: 'p1', name: 'Elis'),
+        Person(id: 'p2', name: 'Elida'),
+        Person(id: 'p3', name: 'Ivo', isMe: true),
+      ],
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Sem login'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guest-suggest-Elis')), findsNothing);
+    expect(find.byKey(const ValueKey('guest-suggest-Ivo')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('guest-suggest-Elida')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('guest-pct')), '20');
+    await tester.tap(find.text('Adicionar'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('guest Elida 2000'));
   });
 
   testWidgets('convidado vê o aviso e aceita o grupo', (tester) async {

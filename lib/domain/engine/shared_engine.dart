@@ -141,6 +141,9 @@ class SharedBudgetSync {
   /// Mesmo nome, ignorando maiúsculas, acentos e espaços extras.
   static bool sameName(String a, String b) => _norm(a) == _norm(b);
 
+  /// Nome normalizado (sem acentos, maiúsculas e espaços extras).
+  static String foldName(String s) => _norm(s);
+
   /// Categoria do meu orçamento com o mesmo nome da categoria do grupo.
   static String categoryFor(String groupCategory, List<FinCategory> mine) {
     final n = _norm(groupCategory);
