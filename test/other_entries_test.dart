@@ -723,4 +723,63 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('mês a mês por pessoa: cadastros vinculados numa linha só', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.savePeople(const [
+        Person(id: 'ivo', name: 'Ivo', isMe: true),
+        Person(id: 'eu2', name: 'Eu de novo', userId: 'u-ivo'),
+        Person(id: 'pai', name: 'Pai', userId: 'u-pai'),
+        Person(id: 'seu', name: 'Seu Pai', userId: 'u-pai'),
+        Person(id: 'mae', name: 'Mãe'),
+      ]);
+      await fc.saveOtherEntry(
+        OtherEntry(
+          id: 'luz',
+          type: TransactionType.expense,
+          description: 'Luz',
+          amount: 100000,
+          month: _m,
+          allocations: const [
+            Allocation('pai', AllocMode.percent, 30),
+            Allocation('seu', AllocMode.percent, 20),
+            Allocation('mae', AllocMode.percent, 10),
+          ],
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mês a mês'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Por pessoa'));
+    await tester.pumpAndSettle();
+    // "Pai" e "Seu Pai" (mesmo usuário) somam numa linha só.
+    expect(find.byKey(const ValueKey('oe-sheet-row-pai')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-sheet-row-seu')), findsNothing);
+    expect(find.text('Seu Pai'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('oe-sheet-cell-pai-${_m.key}')),
+        matching: find.textContaining('500,00'),
+      ),
+      findsWidgets,
+    );
+    expect(find.byKey(const ValueKey('oe-sheet-row-mae')), findsOneWidget);
+  });
 }

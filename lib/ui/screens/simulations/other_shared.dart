@@ -5,6 +5,7 @@ import '../../../domain/engine/other_entries_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/other_entry.dart';
 import '../../../domain/models/shared.dart';
+
 import '../../../state/shared_controller.dart';
 
 /// De onde vem uma linha da tela "Outras despesas".
@@ -63,12 +64,16 @@ class OtherExtras {
   /// Pessoa sintética ("sh~userId") → nome no grupo.
   final Map<String, String> names;
 
+  /// Pessoa sintética ("sh~userId") → e-mail do usuário, quando há.
+  final Map<String, String> emails;
+
   /// Quem sou eu nas linhas compartilhadas.
   final Set<String> meIds;
 
   const OtherExtras({
     this.shared = const {},
     this.names = const {},
+    this.emails = const {},
     this.meIds = const {},
   });
 
@@ -93,9 +98,12 @@ class OtherExtras {
     final entries = <OtherEntry>[];
     final meta = <String, SharedRowMeta>{};
     final names = <String, String>{};
+    final emails = <String, String>{};
     for (final g in st.groups) {
       for (final m in g.members) {
         names[personId(m.userId)] = m.userId == me ? 'Eu' : m.name;
+        final mail = m.email?.trim();
+        if (mail != null && mail.isNotEmpty) emails[personId(m.userId)] = mail;
       }
       for (final e in g.expenses) {
         final id = rowId(e.id);
@@ -143,9 +151,118 @@ class OtherExtras {
     }
     return (
       entries,
-      OtherExtras(shared: meta, names: names, meIds: {personId(me)}),
+      OtherExtras(
+        shared: meta,
+        names: names,
+        emails: emails,
+        meIds: {personId(me)},
+      ),
     );
   }
+}
+
+/// Junta numa pessoa só os cadastros que são a mesma pessoa real: quem é
+/// "eu" (marcado "Sou eu" ou eu mesmo num grupo compartilhado), pessoas de
+/// "Outras despesas" vinculadas a um usuário do sistema e os participantes
+/// dos grupos com esse mesmo usuário (ou o mesmo e-mail). Sem vínculo, só
+/// junta quem tem exatamente o mesmo nome.
+class PersonUnifier {
+  final Map<String, String> _key;
+  final Map<String, String> _label;
+  final Map<String, int> _color;
+  final Set<String> _mine;
+
+  PersonUnifier._(this._key, this._label, this._color, this._mine);
+
+  static const meKey = 'me';
+
+  factory PersonUnifier.of(List<Person> people, OtherExtras x) {
+    // Cada cadastro gera "fichas" (eu, usuário, e-mail, nome); cadastros que
+    // dividem uma ficha são a mesma pessoa (union-find).
+    final parent = <String, String>{};
+    String find(String a) {
+      var r = a;
+      while (parent[r] != null && parent[r] != r) {
+        r = parent[r]!;
+      }
+      return r;
+    }
+
+    void union(String a, String b) {
+      parent.putIfAbsent(a, () => a);
+      parent.putIfAbsent(b, () => b);
+      final ra = find(a), rb = find(b);
+      if (ra != rb) parent[rb] = ra;
+    }
+
+    String norm(String s) => s.trim().toLowerCase();
+    final myUserIds = {for (final id in x.meIds) ?OtherExtras.userIdOf(id)};
+    void node(
+      String id, {
+      bool me = false,
+      String? userId,
+      String? email,
+      String? name,
+    }) {
+      union('p:$id', 'p:$id');
+      if (me || (userId != null && myUserIds.contains(userId))) {
+        union('p:$id', 't:me');
+      }
+      if (userId != null && userId.isNotEmpty) union('p:$id', 'u:$userId');
+      if (email != null && email.trim().isNotEmpty) {
+        union('p:$id', 'e:${norm(email)}');
+      }
+      if (name != null && norm(name).isNotEmpty && norm(name) != 'eu') {
+        union('p:$id', 'n:${norm(name)}');
+      }
+    }
+
+    for (final p in people) {
+      node(p.id, me: p.isMe, userId: p.userId, email: p.email, name: p.name);
+    }
+    final shared = {...x.names.keys, ...x.meIds};
+    for (final id in shared) {
+      node(
+        id,
+        me: x.meIds.contains(id),
+        userId: OtherExtras.userIdOf(id),
+        email: x.emails[id],
+        name: x.meIds.contains(id) ? null : x.names[id],
+      );
+    }
+
+    final meRoot = parent.containsKey('t:me') ? find('t:me') : null;
+    final key = <String, String>{};
+    final label = <String, String>{};
+    final color = <String, int>{};
+    final mine = <String>{};
+    final byId = {for (final p in people) p.id: p};
+    // Cadastros de "Outras despesas" primeiro: o nome e a cor escolhidos
+    // ali valem para a pessoa toda.
+    for (final id in [...byId.keys, ...shared]) {
+      final root = find('p:$id');
+      final k = root == meRoot ? meKey : 'k:$root';
+      key[id] = k;
+      if (k == meKey) {
+        mine.add(id);
+        label.putIfAbsent(k, () => 'Eu');
+      }
+      final p = byId[id];
+      label.putIfAbsent(k, () => p?.name ?? x.names[id] ?? '?');
+      if (p != null) color.putIfAbsent(k, () => p.color);
+    }
+    return PersonUnifier._(key, label, color, mine);
+  }
+
+  /// Chave da pessoa real de um cadastro ([personId] de "Outras despesas" ou
+  /// "sh~userId" das compartilhadas).
+  String keyOf(String personId) => _key[personId] ?? personId;
+  String? labelOf(String key) => _label[key];
+  int? colorOf(String key) => _color[key];
+  bool isMe(String personId) => _mine.contains(personId);
+
+  /// Mesma pessoa real?
+  bool same(String a, String b) => keyOf(a) == keyOf(b);
 }
 
 /// Valores de uma linha (avulsa ou compartilhada) para grade e indicadores.

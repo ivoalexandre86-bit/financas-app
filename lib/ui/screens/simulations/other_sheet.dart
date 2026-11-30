@@ -62,6 +62,13 @@ class _OtherSheetState extends State<OtherSheet> {
     final x = widget.extras;
     final meIds = {...fc.meIds, ...x.meIds};
     String name(String id) => x.name(id) ?? fc.personById(id)?.name ?? '?';
+    // Cadastros vinculados ao mesmo usuário (ou "eu") viram uma pessoa só.
+    final who = PersonUnifier.of(fc.people, x);
+    // Linha de cada pessoa real: o id do primeiro cadastro dela que aparece.
+    final keyIds = <String, String>{};
+    String rowKey(String personId) => personId == '~'
+        ? '~'
+        : keyIds.putIfAbsent(who.keyOf(personId), () => personId);
     final rows = <String, SheetRow>{};
     if (widget.byCategory) {
       for (final e in live) {
@@ -85,15 +92,20 @@ class _OtherSheetState extends State<OtherSheet> {
     } else if (widget.byPerson) {
       for (final e in live) {
         for (final s in _shares(e, x.isShared(e) ? null : meId)) {
-          final r = rows[s.personId] ??= SheetRow(
-            s.personId,
-            s.personId == '~' ? 'Sem divisão' : name(s.personId),
-            color: fc.personById(s.personId)?.color,
-            mine: meIds.contains(s.personId) || s.personId == '~',
+          final k = rowKey(s.personId);
+          final r = rows[k] ??= SheetRow(
+            k,
+            k == '~'
+                ? 'Sem divisão'
+                : who.labelOf(who.keyOf(k)) ?? name(s.personId),
+            color:
+                who.colorOf(who.keyOf(k)) ?? fc.personById(s.personId)?.color,
+            mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           r.add(e.month, s.owed, s.paid, e);
+          final rec = x.meta(e)?.expense.recurrenceId;
           final c = r.child(
-            e.seriesId ?? e.id,
+            rec != null ? 'shr:$rec' : e.seriesId ?? e.id,
             e.description,
             mine: r.mine,
             detail: e.inSeries ? e.seriesKind!.label : null,
@@ -119,11 +131,15 @@ class _OtherSheetState extends State<OtherSheet> {
         r.add(e.month, e.amount, null, e);
         r.status[e.month] = x.meta(e)?.status ?? e.status(fc.meIds);
         for (final s in _shares(e, x.isShared(e) ? null : meId)) {
+          final k = rowKey(s.personId);
           final c = r.child(
-            s.personId,
-            s.personId == '~' ? 'Sem divisão' : name(s.personId),
-            color: fc.personById(s.personId)?.color,
-            mine: meIds.contains(s.personId) || s.personId == '~',
+            k,
+            k == '~'
+                ? 'Sem divisão'
+                : who.labelOf(who.keyOf(k)) ?? name(s.personId),
+            color:
+                who.colorOf(who.keyOf(k)) ?? fc.personById(s.personId)?.color,
+            mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           c.add(e.month, s.owed, s.paid, e);
         }
