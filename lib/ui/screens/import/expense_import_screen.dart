@@ -578,6 +578,8 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 8),
+        const _ImportHistory(),
       ],
     );
   }
@@ -1212,4 +1214,118 @@ class _Banner extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Importações já feitas, com a opção de desfazer (excluir tudo o que a
+/// importação gravou).
+class _ImportHistory extends StatelessWidget {
+  const _ImportHistory();
+
+  @override
+  Widget build(BuildContext context) {
+    final fc = context.watch<FinanceController>();
+    final batches = ImportedBatch.find(fc.data);
+    if (batches.isEmpty) return const SizedBox.shrink();
+    final data = fc.data;
+    return SectionCard(
+      title: 'Importações feitas',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Importou errado? Exclua a importação inteira e importe de novo.',
+            style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
+          ),
+          for (final b in batches)
+            Builder(
+              builder: (context) {
+                final where = {
+                  for (final t in b.transactions)
+                    data.cardById[t.cardId]?.name ??
+                        data.accountById[t.accountId]?.name ??
+                        '?',
+                }.join(', ');
+                final n = b.transactions.length;
+                final names = {for (final t in b.transactions) t.description}
+                    .take(6)
+                    .join(', ');
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Importada em ${Dates.format(b.importedAt)} '
+                              '${b.importedAt.hour.toString().padLeft(2, '0')}:'
+                              '${b.importedAt.minute.toString().padLeft(2, '0')}'
+                              ' · $n ${n == 1 ? 'lançamento' : 'lançamentos'}',
+                              style: context.text.titleSmall,
+                            ),
+                            Text(
+                              '${b.total.format()} · $where · '
+                              '${Dates.format(b.firstDate)} a ${Dates.format(b.lastDate)}',
+                              style: context.text.bodySmall,
+                            ),
+                            Text(
+                              names,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.bodySmall?.copyWith(
+                                color: context.fin.subtle,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: ValueKey('import-undo-${b.key}'),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('Excluir'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: context.colors.error,
+                        ),
+                        onPressed: () async {
+                          final ok = await confirmDialog(
+                            context,
+                            title: 'Excluir esta importação?',
+                            message:
+                                'Serão excluídos $n lançamentos '
+                                '(${b.total.format()}) em $where, de '
+                                '${Dates.format(b.firstDate)} a '
+                                '${Dates.format(b.lastDate)}. Não dá para '
+                                'desfazer; depois é só importar a planilha '
+                                'de novo.',
+                            confirm: 'Excluir',
+                          );
+                          if (!ok || !context.mounted) return;
+                          try {
+                            await fc.deleteImportedBatch(b);
+                            if (context.mounted) {
+                              showMessage(context, '$n lançamentos excluídos');
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              showMessage(
+                                context,
+                                'Não foi possível excluir: $e',
+                                error: true,
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
 }

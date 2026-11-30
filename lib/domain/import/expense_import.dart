@@ -1556,3 +1556,72 @@ class ExpenseImportPlan {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Importações já feitas (para desfazer)
+
+/// Marca gravada nas observações de tudo o que vem de planilha.
+const importedNoteMark = 'Importado de planilha';
+
+/// Um lote de lançamentos gravados por uma mesma importação.
+class ImportedBatch {
+  final DateTime importedAt;
+  final List<FinTransaction> transactions;
+
+  /// Compras parceladas criadas pela importação (excluídas junto).
+  final Set<String> installmentGroupIds;
+  const ImportedBatch(
+    this.importedAt,
+    this.transactions,
+    this.installmentGroupIds,
+  );
+
+  String get key => importedAt.toIso8601String();
+  Money get total => transactions.map((t) => t.amount).sum();
+  DateTime get firstDate =>
+      transactions.map((t) => t.date).reduce((a, b) => a.isBefore(b) ? a : b);
+  DateTime get lastDate =>
+      transactions.map((t) => t.date).reduce((a, b) => a.isAfter(b) ? a : b);
+
+  /// Importações encontradas nos lançamentos: os gravados de uma vez ficam
+  /// no mesmo lote (até 2 minutos entre um e outro). Mais recente primeiro.
+  static List<ImportedBatch> find(
+    FinanceData data, {
+    Duration gap = const Duration(minutes: 2),
+  }) {
+    final groups = {
+      for (final g in data.installmentGroups)
+        if (g.notes.contains(importedNoteMark)) g.id,
+    };
+    final txs = [
+      for (final t in data.transactions)
+        if (!t.isVirtual &&
+            t.type == TransactionType.expense &&
+            (t.notes.contains(importedNoteMark) ||
+                groups.contains(t.installmentGroupId)))
+          t,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final out = <ImportedBatch>[];
+    var current = <FinTransaction>[];
+    void flush() {
+      if (current.isEmpty) return;
+      out.add(
+        ImportedBatch(current.first.createdAt, current, {
+          for (final t in current)
+            if (groups.contains(t.installmentGroupId)) t.installmentGroupId!,
+        }),
+      );
+      current = [];
+    }
+
+    for (final t in txs) {
+      if (current.isNotEmpty &&
+          t.createdAt.difference(current.last.createdAt) > gap) {
+        flush();
+      }
+      current.add(t);
+    }
+    flush();
+    return out.reversed.toList();
+  }
+}
