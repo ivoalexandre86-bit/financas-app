@@ -329,6 +329,28 @@ void main() {
         const ExpenseImportOptions(defaultAccountId: 'acc_1'),
       );
       expect(again.selected, isEmpty);
+
+      // Lançamento manual não entra na importação.
+      await fc.saveTransaction(
+        FinTransaction(
+          id: 'tx_manual',
+          type: TransactionType.expense,
+          amount: const Money(500),
+          description: 'Manual',
+          date: DateTime(2026, 10, 2),
+          accountId: 'acc_1',
+        ),
+      );
+      final batches = ImportedBatch.find(fc.data);
+      expect(batches, hasLength(1));
+      expect(batches.single.transactions, hasLength(4));
+      expect(batches.single.installmentGroupIds, hasLength(1));
+
+      // Desfazer: exclui tudo o que a importação gravou.
+      await fc.deleteImportedBatch(batches.single);
+      expect(repo.stores[Coll.transactions]!.keys, ['tx_manual']);
+      expect(repo.stores[Coll.installmentGroups], isEmpty);
+      expect(ImportedBatch.find(fc.data), isEmpty);
     });
   });
 

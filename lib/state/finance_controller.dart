@@ -562,6 +562,20 @@ class FinanceController extends ChangeNotifier {
     return batch;
   }
 
+  /// Desfaz uma importação: exclui os lançamentos e as compras parceladas
+  /// que ela criou.
+  Future<void> deleteImportedBatch(ImportedBatch b) => _commit([
+    for (final id in b.installmentGroupIds)
+      WriteOp.delete(Coll.installmentGroups, id),
+    for (final id in b.installmentGroupIds)
+      for (final t in installmentsOf(id))
+        WriteOp.delete(Coll.transactions, t.id),
+    for (final t in b.transactions)
+      if (t.installmentGroupId == null ||
+          !b.installmentGroupIds.contains(t.installmentGroupId))
+        WriteOp.delete(Coll.transactions, t.id),
+  ]);
+
   // ---------------------------------------------------------------------------
   // Parcelamentos
 
