@@ -364,9 +364,11 @@ class _ExpensesTabState extends State<_ExpensesTab> {
 
 /// Lança uma despesa nova e já segue para a divisão no grupo.
 Future<void> newSharedExpense(BuildContext context) async {
+  // Cartão do grupo (ex.: cartão casa) já vem escolhido.
+  final cardId = context.read<SharedController>().defaultSharingCardId;
   final saved = await push<Object>(
     context,
-    const TransactionFormScreen(sharing: true),
+    TransactionFormScreen(sharing: true, initialCardId: cardId),
   );
   if (saved == null || !context.mounted) return;
   final ok = await showShareDialog(

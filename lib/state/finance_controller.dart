@@ -1106,6 +1106,85 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
+  /// Vincula (ou desvincula, com [cardId] nulo) um cartão a um grupo de
+  /// despesas compartilhadas, na hora.
+  Future<void> saveSharedGroupCard(String groupId, String? cardId) {
+    final cards = Map.of(data.settings.sharedGroupCards);
+    if (cardId == null) {
+      cards.remove(groupId);
+    } else {
+      cards[groupId] = cardId;
+    }
+    final s = data.settings.copyWith(sharedGroupCards: cards);
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
+  /// Cartão ativo vinculado ao grupo compartilhado [groupId], se houver.
+  CreditCard? sharedGroupCard(String? groupId) {
+    final id = data.settings.sharedGroupCards[groupId];
+    final card = data.cardById[id];
+    return card == null || !card.active ? null : card;
+  }
+
+  /// Passa uma despesa para o cartão [cardId]: ela sai da conta e entra na
+  /// fatura do cartão (no mês em que a fatura é paga). Compra parcelada
+  /// muda inteira; recorrência muda daqui em diante (e as já lançadas que
+  /// ainda não foram pagas). Nada é duplicado: é o mesmo lançamento.
+  Future<void> moveExpenseToCard({
+    FinTransaction? tx,
+    RecurringRule? rule,
+    required String cardId,
+  }) async {
+    if (data.cardById[cardId] == null) {
+      throw ArgumentError('Cartão não encontrado');
+    }
+    if (rule != null) {
+      if (rule.cardId == cardId) return;
+      await updateRule(
+        rule,
+        rule.copyWith(
+          accountId: null,
+          cardId: cardId,
+          holderId: null,
+          dueOffsetDays: 0,
+        ),
+        RuleEditScope.futureAndPlanned,
+      );
+      return;
+    }
+    final t = tx;
+    if (t == null || t.cardId == cardId) return;
+    final group = data.groupById[t.installmentGroupId];
+    if (group != null) {
+      await updateInstallmentGroup(
+        InstallmentGroup.fromJson({
+          ...group.toJson(),
+          'accountId': null,
+          'cardId': cardId,
+          'holderId': null,
+          'dueOffsetDays': 0,
+        }),
+      );
+      return;
+    }
+    await saveTransaction(
+      t.copyWith(
+        accountId: null,
+        cardId: cardId,
+        holderId: null,
+        dueDate: null,
+        boletoCode: null,
+        pixCode: null,
+        // No cartão, a compra fica paga quando a fatura é paga.
+        status: t.status == TransactionStatus.cancelled
+            ? t.status
+            : TransactionStatus.pending,
+      ),
+    );
+  }
+
   /// Mostra ou oculta os valores em todas as telas, na hora.
   Future<void> setHideValues(bool hide) {
     final s = data.settings.copyWith(hideValues: hide);

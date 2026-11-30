@@ -943,13 +943,17 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
           const e = rows[0];
           // Já compartilhada: só acompanha a origem (valor, datas, descrição);
           // a divisão gravada é mantida.
+          // A origem pode mudar de conta para cartão (ou o contrário) quando
+          // quem pagou vincula a despesa a um cartão.
+          const newSource = SOURCES.includes(b.source) ? b.source : e.source;
           const changed = Number(e.total) !== total || iso(e.date) !== d ||
-            iso(e.due_date) !== due || e.description !== description;
+            iso(e.due_date) !== due || e.description !== description ||
+            e.source !== newSource;
           if (changed) {
             await c.query(
               `update share_expenses set total = $2, date = $3, due_date = $4, description = $5,
-                 updated_at = now() where id = $1`,
-              [e.id, total, d, due, description],
+                 source = $6, updated_at = now() where id = $1`,
+              [e.id, total, d, due, description, newSource],
             );
             if (Number(e.total) !== total) {
               await writeAllocations(c, e.id, total, await currentShares(c, e.id));
