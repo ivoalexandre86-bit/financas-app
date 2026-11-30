@@ -10,6 +10,7 @@ import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
 import '../../app_shell.dart';
 import '../../appearance.dart';
+import '../../home_layout.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -39,6 +40,99 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   YearMonth month = YearMonth.now();
 
+  /// Modo "Personalizar tela inicial": cada card ganha uma barra para mudar
+  /// a ordem, a largura, a altura ou ocultá-lo.
+  bool editing = false;
+
+  /// Monta o card [p] da tela; nulo quando ele não se aplica (ex.: sem
+  /// orçamentos, sem ajuste no mês).
+  Widget? _card(
+    BuildContext context,
+    HomeCardPref p,
+    FinanceController fc,
+    MonthTotals totals,
+    Money projected,
+  ) {
+    final e = fc.engine;
+    final h = p.height.pixels;
+    final hasData = fc.data.accounts.isNotEmpty;
+    switch (p.id) {
+      case 'balance':
+        return _BalanceHero(
+          current: e.currentBalance,
+          available: e.availableBalance,
+          projected: projected,
+          month: month,
+          minHeight: h,
+          onAdjust: hasData ? () => showAdjustBalancePicker(context) : null,
+        );
+      case 'pending':
+        return _PendingKpis(engine: e, month: month, height: h);
+      case 'income':
+        return _StatTile(
+          label: 'Receitas',
+          value: totals.income,
+          color: context.fin.income,
+          icon: Icons.south_west,
+          minHeight: h,
+          onTap: () => push(
+            context,
+            DrilldownScreen(month: month, row: DrillRow.income),
+          ),
+        );
+      case 'expenses':
+        return _StatTile(
+          label: 'Despesas',
+          value: totals.expenses,
+          color: context.fin.expense,
+          icon: Icons.north_east,
+          minHeight: h,
+          onTap: () => push(
+            context,
+            DrilldownScreen(month: month, row: DrillRow.expenses),
+          ),
+        );
+      case 'adjustment':
+        if (totals.adjustment.isZero) return null;
+        return _StatTile(
+          key: const ValueKey('home-month-adjustment'),
+          label: 'Ajuste manual (mês fechado)',
+          value: totals.adjustment,
+          colorize: true,
+          icon: Icons.tune,
+          minHeight: h,
+          onTap: () => showMonthClosingActions(context, month),
+        );
+      case 'net':
+        return _StatTile(
+          label: 'Resultado do mês',
+          value: totals.net,
+          colorize: true,
+          icon: Icons.balance,
+          minHeight: h,
+          onTap: () =>
+              push(context, DrilldownScreen(month: month, row: DrillRow.net)),
+        );
+      case 'dashboard':
+        if (fc.defaultDashboard == null) return null;
+        return _DefaultDashboardSection(reference: month);
+      case 'budgets':
+        if (fc.budgets.isEmpty) return null;
+        return _BudgetsCard(month: month, height: h);
+      case 'goals':
+        if (!fc.goals.any((g) => !g.archived)) return null;
+        return _GoalsCard(height: h);
+      case 'upcoming':
+        return _UpcomingCard(engine: e, height: h);
+      case 'cardBills':
+        if (!e.data.cards.any((c) => c.active)) return null;
+        return _CardBillsCard(engine: e, height: h);
+      case 'commitments':
+        return _CommitmentsCard(engine: e, month: month, height: h);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
@@ -51,6 +145,8 @@ class _HomeScreenState extends State<HomeScreen> {
         .first
         .accumulated;
     final hasData = fc.data.accounts.isNotEmpty;
+    final layout = HomeLayout.resolve(fc.data.settings.homeLayout);
+    void save(HomeLayout l) => fc.saveHomeLayout(l.toJson());
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -69,6 +165,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 user: user,
                 month: month,
                 onMonth: (m) => setState(() => month = m),
+                editing: editing,
+                onToggleEdit: () => setState(() => editing = !editing),
               ),
               const SizedBox(height: 8),
               const SharedInvitesCard(padding: EdgeInsets.only(bottom: 12)),
@@ -85,79 +183,62 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-              _BalanceHero(
-                current: e.currentBalance,
-                available: e.availableBalance,
-                projected: projected,
-                month: month,
-                onAdjust: hasData
-                    ? () => showAdjustBalancePicker(context)
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              _PendingKpis(engine: e, month: month),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatTile(
-                      label: 'Receitas',
-                      value: totals.income,
-                      color: context.fin.income,
-                      icon: Icons.south_west,
-                      onTap: () => push(
-                        context,
-                        DrilldownScreen(month: month, row: DrillRow.income),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _StatTile(
-                      label: 'Despesas',
-                      value: totals.expenses,
-                      color: context.fin.expense,
-                      icon: Icons.north_east,
-                      onTap: () => push(
-                        context,
-                        DrilldownScreen(month: month, row: DrillRow.expenses),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (!totals.adjustment.isZero) ...[
-                const SizedBox(height: 8),
-                _StatTile(
-                  key: const ValueKey('home-month-adjustment'),
-                  label: 'Ajuste manual (mês fechado)',
-                  value: totals.adjustment,
-                  colorize: true,
-                  icon: Icons.tune,
-                  onTap: () => showMonthClosingActions(context, month),
+              if (editing)
+                _EditBanner(
+                  isDefault: layout.isDefault,
+                  onReset: () => fc.saveHomeLayout(null),
+                  onDone: () => setState(() => editing = false),
                 ),
-              ],
-              const SizedBox(height: 8),
-              _StatTile(
-                label: 'Resultado do mês',
-                value: totals.net,
-                colorize: true,
-                icon: Icons.balance,
-                onTap: () => push(
-                  context,
-                  DrilldownScreen(month: month, row: DrillRow.net),
-                ),
+              LayoutBuilder(
+                builder: (context, c) {
+                  const gap = 8.0;
+                  final slots = <Widget>[];
+                  for (var i = 0; i < layout.cards.length; i++) {
+                    final p = layout.cards[i];
+                    final def = homeCardDef(p.id)!;
+                    if (p.hidden && !editing) continue;
+                    var child = _card(context, p, fc, totals, projected);
+                    if (child == null && !editing) continue;
+                    child ??= _UnavailableCard(def: def);
+                    final span = HomeLayout.effectiveSpan(p.span, c.maxWidth);
+                    final w = ((c.maxWidth + gap) * span / 12 - gap)
+                        .floorToDouble();
+                    slots.add(
+                      SizedBox(
+                        key: ValueKey('home-card-${p.id}'),
+                        width: w,
+                        child: editing
+                            ? _EditFrame(
+                                def: def,
+                                pref: p,
+                                onChanged: (np) =>
+                                    save(layout.update(p.id, (_) => np)),
+                                onUp: i == 0
+                                    ? null
+                                    : () => save(layout.move(p.id, -1)),
+                                onDown: i == layout.cards.length - 1
+                                    ? null
+                                    : () => save(layout.move(p.id, 1)),
+                                child: child,
+                              )
+                            : child,
+                      ),
+                    );
+                  }
+                  if (slots.isEmpty) {
+                    return SectionCard(
+                      child: EmptyState(
+                        icon: Icons.visibility_off_outlined,
+                        title: 'Todos os cards estão ocultos',
+                        message: 'Personalize a tela inicial para mostrar de novo os cards que você quer ver.',
+                        actionLabel: 'Personalizar tela inicial',
+                        onAction: () => setState(() => editing = true),
+                      ),
+                    );
+                  }
+                  return Wrap(spacing: gap, runSpacing: 12, children: slots);
+                },
               ),
-              const SizedBox(height: 12),
-              _DefaultDashboardSection(reference: month),
-              const SizedBox(height: 12),
-              _BudgetsCard(month: month),
-              _GoalsCard(),
-              _UpcomingCard(engine: e),
-              const SizedBox(height: 12),
-              _CardBillsCard(engine: e),
-              const SizedBox(height: 12),
-              _CommitmentsCard(engine: e, month: month),
             ],
           ),
         ),
@@ -170,10 +251,14 @@ class _Header extends StatelessWidget {
   final AppUser? user;
   final YearMonth month;
   final ValueChanged<YearMonth> onMonth;
+  final bool editing;
+  final VoidCallback onToggleEdit;
   const _Header({
     required this.user,
     required this.month,
     required this.onMonth,
+    required this.editing,
+    required this.onToggleEdit,
   });
 
   @override
@@ -199,6 +284,15 @@ class _Header extends StatelessWidget {
           ),
         ),
         MonthSwitcher(month: month, onChanged: onMonth),
+        const SizedBox(width: 4),
+        IconButton(
+          key: const ValueKey('home-customize'),
+          tooltip: editing ? 'Concluir' : 'Personalizar tela inicial',
+          isSelected: editing,
+          onPressed: onToggleEdit,
+          icon: const Icon(Icons.view_quilt_outlined),
+          selectedIcon: const Icon(Icons.check),
+        ),
       ],
     );
   }
@@ -271,12 +365,14 @@ class _BalanceHero extends StatelessWidget {
   final Money projected;
   final YearMonth month;
   final VoidCallback? onAdjust;
+  final double? minHeight;
   const _BalanceHero({
     required this.current,
     required this.available,
     required this.projected,
     required this.month,
     this.onAdjust,
+    this.minHeight,
   });
 
   @override
@@ -292,6 +388,7 @@ class _BalanceHero extends StatelessWidget {
     );
     return Container(
       padding: const EdgeInsets.all(20),
+      constraints: BoxConstraints(minHeight: minHeight ?? 0),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         gradient: LinearGradient(
@@ -301,6 +398,7 @@ class _BalanceHero extends StatelessWidget {
         ),
       ),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -393,7 +491,10 @@ class _HeroValue extends StatelessWidget {
 class _PendingKpis extends StatelessWidget {
   final FinancialEngine engine;
   final YearMonth month;
-  const _PendingKpis({required this.engine, required this.month});
+
+  /// Altura mínima do bloco (escolhida pelo usuário); nulo = do conteúdo.
+  final double? height;
+  const _PendingKpis({required this.engine, required this.month, this.height});
 
   @override
   Widget build(BuildContext context) {
@@ -465,10 +566,24 @@ class _PendingKpis extends StatelessWidget {
             final cols = c.maxWidth >= 640 ? 4 : 2;
             const gap = 8.0;
             final w = (c.maxWidth - gap * (cols - 1)) / cols;
+            final rows = (tiles.length / cols).ceil();
+            // Título ~30 px; o resto é dividido entre as linhas de KPIs.
+            final tileMin = height == null
+                ? 0.0
+                : ((height! - 30 - gap * (rows - 1)) / rows).clamp(0.0, 1e4);
             return Wrap(
               spacing: gap,
               runSpacing: gap,
-              children: [for (final t in tiles) SizedBox(width: w, child: t)],
+              children: [
+                for (final t in tiles)
+                  SizedBox(
+                    width: w,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: tileMin),
+                      child: t,
+                    ),
+                  ),
+              ],
             );
           },
         ),
@@ -513,6 +628,7 @@ class _KpiTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -571,6 +687,7 @@ class _StatTile extends StatelessWidget {
   final bool colorize;
   final IconData icon;
   final VoidCallback? onTap;
+  final double? minHeight;
   const _StatTile({
     super.key,
     required this.label,
@@ -579,6 +696,7 @@ class _StatTile extends StatelessWidget {
     this.colorize = false,
     required this.icon,
     this.onTap,
+    this.minHeight,
   });
 
   @override
@@ -590,7 +708,8 @@ class _StatTile extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(minHeight: minHeight ?? 0),
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
@@ -637,7 +756,8 @@ class _StatTile extends StatelessWidget {
 /// Orçamentos do mês mais apertados (só aparece quando há orçamentos).
 class _BudgetsCard extends StatelessWidget {
   final YearMonth month;
-  const _BudgetsCard({required this.month});
+  final double? height;
+  const _BudgetsCard({required this.month, this.height});
 
   @override
   Widget build(BuildContext context) {
@@ -645,29 +765,27 @@ class _BudgetsCard extends StatelessWidget {
     if (fc.budgets.isEmpty) return const SizedBox.shrink();
     final all = fc.budgetEngine.statuses(fc.budgets, month);
     final warn = all.where((s) => s.isOver || s.isAlert).length;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SectionCard(
-        title: warn == 0
-            ? 'Orçamentos do mês'
-            : 'Orçamentos do mês · $warn no limite',
-        trailing: TextButton(
-          onPressed: () => AppShell.goTo(context, 'budgets'),
-          child: const Text('Ver todos'),
-        ),
-        child: Column(
-          children: [
-            for (final s in all.take(4))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: BudgetTile(
-                  status: s,
-                  dense: true,
-                  onTap: () => AppShell.goTo(context, 'budgets'),
-                ),
+    return SectionCard(
+      height: height,
+      title: warn == 0
+          ? 'Orçamentos do mês'
+          : 'Orçamentos do mês · $warn no limite',
+      trailing: TextButton(
+        onPressed: () => AppShell.goTo(context, 'budgets'),
+        child: const Text('Ver todos'),
+      ),
+      child: Column(
+        children: [
+          for (final s in all.take(4))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: BudgetTile(
+                status: s,
+                dense: true,
+                onTap: () => AppShell.goTo(context, 'budgets'),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -675,49 +793,48 @@ class _BudgetsCard extends StatelessWidget {
 
 /// Metas de economia ativas (só aparece quando há metas).
 class _GoalsCard extends StatelessWidget {
-  const _GoalsCard();
+  final double? height;
+  const _GoalsCard({this.height});
 
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final goals = fc.goals.where((g) => !g.archived).toList();
     if (goals.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: SectionCard(
-        title: 'Metas de economia',
-        trailing: TextButton(
-          onPressed: () => AppShell.goTo(context, 'goals'),
-          child: const Text('Ver todas'),
-        ),
-        padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
-        child: Column(
-          children: [
-            for (final g in goals.take(3))
-              () {
-                final st = fc.budgetEngine.goal(g);
-                return ListTile(
-                  dense: true,
-                  onTap: () => push(context, GoalDetailsScreen(goalId: g.id)),
-                  leading: SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: CircularProgressIndicator(
-                      value: st.progress,
-                      color: Color(g.color),
-                      backgroundColor: context.fin.gridLine,
-                    ),
+    return SectionCard(
+      height: height,
+      title: 'Metas de economia',
+      trailing: TextButton(
+        onPressed: () => AppShell.goTo(context, 'goals'),
+        child: const Text('Ver todas'),
+      ),
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
+      child: Column(
+        children: [
+          for (final g in goals.take(3))
+            () {
+              final st = fc.budgetEngine.goal(g);
+              return ListTile(
+                dense: true,
+                onTap: () => push(context, GoalDetailsScreen(goalId: g.id)),
+                leading: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: CircularProgressIndicator(
+                    value: st.progress,
+                    color: Color(g.color),
+                    backgroundColor: context.fin.gridLine,
                   ),
-                  title: Text(g.name),
-                  subtitle: Text(
-                    '${st.saved.format()} de ${g.target.format()}'
-                    '${st.monthlyNeeded == null ? '' : ' · ${st.monthlyNeeded!.format()}/mês'}',
-                  ),
-                  trailing: Text('${(st.progress * 100).round()}%'),
-                );
-              }(),
-          ],
-        ),
+                ),
+                title: Text(g.name),
+                subtitle: Text(
+                  '${st.saved.format()} de ${g.target.format()}'
+                  '${st.monthlyNeeded == null ? '' : ' · ${st.monthlyNeeded!.format()}/mês'}',
+                ),
+                trailing: Text('${(st.progress * 100).round()}%'),
+              );
+            }(),
+        ],
       ),
     );
   }
@@ -725,12 +842,14 @@ class _GoalsCard extends StatelessWidget {
 
 class _UpcomingCard extends StatelessWidget {
   final FinancialEngine engine;
-  const _UpcomingCard({required this.engine});
+  final double? height;
+  const _UpcomingCard({required this.engine, this.height});
 
   @override
   Widget build(BuildContext context) {
     final items = engine.upcoming(days: 30, limit: 8);
     return SectionCard(
+      height: height,
       title: 'Próximos vencimentos',
       trailing: TextButton(
         onPressed: () => AppShell.goTo(context, 'transactions'),
@@ -824,13 +943,15 @@ class _DateBadge extends StatelessWidget {
 
 class _CardBillsCard extends StatelessWidget {
   final FinancialEngine engine;
-  const _CardBillsCard({required this.engine});
+  final double? height;
+  const _CardBillsCard({required this.engine, this.height});
 
   @override
   Widget build(BuildContext context) {
     final cards = engine.data.cards.where((c) => c.active).toList();
     if (cards.isEmpty) return const SizedBox.shrink();
     return SectionCard(
+      height: height,
       title: 'Faturas de cartão',
       padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
       child: Column(
@@ -875,7 +996,12 @@ class _CardBillsCard extends StatelessWidget {
 class _CommitmentsCard extends StatelessWidget {
   final FinancialEngine engine;
   final YearMonth month;
-  const _CommitmentsCard({required this.engine, required this.month});
+  final double? height;
+  const _CommitmentsCard({
+    required this.engine,
+    required this.month,
+    this.height,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -897,6 +1023,7 @@ class _CommitmentsCard extends StatelessWidget {
       month,
     );
     return SectionCard(
+      height: height,
       title: 'Compromissos',
       padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
       child: Column(
@@ -955,4 +1082,264 @@ class _CommitmentsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Aviso no topo enquanto o usuário personaliza a tela inicial.
+class _EditBanner extends StatelessWidget {
+  final bool isDefault;
+  final VoidCallback onReset;
+  final VoidCallback onDone;
+  const _EditBanner({
+    required this.isDefault,
+    required this.onReset,
+    required this.onDone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        color: context.colors.primaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Personalizando a tela inicial',
+                      style: context.text.titleSmall?.copyWith(
+                        color: context.colors.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Em cada card: setas mudam a ordem, Largura e Altura '
+                      'mudam o tamanho e o olho oculta ou mostra. '
+                      'Fica salvo só para o seu usuário.',
+                      style: context.text.bodySmall?.copyWith(
+                        color: context.colors.onPrimaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    key: const ValueKey('home-layout-reset'),
+                    onPressed: isDefault ? null : onReset,
+                    child: const Text('Restaurar padrão'),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton.icon(
+                    key: const ValueKey('home-layout-done'),
+                    onPressed: onDone,
+                    icon: const Icon(Icons.check),
+                    label: const Text('Concluir'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Card em modo de edição: barra com ordem, largura, altura e ocultar.
+class _EditFrame extends StatelessWidget {
+  final HomeCardDef def;
+  final HomeCardPref pref;
+  final ValueChanged<HomeCardPref> onChanged;
+  final VoidCallback? onUp;
+  final VoidCallback? onDown;
+  final Widget child;
+  const _EditFrame({
+    required this.def,
+    required this.pref,
+    required this.onChanged,
+    required this.onUp,
+    required this.onDown,
+    required this.child,
+  });
+
+  static const _shortWidth = {
+    3: '1/4',
+    4: '1/3',
+    6: '1/2',
+    8: '2/3',
+    9: '3/4',
+    12: 'Inteira',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = context.colors.primary;
+    final small = context.text.labelMedium;
+    Widget chip(IconData icon, String text) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        border: Border.all(color: context.colors.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 4),
+          Text(text, style: small),
+          const Icon(Icons.arrow_drop_down, size: 16),
+        ],
+      ),
+    );
+    const dense = VisualDensity.compact;
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: pref.hidden
+              ? context.colors.outlineVariant
+              : primary.withValues(alpha: 0.6),
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 0, 4),
+            child: Row(
+              children: [
+                Icon(def.icon, size: 16, color: primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    pref.hidden ? '${def.label} (oculto)' : def.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.labelLarge,
+                  ),
+                ),
+                IconButton(
+                  key: ValueKey('home-card-visibility-${def.id}'),
+                  visualDensity: dense,
+                  tooltip: pref.hidden ? 'Mostrar' : 'Ocultar',
+                  icon: Icon(
+                    pref.hidden
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                  onPressed: () =>
+                      onChanged(pref.copyWith(hidden: !pref.hidden)),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                IconButton(
+                  key: ValueKey('home-card-up-${def.id}'),
+                  visualDensity: dense,
+                  tooltip: 'Mover para antes',
+                  icon: const Icon(Icons.arrow_upward),
+                  onPressed: onUp,
+                ),
+                IconButton(
+                  key: ValueKey('home-card-down-${def.id}'),
+                  visualDensity: dense,
+                  tooltip: 'Mover para depois',
+                  icon: const Icon(Icons.arrow_downward),
+                  onPressed: onDown,
+                ),
+                PopupMenuButton<int>(
+                  key: ValueKey('home-card-width-${def.id}'),
+                  tooltip: 'Largura',
+                  initialValue: pref.span,
+                  onSelected: (v) => onChanged(pref.copyWith(span: v)),
+                  itemBuilder: (_) => [
+                    for (final w in homeCardWidths.entries)
+                      CheckedPopupMenuItem(
+                        value: w.key,
+                        checked: w.key == pref.span,
+                        child: Text(w.value),
+                      ),
+                  ],
+                  child: chip(
+                    Icons.swap_horiz,
+                    'Largura ${_shortWidth[pref.span] ?? '${pref.span}/12'}',
+                  ),
+                ),
+                if (def.canResizeHeight)
+                  PopupMenuButton<HomeCardHeight>(
+                    key: ValueKey('home-card-height-${def.id}'),
+                    tooltip: 'Altura',
+                    initialValue: pref.height,
+                    onSelected: (v) => onChanged(pref.copyWith(height: v)),
+                    itemBuilder: (_) => [
+                      for (final h in HomeCardHeight.values)
+                        CheckedPopupMenuItem(
+                          value: h,
+                          checked: h == pref.height,
+                          child: Text(h.label),
+                        ),
+                    ],
+                    child: chip(Icons.height, 'Altura ${pref.height.label}'),
+                  ),
+              ],
+            ),
+          ),
+          Opacity(
+            opacity: pref.hidden ? 0.35 : 1,
+            child: IgnorePointer(child: child),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Card que hoje não tem o que mostrar (ex.: sem orçamentos), exibido só ao
+/// personalizar, para o usuário poder posicioná-lo.
+class _UnavailableCard extends StatelessWidget {
+  final HomeCardDef def;
+  const _UnavailableCard({required this.def});
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          Icon(def.icon, color: context.fin.subtle),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Aparece quando houver dados.',
+              style: context.text.bodySmall?.copyWith(
+                color: context.fin.subtle,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

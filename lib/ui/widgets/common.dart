@@ -85,17 +85,21 @@ class SectionCard extends StatelessWidget {
   final Widget? trailing;
   final Widget child;
   final EdgeInsetsGeometry padding;
+
+  /// Altura fixa do card; o conteúdo rola por dentro. Nulo = do conteúdo.
+  final double? height;
   const SectionCard({
     super.key,
     this.title,
     this.trailing,
     required this.child,
     this.padding = const EdgeInsets.all(16),
+    this.height,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    final card = Card(
       child: Padding(
         padding: padding,
         child: Column(
@@ -117,11 +121,15 @@ class SectionCard extends StatelessWidget {
                   ],
                 ),
               ),
-            child,
+            if (height == null)
+              child
+            else
+              Expanded(child: SingleChildScrollView(child: child)),
           ],
         ),
       ),
     );
+    return height == null ? card : SizedBox(height: height, child: card);
   }
 }
 
