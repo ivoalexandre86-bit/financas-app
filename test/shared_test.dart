@@ -461,6 +461,52 @@ void main() {
       );
     });
 
+    test('avulsa que virou recorrente não duplica a 1ª ocorrência', () {
+      final rule = RecurringRule(
+        id: 'rule-luz',
+        type: TransactionType.expense,
+        amount: const Money(30000),
+        description: 'Conta de luz',
+        accountId: 'acc',
+        frequency: RecurrenceFrequency.monthly,
+        startDate: DateTime(2026, 10, 10),
+        dueOffsetDays: 5,
+      );
+      final converted = luzTx.copyWith(
+        recurringId: 'rule-luz',
+        occurrenceDate: DateTime(2026, 10, 10),
+      );
+      final s = SharedState(
+        userId: ana,
+        groups: [
+          _group(
+            expenses: [_luz()],
+            recurrences: [
+              ShareRecurrence(
+                id: 'r1',
+                ownerId: ana,
+                sourceRuleId: 'rule-luz',
+                categoryId: 'c-luz',
+                description: 'Conta de luz',
+                createdAt: DateTime(2026, 10, 11),
+              ),
+            ],
+          ),
+        ],
+      );
+      final engine = FinancialEngine(
+        data(txs: [converted], rules: [rule]),
+        today: DateTime(2026, 10, 11),
+      );
+      final (ups, dels) = OwnerReconcile.plan(state: s, engine: engine);
+      expect(dels, isEmpty);
+      final keys = ups.map((u) => u.sourceKey).toList();
+      expect(keys, isNot(contains('r:rule-luz:2026-10-10')));
+      expect(keys, isNot(contains('tx-luz')));
+      expect(keys.first, 'r:rule-luz:2026-11-10');
+      expect(ups.every((u) => u.recurrenceId == 'r1'), isTrue);
+    });
+
     test('participante comum não envia nada', () {
       final s = SharedState(
         userId: ana,
@@ -668,6 +714,120 @@ void main() {
     );
   });
 
+  group('Compartilhada que vira recorrente ou parcelada', () {
+    final luzTx = FinTransaction(
+      id: 'tx-luz',
+      type: TransactionType.expense,
+      amount: const Money(30000),
+      description: 'Conta de luz',
+      date: DateTime(2026, 10, 10),
+      dueDate: DateTime(2026, 10, 15),
+      accountId: 'acc',
+      status: TransactionStatus.pending,
+    );
+
+    Future<(FinanceController, SharedController, FakeSharedApi)> setup({
+      bool overridden = false,
+    }) async {
+      final fc = FinanceController(MemoryRepo());
+      await fc.load();
+      await fc.saveAccount(Account(id: 'acc', name: 'Conta'));
+      await fc.saveTransaction(luzTx);
+      final e = overridden
+          ? SharedExpense(
+              id: 'e1',
+              groupId: 'g1',
+              ownerId: ana,
+              categoryId: 'c-luz',
+              categoryName: 'Luz e água',
+              description: 'Conta de luz',
+              total: 30000,
+              date: DateTime(2026, 10, 10),
+              sourceKey: 'tx-luz',
+              overridden: true,
+              allocations: const [
+                ShareAllocation(ana, 7000, 21000),
+                ShareAllocation(bia, 3000, 9000),
+              ],
+            )
+          : _luz();
+      final api = FakeSharedApi(
+        SharedState(
+          userId: ana,
+          groups: [
+            _group(expenses: [e]),
+          ],
+        ),
+      );
+      final sc = SharedController(api, fc);
+      await sc.refresh();
+      return (fc, sc, api);
+    }
+
+    test('parcelar: a 1ª parcela continua a despesa e as outras '
+        'entram no grupo com a mesma categoria', () async {
+      final (fc, sc, api) = await setup();
+      final e = sc.state.expense('e1')!;
+      expect(sc.sourceTxOf(e)?.id, 'tx-luz');
+      expect(sc.canExtendToSeries(e), isFalse);
+      await fc.convertToInstallments(
+        fc.data.transactions.firstWhere((t) => t.id == 'tx-luz'),
+        InstallmentGroup(
+          id: 'ig',
+          description: 'Conta de luz',
+          totalAmount: const Money(30000),
+          count: 3,
+          purchaseDate: DateTime(2026, 10, 10),
+          accountId: 'acc',
+        ),
+      );
+      expect(sc.sourceTxOf(e)?.installmentNumber, 1);
+      expect(sc.canExtendToSeries(e), isTrue);
+      api.bodies.clear();
+      expect(await sc.extendToSeries(e), 'installments');
+      // A despesa original acompanha a 1ª parcela (mesmo lançamento).
+      expect(
+        api.bodies.firstWhere((b) => b['sourceKey'] == 'tx-luz')['total'],
+        10000,
+      );
+      final ups = api.bodies.where((b) => b['sourceKey'] != 'tx-luz').toList();
+      expect(ups, hasLength(2));
+      expect(ups.map((b) => b['total']), [10000, 10000]);
+      expect(ups.every((b) => b['categoryId'] == 'c-luz'), isTrue);
+      expect(ups.every((b) => !b.containsKey('override')), isTrue);
+      expect(ups.map((b) => b['sourceKey']), isNot(contains('tx-luz')));
+      sc.dispose();
+    });
+
+    test(
+      'tornar recorrente compartilha a regra com a divisão manual',
+      () async {
+        final (fc, sc, api) = await setup(overridden: true);
+        final e = sc.state.expense('e1')!;
+        await fc.convertToRecurring(
+          fc.data.transactions.firstWhere((t) => t.id == 'tx-luz'),
+          RecurringRule(
+            id: 'rule-luz',
+            type: TransactionType.expense,
+            amount: const Money(30000),
+            description: 'Conta de luz',
+            accountId: 'acc',
+            frequency: RecurrenceFrequency.monthly,
+            startDate: DateTime(2026, 10, 10),
+          ),
+        );
+        expect(sc.canExtendToSeries(e), isTrue);
+        api.bodies.clear();
+        expect(await sc.extendToSeries(e), 'recurring');
+        final body = api.bodies.firstWhere((b) => b['sourceRuleId'] != null);
+        expect(body['sourceRuleId'], 'rule-luz');
+        expect(body['categoryId'], 'c-luz');
+        expect(body['override'], {ana: 7000, bia: 3000});
+        sc.dispose();
+      },
+    );
+  });
+
   testWidgets('Outras despesas e compartilhadas na mesma tela, com filtro', (
     tester,
   ) async {
@@ -838,6 +998,82 @@ void main() {
     expect(find.text('Divisão'), findsOneWidget);
     expect(find.textContaining('em aberto'), findsOneWidget);
     expect(find.text('Pendente'), findsWidgets);
+  });
+
+  testWidgets('quem pagou edita a despesa e pode torná-la recorrente ou '
+      'parcelada', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fc = FinanceController(MemoryRepo());
+    final now = Dates.today();
+    await tester.runAsync(() async {
+      await fc.load();
+      await fc.saveAccount(Account(id: 'acc', name: 'Conta'));
+      await fc.saveTransaction(
+        FinTransaction(
+          id: 'tx-luz',
+          type: TransactionType.expense,
+          amount: const Money(30000),
+          description: 'Conta de luz',
+          date: now,
+          accountId: 'acc',
+        ),
+      );
+    });
+    final api = FakeSharedApi(
+      SharedState(
+        userId: ana,
+        groups: [
+          _group(
+            expenses: [
+              SharedExpense(
+                id: 'e1',
+                groupId: 'g1',
+                ownerId: ana,
+                categoryId: 'c-luz',
+                categoryName: 'Luz e água',
+                description: 'Conta de luz',
+                total: 30000,
+                date: now,
+                source: 'account',
+                sourceKey: 'tx-luz',
+                allocations: const [
+                  ShareAllocation(ana, 6000, 18000),
+                  ShareAllocation(bia, 4000, 12000),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    final sc = SharedController(api, fc);
+    await tester.runAsync(sc.refresh);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: fc),
+          ChangeNotifierProvider.value(value: sc),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SharedExpenseScreen(expenseId: 'e1'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sh-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sh-make-recurring')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sh-make-installments')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('sh-make-installments')));
+    await tester.pumpAndSettle();
+    // Abre o formulário do lançamento já com o parcelamento ligado.
+    expect(find.text('Conta de luz'), findsWidgets);
+    expect(find.textContaining('parcela'), findsWidgets);
+    sc.dispose();
   });
 
   group('plano Grátis: 1 grupo como dono', () {

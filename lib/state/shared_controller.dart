@@ -370,6 +370,99 @@ class SharedController extends ChangeNotifier {
     );
   }
 
+  /// Divisão a repetir nas novas despesas: a manual desta, se houver.
+  Map<String, int>? _overrideOf(SharedExpense e, ShareGroup g) => e.overridden
+      ? {
+          for (final a in e.allocations)
+            if (g.splitIds.contains(a.userId)) a.userId: a.bp,
+        }
+      : null;
+
+  /// Lançamento do meu orçamento que originou [e] (só para quem pagou).
+  FinTransaction? sourceTxOf(SharedExpense e) {
+    if (e.ownerId != me || e.isDeleted || e.sourceKey == null) return null;
+    return finance.data.transactions
+        .where((t) => t.id == e.sourceKey)
+        .firstOrNull;
+  }
+
+  /// A origem de [e] já é recorrente/parcelada, mas o resto da série ainda
+  /// não está no grupo.
+  bool canExtendToSeries(SharedExpense e) {
+    final t = sourceTxOf(e);
+    if (t == null || e.recurrenceId != null) return false;
+    if (t.recurringId != null) {
+      final rule = finance.data.recurringRules
+          .where((r) => r.id == t.recurringId)
+          .firstOrNull;
+      return rule != null && recurrenceForRule(rule) == null;
+    }
+    final gid = t.installmentGroupId;
+    if (gid == null) return false;
+    final shared = state.allExpenses
+        .where((x) => !x.isDeleted && x.ownerId == me && x.groupId == e.groupId)
+        .map((x) => x.sourceKey)
+        .toSet();
+    return finance
+        .installmentsOf(gid)
+        .any(
+          (p) =>
+              p.status != TransactionStatus.cancelled && !shared.contains(p.id),
+        );
+  }
+
+  /// O lançamento de origem de [e] (meu, no orçamento) virou recorrente ou
+  /// parcelado: estende o compartilhamento à série, com o mesmo grupo,
+  /// categoria e divisão. A despesa original continua (com os pagamentos)
+  /// como 1ª ocorrência / 1ª parcela. Retorna o que foi feito, ou null se o
+  /// lançamento não é recorrente nem parcelado.
+  Future<String?> extendToSeries(SharedExpense e) async {
+    final g = group(e.groupId);
+    final t = sourceTxOf(e);
+    if (g == null || t == null) return null;
+    final category =
+        g.category(e.categoryId) ?? suggestCategory(g, t.categoryId);
+    if (category == null) throw StateError('Escolha a categoria do grupo');
+    final override = _overrideOf(e, g);
+    if (t.recurringId != null) {
+      final rule = finance.data.recurringRules
+          .where((r) => r.id == t.recurringId)
+          .firstOrNull;
+      if (rule == null) return null;
+      if (recurrenceForRule(rule) != null) return 'recurring';
+      await _act(
+        (a) => a.createRecurrence({
+          'groupId': g.id,
+          'categoryId': category.id,
+          'sourceRuleId': rule.id,
+          'description': rule.description,
+          'override': ?override,
+        }),
+      );
+      return 'recurring';
+    }
+    final gid = t.installmentGroupId;
+    if (gid == null) return null;
+    final shared = state.allExpenses
+        .where((x) => !x.isDeleted && x.ownerId == me && x.groupId == g.id)
+        .map((x) => x.sourceKey)
+        .toSet();
+    await _act((a) async {
+      for (final p in finance.installmentsOf(gid)) {
+        if (p.id == t.id || shared.contains(p.id)) continue;
+        if (p.status == TransactionStatus.cancelled) continue;
+        final src = OwnerReconcile.sourceOf(finance.engine, p, groupId: g.id);
+        await a.upsertExpense({
+          ...src.toJson(),
+          'categoryId': category.id,
+          'override': ?override,
+          'notes': e.notes,
+        });
+      }
+    });
+    return 'installments';
+  }
+
   Future<void> setRecurrencePaused(ShareRecurrence r, bool paused) =>
       _act((a) => a.updateRecurrence(r.id, {'paused': paused}));
 

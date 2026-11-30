@@ -312,8 +312,10 @@ void main() {
         ),
       );
       final parts = fc.installmentsOf('g');
-      expect(fc.data.transactions.where((t) => t.id == 'p'), isEmpty);
       expect(parts.length, 3);
+      // A 1ª parcela mantém o ID do lançamento original.
+      expect(parts.first.id, 'p');
+      expect(fc.data.transactions.where((t) => t.id == 'p').length, 1);
       expect(parts.map((t) => t.amount.cents).reduce((a, b) => a + b), 100001);
       final first = BillingCycle.invoiceFor(card, today);
       expect(parts.map((t) => BillingCycle.invoiceForTransaction(card, t)), [

@@ -605,9 +605,9 @@ class FinanceController extends ChangeNotifier {
   }
 
   /// Transforma um lançamento à vista já salvo em compra parcelada: o
-  /// lançamento é substituído pelas parcelas do grupo [g] (no cartão, cada
-  /// parcela cai na fatura correspondente). A 1ª parcela herda o status do
-  /// lançamento original.
+  /// lançamento vira a 1ª parcela do grupo [g] (mesmo ID e status) e as
+  /// demais são criadas (no cartão, cada parcela cai na fatura
+  /// correspondente).
   Future<InstallmentGroup> convertToInstallments(
     FinTransaction t,
     InstallmentGroup g,
@@ -616,18 +616,18 @@ class FinanceController extends ChangeNotifier {
       throw ArgumentError('Este lançamento não pode ser parcelado');
     }
     _checkGroup(g);
-    final parts = Installments.build(
+    final built = Installments.build(
       g,
       firstStatus: t.status,
       today: engine.today,
     );
+    // A 1ª parcela fica com o ID do lançamento original: vínculos com ele
+    // (conciliação bancária, despesa compartilhada) continuam valendo.
+    final parts = [built.first.copyWith(id: t.id), ...built.skip(1)];
     await _commit([
-      WriteOp.delete(Coll.transactions, t.id),
       WriteOp.put(Coll.installmentGroups, g.id, g.toJson()),
       ...parts.map(_putTx),
-      ..._relinkExternal(t.id, parts.first.id),
     ]);
-    externalTransactions = await repo.loadExternalTransactions();
     if (g.cardId != null) await _syncCardInvoices(g.cardId!, parts);
     return g;
   }
@@ -719,16 +719,6 @@ class FinanceController extends ChangeNotifier {
       throw ArgumentError('Selecione uma conta ou um cartão');
     }
   }
-
-  /// Transações externas conciliadas com [fromId] passam a apontar [toId].
-  List<WriteOp> _relinkExternal(String fromId, String toId) => [
-    for (final e in externalTransactions)
-      if (e.matchedTransactionId == fromId)
-        () {
-          final u = e.copyWith(matchedTransactionId: toId);
-          return WriteOp.put(Coll.externalTransactions, u.id, u.toJson());
-        }(),
-  ];
 
   /// Reaplica o status das faturas tocadas por [txs] (o status das compras
   /// acompanha a fatura).
