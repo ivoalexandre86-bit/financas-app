@@ -379,8 +379,18 @@ class FinanceController extends ChangeNotifier {
 
   void _set(FinanceData d) {
     data = d;
-    engine = FinancialEngine(d);
+    _budgetShares = _sharesFor(d, _lastShared);
+    engine = FinancialEngine(d, budgetShares: _budgetShares);
   }
+
+  static Map<String, (int, int)> _sharesFor(FinanceData d, SharedState? s) =>
+      s != null && d.settings.sharedBudgetMode == SharedBudgetMode.mine
+      ? SharedBudgetSync.budgetShares(state: s, rules: d.recurringRules)
+      : const {};
+
+  /// Ver [FinancialEngine.budgetShares]: preenchido por [applyShared]
+  /// quando as compartilhadas entram só pela minha parte.
+  Map<String, (int, int)> _budgetShares = const {};
 
   Future<void> _commit(List<WriteOp> ops) async {
     await repo.write(ops);
@@ -2277,8 +2287,18 @@ class FinanceController extends ChangeNotifier {
   /// despesas pagas por outros e os reembolsos das que eu paguei (ids fixos
   /// `sh_…`, nunca duplica). Retorna se algo mudou.
   Future<bool> applyShared(SharedState state) async {
-    final account = otherAccount;
+    _lastShared = state;
+    final account = sharedAccount;
     if (account == null || state.userId.isEmpty) return false;
+    final mode = sharedBudgetMode;
+    final shares = _sharesFor(data, state);
+    var changed = false;
+    if (!_sameShares(shares, _budgetShares)) {
+      _budgetShares = shares;
+      engine = FinancialEngine(data, budgetShares: shares);
+      changed = true;
+      notifyListeners();
+    }
     final ops = <WriteOp>[];
     final (puts, deletes) = SharedBudgetSync.diff(
       existing: data.transactions,
@@ -2286,9 +2306,11 @@ class FinanceController extends ChangeNotifier {
         state: state,
         categories: data.categories,
         accountId: account.id,
+        mode: mode,
       ),
+      mode: mode,
     );
-    if (puts.isEmpty && deletes.isEmpty) return false;
+    if (puts.isEmpty && deletes.isEmpty) return changed;
     for (final c in SharedBudgetSync.missingCategories(data.categories)) {
       ops.add(WriteOp.put(Coll.categories, c.id, c.toJson()));
     }
@@ -2296,6 +2318,41 @@ class FinanceController extends ChangeNotifier {
     ops.addAll(deletes.map((id) => WriteOp.delete(Coll.transactions, id)));
     await _commit(ops);
     return true;
+  }
+
+  SharedState? _lastShared;
+
+  static bool _sameShares(
+    Map<String, (int, int)> a,
+    Map<String, (int, int)> b,
+  ) => a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+  /// Conta das linhas das despesas compartilhadas (minha parte, a receber,
+  /// reembolsos): a escolhida ou, sem escolha, a de "Outras despesas".
+  Account? get sharedAccount =>
+      activeAccounts
+          .where((a) => a.id == data.settings.sharedAccountId)
+          .firstOrNull ??
+      otherAccount;
+
+  SharedBudgetMode get sharedBudgetMode => data.settings.sharedBudgetMode;
+
+  /// Muda a conta e o que entra no orçamento das despesas compartilhadas e
+  /// realinha os lançamentos na hora.
+  Future<void> setSharedBudget({
+    required String accountId,
+    required SharedBudgetMode mode,
+  }) async {
+    await repo.saveSettings(
+      data.settings.copyWith(
+        sharedAccountId: accountId,
+        sharedBudgetMode: mode,
+      ),
+    );
+    _set(await repo.load());
+    final s = _lastShared;
+    if (s != null) await applyShared(s);
+    notifyListeners();
   }
 
   String _otherError(OtherEntry e) {
@@ -2337,6 +2394,7 @@ class FinanceController extends ChangeNotifier {
           amount: e.amount,
           notes: e.notes,
           linked: e.linked,
+          linkMineOnly: e.linkMineOnly,
           allocations: e.allocations,
           dueDate: due,
         );
@@ -2478,6 +2536,13 @@ class FinanceController extends ChangeNotifier {
     if (a.month != b.month) c.add('mês ${a.month.key} → ${b.month.key}');
     if (a.dueDate != b.dueDate) c.add('vencimento alterado');
     if (a.notes != b.notes) c.add('observações alteradas');
+    if (a.linkMineOnly != b.linkMineOnly) {
+      c.add(
+        b.linkMineOnly
+            ? 'vinculado só pela minha parte'
+            : 'vinculado pelo total',
+      );
+    }
     if (a.linked != b.linked) {
       c.add(b.linked ? 'vinculado ao orçamento' : 'desvinculado do orçamento');
     }
@@ -2563,6 +2628,10 @@ class FinanceController extends ChangeNotifier {
     await repo.saveSettings(data.settings.copyWith(otherAccountId: accountId));
     _set(await repo.load());
     await _commitOther(const []);
+    final shared = _lastShared;
+    if (shared != null && data.settings.sharedAccountId == null) {
+      await applyShared(shared);
+    }
   }
 
   // ---------------------------------------------------------------------------

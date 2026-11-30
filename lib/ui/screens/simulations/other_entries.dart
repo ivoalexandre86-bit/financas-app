@@ -24,6 +24,7 @@ import '../shared/shared_screen.dart'
         newSharedExpense,
         pickTransactionToShare;
 import '../shared/shared_invites.dart';
+import '../shared/shared_budget_dialog.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -565,6 +566,13 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                   icon: const Icon(Icons.group_add_outlined),
                   label: const Text('Criar grupo para compartilhar'),
                 ),
+              ActionChip(
+                key: const ValueKey('oe-shared-account'),
+                tooltip: 'Conta e valor das compartilhadas no orçamento',
+                onPressed: () => editSharedBudget(context),
+                avatar: const Icon(Icons.account_balance_outlined, size: 16),
+                label: Text(sharedBudgetLabel(fc)),
+              ),
               OutlinedButton.icon(
                 key: const ValueKey('oe-shared-summary'),
                 onPressed: () => push(context, const SharedSummaryScreen()),
@@ -1469,6 +1477,7 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
   late YearMonth month = e.month;
   late DateTime? due = e.dueDate;
   late bool linked = e.linked;
+  late bool mineOnly = e.linkMineOnly;
   late bool settled = e.settled;
 
   /// Repetição ao criar: nulo = lançamento único.
@@ -1531,6 +1540,7 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
     dueDate: due,
     notes: notes.text.trim(),
     linked: linked,
+    linkMineOnly: mineOnly && type == TransactionType.expense,
     settled: settled,
     allocations: _allocs,
   );
@@ -1824,6 +1834,54 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
                 value: linked,
                 onChanged: (v) => setState(() => linked = v),
               ),
+              if (linked && !income)
+                Builder(
+                  builder: (context) {
+                    final mine = _draft.mineOf(fc.meIds);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SegmentedButton<bool>(
+                            key: const ValueKey('oe-link-mine'),
+                            showSelectedIcon: false,
+                            segments: [
+                              ButtonSegment(
+                                value: false,
+                                label: Text(
+                                  'Total (${Money(_amount).format()})',
+                                ),
+                              ),
+                              ButtonSegment(
+                                value: true,
+                                label: Text(
+                                  'Só a minha parte (${Money(mine).format()})',
+                                ),
+                              ),
+                            ],
+                            selected: {mineOnly},
+                            onSelectionChanged: (v) =>
+                                setState(() => mineOnly = v.first),
+                          ),
+                          if (mineOnly)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                mine == 0
+                                    ? 'Inclua você (eu) na divisão para ter '
+                                          'uma parte no orçamento.'
+                                    : 'Só a sua parte entra no orçamento; os '
+                                          'reembolsos dos outros não viram '
+                                          'receita.',
+                                style: context.text.bodySmall,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(income ? 'Já recebi tudo' : 'Já paguei esta conta'),

@@ -405,7 +405,11 @@ class _GridRow extends StatelessWidget {
       ),
       OtherCol.linked => GridCell(
         child: Tooltip(
-          message: e.linked ? 'Vinculado ao orçamento' : 'Não vinculado',
+          message: !e.linked
+              ? 'Não vinculado'
+              : e.linkMineOnly
+              ? 'Vinculado só pela minha parte'
+              : 'Vinculado ao orçamento',
           child: Row(
             children: [
               Icon(
@@ -414,7 +418,14 @@ class _GridRow extends StatelessWidget {
                 color: e.linked ? context.fin.positive : context.fin.subtle,
               ),
               const SizedBox(width: 4),
-              Text(e.linked ? 'Sim' : 'Não', style: subtle),
+              Text(
+                !e.linked
+                    ? 'Não'
+                    : e.linkMineOnly
+                    ? 'Minha parte'
+                    : 'Sim',
+                style: subtle,
+              ),
             ],
           ),
         ),
