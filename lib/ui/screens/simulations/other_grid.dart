@@ -169,10 +169,15 @@ class _OtherGridState extends State<OtherGrid> {
     final fc = context.watch<FinanceController>();
     final x = widget.extras;
     final me = {...fc.meIds, ...x.meIds};
-    String people(OtherEntry e) => [
+    // Mesmo nome para os cadastros vinculados ao mesmo usuário.
+    final who = PersonUnifier.of(fc.people, x);
+    String people(OtherEntry e) => {
       for (final s in e.shares())
-        x.name(s.personId) ?? fc.personById(s.personId)?.name ?? '?',
-    ].join(', ');
+        who.labelOf(who.keyOf(s.personId)) ??
+            x.name(s.personId) ??
+            fc.personById(s.personId)?.name ??
+            '?',
+    }.join(', ');
     final rows = [for (final e in widget.entries) _Row(e, me, x)]
       ..sort((a, b) => _cmp(a, b, people));
     return LayoutBuilder(
@@ -733,6 +738,7 @@ class _Shares extends StatelessWidget {
     final p = GridPalette.of(context);
     final meta = extras.meta(e);
     final me = {...fc.meIds, ...extras.meIds};
+    final who = PersonUnifier.of(fc.people, extras);
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     final tab = context.text.bodySmall?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -806,8 +812,13 @@ class _Shares extends StatelessWidget {
                   Builder(
                     builder: (context) {
                       final person = fc.personById(s.personId);
-                      final name = extras.name(s.personId) ?? person?.name;
-                      final mine = me.contains(s.personId);
+                      final k = who.keyOf(s.personId);
+                      final name =
+                          who.labelOf(k) ??
+                          extras.name(s.personId) ??
+                          person?.name;
+                      final mine =
+                          me.contains(s.personId) || who.isMe(s.personId);
                       final isPayer = s.personId == payer;
                       final balance = mine || isPayer ? 0 : (s.owed - s.paid);
                       return Padding(
@@ -815,7 +826,11 @@ class _Shares extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
                           children: [
-                            GlowDot(Color(person?.color ?? 0xFF94A3B8)),
+                            GlowDot(
+                              Color(
+                                who.colorOf(k) ?? person?.color ?? 0xFF94A3B8,
+                              ),
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(

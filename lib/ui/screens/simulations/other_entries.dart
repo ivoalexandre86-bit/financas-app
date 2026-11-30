@@ -123,7 +123,10 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
       if (p.startsWith('m:')) YearMonth.parse(p.substring(2)); // valida
       period = p;
     }
-    personIds = FilterJson.idsOrOne(j['person'], fc.people.map((p) => p.id));
+    // Pessoas de "Outras despesas" ou participantes das compartilhadas.
+    personIds = FilterJson.idsOrOne(j['person'])
+        .where((id) => id.startsWith('sh~') || fc.personById(id) != null)
+        .toSet();
     statuses = FilterJson.enumsOrOne(PayStatus.values, j['status']);
     linked = j['linked'] as bool?;
     showDeleted = j['deleted'] as bool? ?? false;
@@ -252,14 +255,9 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
         ...fc.otherEntries.where((e) => e.type == widget.type),
       if (wants(OtherSource.shared)) ...sharedEntries,
     ];
-    // Pessoa do cadastro → usuário do sistema (para as compartilhadas).
-    final userIds = {
-      for (final p in fc.people)
-        if (personIds.contains(p.id)) ...{
-          ?p.userId,
-          if (p.isMe && sc != null) sc.me,
-        },
-    };
+    // Cadastros vinculados ao mesmo usuário são a mesma pessoa no filtro.
+    final who = PersonUnifier.of(fc.people, extras);
+    final wanted = {for (final id in personIds) who.keyOf(id)};
     final values = <String, OtherRowValues>{};
     OtherRowValues valuesOf(OtherEntry e) =>
         values[e.id] ??= OtherRowValues.of(e, me, extras);
@@ -270,11 +268,9 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
           if (!_inPeriod(e)) return false;
           final meta = extras.meta(e);
           if (personIds.isNotEmpty) {
-            final hit = meta == null
-                ? e.allocations.any((a) => personIds.contains(a.personId))
-                : meta.expense.allocations.any(
-                    (a) => userIds.contains(a.userId),
-                  );
+            final hit = e.allocations.any(
+              (a) => wanted.contains(who.keyOf(a.personId)),
+            );
             if (!hit) return false;
           }
           if (groupIds.isNotEmpty &&
@@ -317,6 +313,15 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     final selMonth = period.startsWith('m:')
         ? YearMonth.parse(period.substring(2))
         : null;
+    // Uma opção por pessoa real (vinculados ao mesmo usuário juntos).
+    final personOptions = <String, String>{};
+    final seenPeople = <String>{};
+    for (final id in [...fc.people.map((p) => p.id), ...extras.names.keys]) {
+      final k = who.keyOf(id);
+      if (seenPeople.add(k)) {
+        personOptions[id] = who.labelOf(k) ?? extras.name(id) ?? '?';
+      }
+    }
     final account = fc.otherAccount;
     final groups = withShared ? sc.state.groups : const <ShareGroup>[];
     final invites = withShared ? sc.state.invites.length : 0;
@@ -378,7 +383,7 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             label: 'Pessoa',
             allLabel: 'Todas',
             selected: personIds,
-            options: {for (final p in fc.people) p.id: p.name},
+            options: personOptions,
             onChanged: (v) => setFilters(() => personIds = v),
           ),
           if (groups.length > 1)
