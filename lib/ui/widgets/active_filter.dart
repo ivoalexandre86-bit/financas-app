@@ -47,3 +47,30 @@ class ActiveFilterField extends StatelessWidget {
     onChanged: (v) => onChanged(v.isEmpty ? ActiveFilter.active : v.first),
   );
 }
+
+/// Campo "Inativos" dos filtros das telas de lançamentos: contas e cartões
+/// inativos ficam ocultos (padrão) ou aparecem, para consultar o histórico.
+class ShowInactiveField extends StatelessWidget {
+  final String keyName;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const ShowInactiveField({
+    super.key,
+    required this.keyName,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => FilterSelect<bool>(
+    keyName: keyName,
+    label: 'Contas e cartões inativos',
+    allLabel: null,
+    multiple: false,
+    selected: {value},
+    active: value,
+    onClear: () => onChanged(false),
+    options: const {false: 'Ocultar', true: 'Mostrar'},
+    onChanged: (v) => onChanged(v.isNotEmpty && v.first),
+  );
+}

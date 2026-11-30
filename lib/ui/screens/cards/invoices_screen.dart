@@ -9,6 +9,7 @@ import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
+import '../../widgets/active_filter.dart';
 import '../../widgets/common.dart';
 import '../../widgets/filters_panel.dart';
 import '../../widgets/remembered_filters.dart';
@@ -91,6 +92,9 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   Set<String> cardFilter = {};
   Set<YearMonth>? monthFilter; // null = padrão (mês atual)
   Set<InvoiceStatus> statusFilter = {};
+
+  /// Faturas de cartões inativos (histórico). Padrão: ocultas.
+  bool showInactive = false;
   _Col sort = _Col.due;
   bool ascending = true;
   ViewMode view = ViewMode.grid;
@@ -112,6 +116,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     'cards': FilterJson.ids(cardFilter),
     if (monthFilter != null) 'months': FilterJson.months(monthFilter!),
     'status': FilterJson.enums(statusFilter),
+    'inactive': showInactive,
     'sort': sort.name,
     'asc': ascending,
     'view': view.name,
@@ -122,6 +127,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     cardFilter = FilterJson.idSet(j['cards'], fc.data.cards.map((c) => c.id));
     if (j.containsKey('months')) monthFilter = FilterJson.monthSet(j['months']);
     statusFilter = FilterJson.enumSet(InvoiceStatus.values, j['status']);
+    showInactive = j['inactive'] as bool? ?? false;
     sort = FilterJson.enumOrNull(_Col.values, j['sort']) ?? sort;
     ascending = j['asc'] as bool? ?? ascending;
     view = FilterJson.enumOrNull(ViewMode.values, j['view']) ?? view;
@@ -130,7 +136,8 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   int get _activeFilters =>
       (cardFilter.isEmpty ? 0 : 1) +
       ((monthFilter?.isEmpty ?? false) ? 0 : 1) +
-      (statusFilter.isEmpty ? 0 : 1);
+      (statusFilter.isEmpty ? 0 : 1) +
+      (showInactive ? 1 : 0);
 
   void _onSort(_Col c) => setFilters(() {
     if (c == sort) {
@@ -169,8 +176,9 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final e = fc.engine;
-    final cards = fc.data.cards.where((c) => c.active).toList();
-    if (cards.isEmpty) {
+    final cards = fc.data.cards.where((c) => c.active || showInactive).toList();
+    // Só cartões inativos: a tela abre vazia, com a opção de mostrá-los.
+    if (cards.isEmpty && fc.data.cards.every((c) => c.active)) {
       return Scaffold(
         appBar: AppBar(title: const Text('Faturas')),
         body: EmptyState(
@@ -224,6 +232,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
                 cardFilter = {};
                 monthFilter = {};
                 statusFilter = {};
+                showInactive = false;
               }),
               fields: (context) => [
                 FilterChipGroup(
@@ -275,6 +284,14 @@ class _InvoicesScreenState extends State<InvoicesScreen>
                         ),
                       ),
                   ],
+                ),
+                ShowInactiveField(
+                  keyName: 'invoices-filter-inactive',
+                  value: showInactive,
+                  onChanged: (v) => setFilters(() {
+                    showInactive = v;
+                    if (!v) cardFilter.removeWhere(fc.isInactiveCard);
+                  }),
                 ),
               ],
             ),
