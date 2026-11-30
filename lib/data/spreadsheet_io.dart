@@ -158,7 +158,7 @@ class SpreadsheetIO {
     final defaultName = book.getDefaultSheet()!;
     book.rename(defaultName, dataSheet);
 
-    final cats = _categoryNames(data);
+    final cats = categoryNames(data);
     final accounts = [
       for (final a in data.accounts)
         if (a.active) a.name,
@@ -479,7 +479,7 @@ class SpreadsheetIO {
       count == 0 ? null : '$listsSheet!\$$col\$2:\$$col\$${count + 1}';
 
   /// Categorias de despesa no formato usado na planilha.
-  static List<String> _categoryNames(FinanceData data) {
+  static List<String> categoryNames(FinanceData data) {
     final out = <String>[];
     final expense = data.categories
         .where((c) => c.kind == CategoryKind.expense)
