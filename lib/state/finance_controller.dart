@@ -1074,6 +1074,17 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
+  /// Salva os cards da tela Início (nulo = padrão), na hora.
+  Future<void> saveHomeLayout(List<Object?>? layout) {
+    final s = data.settings.copyWith(
+      homeLayout: layout,
+      resetHomeLayout: layout == null,
+    );
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
   /// Mostra ou oculta os valores em todas as telas, na hora.
   Future<void> setHideValues(bool hide) {
     final s = data.settings.copyWith(hideValues: hide);

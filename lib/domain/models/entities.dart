@@ -1267,6 +1267,10 @@ class AppSettings {
   /// itens de cada uma), no formato JSON de `MenuLayout`. Nulo = padrão.
   final List<Object?>? menuLayout;
 
+  /// Cards da tela Início escolhidos pelo usuário (ordem, largura, altura e
+  /// ocultos), no formato JSON de `HomeLayout`. Nulo = padrão.
+  final List<Object?>? homeLayout;
+
   /// Lembrete diário pelo WhatsApp das contas e faturas que vencem hoje e
   /// amanhã (lido pelo servidor).
   final bool whatsappReminders;
@@ -1307,6 +1311,7 @@ class AppSettings {
     this.otherAccountId,
     this.gridFilters,
     this.menuLayout,
+    this.homeLayout,
     this.whatsappReminders = false,
     this.whatsappBudgetAlerts = false,
     this.hideValues = false,
@@ -1334,6 +1339,8 @@ class AppSettings {
     Map<String, Object?>? gridFilters,
     List<Object?>? menuLayout,
     bool resetMenuLayout = false,
+    List<Object?>? homeLayout,
+    bool resetHomeLayout = false,
     bool? whatsappReminders,
     bool? whatsappBudgetAlerts,
     bool? hideValues,
@@ -1357,6 +1364,7 @@ class AppSettings {
     otherAccountId: otherAccountId ?? this.otherAccountId,
     gridFilters: gridFilters ?? this.gridFilters,
     menuLayout: resetMenuLayout ? null : menuLayout ?? this.menuLayout,
+    homeLayout: resetHomeLayout ? null : homeLayout ?? this.homeLayout,
     whatsappReminders: whatsappReminders ?? this.whatsappReminders,
     whatsappBudgetAlerts: whatsappBudgetAlerts ?? this.whatsappBudgetAlerts,
     hideValues: hideValues ?? this.hideValues,
@@ -1385,6 +1393,7 @@ class AppSettings {
     'otherAccountId': otherAccountId,
     'gridFilters': gridFilters,
     'menuLayout': menuLayout,
+    'homeLayout': homeLayout,
     'whatsappReminders': whatsappReminders,
     'whatsappBudgetAlerts': whatsappBudgetAlerts,
     'hideValues': hideValues,
@@ -1415,6 +1424,9 @@ class AppSettings {
         : null,
     menuLayout: j['menuLayout'] is List
         ? List<Object?>.from(j['menuLayout'] as List)
+        : null,
+    homeLayout: j['homeLayout'] is List
+        ? List<Object?>.from(j['homeLayout'] as List)
         : null,
     whatsappReminders: (j['whatsappReminders'] as bool?) ?? false,
     whatsappBudgetAlerts: (j['whatsappBudgetAlerts'] as bool?) ?? false,
