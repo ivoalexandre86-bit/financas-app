@@ -355,6 +355,23 @@ void main() {
       expect(plan.items[2].isValid, isFalse);
       final batch = plan.build(existingCategories: data.categories);
       expect(batch.shares, hasLength(2));
+
+      // Edição na prévia: corrigir os % da linha com erro.
+      final fixed = parsed.rows[2].copyWith(
+        percents: {'Eu': 50, 'Ana Paula': 50},
+        errors: const [],
+      );
+      final again = ExpenseImportPlanner.plan(
+        [parsed.rows[0], parsed.rows[1], fixed],
+        data,
+        o,
+        today: _today,
+        groups: [group],
+        sharedUserId: 'u-ivo',
+      );
+      expect(again.items[2].isValid, isTrue);
+      expect(again.items[2].shareOverride, {'u-ivo': 5000, 'u-ana': 5000});
+      expect(again.items[2].row.key, parsed.rows[2].key);
     });
   });
 }

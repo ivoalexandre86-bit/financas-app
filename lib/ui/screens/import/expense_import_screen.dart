@@ -6,6 +6,7 @@ import '../../../core/dates.dart';
 import '../../../data/spreadsheet_io.dart';
 import '../../../domain/engine/billing_cycle.dart';
 import '../../../domain/import/expense_import.dart';
+import '../../../domain/models/entities.dart';
 import '../../../domain/models/shared.dart';
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
@@ -41,6 +42,9 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
   ExpenseImportPlan? plan;
   ExpenseImportOptions options = const ExpenseImportOptions();
 
+  /// Linhas da planilha, com as edições feitas na prévia.
+  List<ExpenseSheetRow> rows = [];
+
   /// Seleções feitas pelo usuário (linha → marcada), preservadas quando as
   /// opções mudam e a prévia é recalculada.
   final Map<int, bool> overrides = {};
@@ -67,7 +71,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
     final fc = context.read<FinanceController>();
     final shared = _sharedOf(context);
     final newPlan = ExpenseImportPlanner.plan(
-      p.rows,
+      rows,
       fc.data,
       options,
       today: fc.engine.today,
@@ -152,6 +156,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
       filter = _RowFilter.all;
       fileName = file.name;
       parsed = ExpenseSheetParser.parse(rows, today: fc.engine.today);
+      this.rows = [...parsed!.rows];
       if (parsed!.fatalError == null) {
         options = ExpenseImportOptions.fromSheet(
           parsed!,
@@ -181,6 +186,121 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  /// Abandona a importação: nada é gravado e volta ao início.
+  Future<void> _cancel() async {
+    final edited = overrides.isNotEmpty;
+    if (plan != null) {
+      final ok = await confirmDialog(
+        context,
+        title: 'Cancelar a importação?',
+        message:
+            'Nada desta planilha será gravado'
+            '${edited ? ' e as edições feitas aqui serão perdidas' : ''}.',
+        confirm: 'Cancelar importação',
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() {
+      fileName = null;
+      parsed = null;
+      plan = null;
+      rows = [];
+      overrides.clear();
+      filter = _RowFilter.all;
+    });
+  }
+
+  /// Nomes para os campos de percentual (participantes do grupo ou
+  /// pessoas cadastradas).
+  List<String> _peopleFor(ExpenseImportItem? item) {
+    final fc = context.read<FinanceController>();
+    final names = <String>[];
+    switch (options.target) {
+      case ImportTarget.shared:
+        final gid = item?.groupId ?? options.defaultGroupId;
+        final g = _groups.where((g) => g.id == gid).firstOrNull;
+        final me = _sharedOf(context)?.me;
+        if (g != null) {
+          for (final id in g.splitIds) {
+            names.add(id == me ? 'Eu' : g.nameOf(id));
+          }
+        }
+      case ImportTarget.other:
+        for (final p in fc.people) {
+          names.add(p.isMe ? 'Eu' : p.name);
+        }
+      case ImportTarget.expenses:
+        break;
+    }
+    for (final n in parsed?.percentPeople ?? const <String>[]) {
+      if (!names.any((x) => normalizeKey(x) == normalizeKey(n)) &&
+          !(ExpenseImportPlanner.meNames.contains(normalizeKey(n)) &&
+              names.contains('Eu'))) {
+        names.add(n);
+      }
+    }
+    return names;
+  }
+
+  void _replaceRows(Map<int, ExpenseSheetRow> changed) => setState(() {
+    rows = [for (final r in rows) changed[r.key] ?? r];
+    for (final k in changed.keys) {
+      overrides[k] = true;
+    }
+    _replan();
+  });
+
+  Future<void> _editRow(ExpenseImportItem item) async {
+    final fc = context.read<FinanceController>();
+    final edited = await showDialog<ExpenseSheetRow>(
+      context: context,
+      builder: (_) => _RowEditDialog(
+        row: item.row,
+        fc: fc,
+        target: options.target,
+        people: _peopleFor(item),
+        usesCard: item.cardId != null || options.defaultCardId != null,
+      ),
+    );
+    if (edited == null || !mounted) return;
+    _replaceRows({edited.key: edited});
+  }
+
+  /// Define os percentuais de várias linhas de uma vez.
+  Future<void> _bulkPercents() async {
+    final p = plan;
+    if (p == null) return;
+    final people = _peopleFor(null);
+    final withError = {
+      for (final i in p.items)
+        if (i.errors.any((e) => e.toLowerCase().contains('percentua')))
+          i.row.key,
+    };
+    final r = await showDialog<(Map<String, double>, bool)>(
+      context: context,
+      builder: (_) => _BulkPercentDialog(
+        people: people,
+        errorCount: withError.length,
+        total: rows.length,
+        mustSum100: options.target == ImportTarget.shared,
+      ),
+    );
+    if (r == null || !mounted) return;
+    final (pct, onlyErrors) = r;
+    _replaceRows({
+      for (final row in rows)
+        if (!onlyErrors || withError.contains(row.key))
+          row.key: row.copyWith(
+            percents: pct,
+            errors: [
+              for (final e in row.errors)
+                if (!e.startsWith('Percentual inválido')) e,
+            ],
+          ),
+    });
   }
 
   Future<void> _import() async {
@@ -421,6 +541,13 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
         actions: [
           if (parsed != null)
             IconButton(
+              key: const ValueKey('import-cancel'),
+              tooltip: 'Cancelar importação',
+              icon: const Icon(Icons.close),
+              onPressed: busy ? null : _cancel,
+            ),
+          if (parsed != null)
+            IconButton(
               tooltip: 'Escolher outro arquivo',
               icon: const Icon(Icons.upload_file),
               onPressed: busy ? null : _pickFile,
@@ -439,14 +566,28 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton.icon(
-                  onPressed: busy || p.selected.isEmpty ? null : _import,
-                  icon: const Icon(Icons.download_done),
-                  label: Text(
-                    p.selected.isEmpty
-                        ? 'Nenhuma despesa selecionada'
-                        : 'Importar ${p.selected.length} · ${p.selectedTotal.format()}',
-                  ),
+                child: Row(
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('import-cancel-bottom'),
+                      onPressed: busy ? null : _cancel,
+                      icon: const Icon(Icons.close),
+                      label: const Text('Cancelar'),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: busy || p.selected.isEmpty ? null : _import,
+                        icon: const Icon(Icons.download_done),
+                        label: Text(
+                          p.selected.isEmpty
+                              ? 'Nenhuma despesa selecionada'
+                              : 'Importar ${p.selected.length} · ${p.selectedTotal.format()}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -803,6 +944,13 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
                 showCheckmark: false,
                 onSelected: (_) => setState(() => filter = f),
               ),
+            if (target != ImportTarget.expenses)
+              TextButton.icon(
+                key: const ValueKey('import-bulk-percent'),
+                onPressed: _bulkPercents,
+                icon: const Icon(Icons.percent, size: 18),
+                label: const Text('Definir % de várias linhas'),
+              ),
             if (selectable.isNotEmpty)
               TextButton(
                 onPressed: () => setState(() {
@@ -821,6 +969,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
             item: i,
             fc: fc,
             groups: groups,
+            onEdit: () => _editRow(i),
             onChanged: (v) {
               setState(() {
                 i.selected = v;
@@ -1036,11 +1185,13 @@ class _RowTile extends StatelessWidget {
   final FinanceController fc;
   final List<ShareGroup> groups;
   final ValueChanged<bool> onChanged;
+  final VoidCallback onEdit;
   const _RowTile({
     required this.item,
     required this.fc,
     required this.groups,
     required this.onChanged,
+    required this.onEdit,
   });
 
   @override
@@ -1128,6 +1279,13 @@ class _RowTile extends StatelessWidget {
                             style: context.text.titleSmall,
                             color: context.fin.expense,
                           ),
+                        IconButton(
+                          key: ValueKey('import-edit-${r.key}'),
+                          tooltip: 'Editar linha',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          onPressed: onEdit,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -1326,6 +1484,526 @@ class _ImportHistory extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Edição na prévia
+
+String _pctText(double v) => v == v.roundToDouble()
+    ? '${v.toInt()}'
+    : v.toStringAsFixed(2).replaceAll('.', ',');
+
+/// Campos de percentual por pessoa, com a soma.
+class _PercentFields extends StatelessWidget {
+  final List<String> people;
+  final Map<String, TextEditingController> ctrls;
+  final bool mustSum100;
+  final VoidCallback onChanged;
+  const _PercentFields({
+    required this.people,
+    required this.ctrls,
+    required this.mustSum100,
+    required this.onChanged,
+  });
+
+  static Map<String, double> read(Map<String, TextEditingController> c) => {
+    for (final e in c.entries)
+      if ((ExpenseSheetParser.parsePercent(e.value.text) ?? 0) > 0)
+        e.key: ExpenseSheetParser.parsePercent(e.value.text)!,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final sum = read(ctrls).values.fold(0.0, (a, b) => a + b);
+    final ok = mustSum100
+        ? (sum - 100).abs() < 0.01 || sum == 0
+        : sum <= 100.0001;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final n in people)
+              SizedBox(
+                width: 140,
+                child: TextField(
+                  key: ValueKey('pct-$n'),
+                  controller: ctrls[n],
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '% $n',
+                    suffixText: '%',
+                    isDense: true,
+                  ),
+                  onChanged: (_) => onChanged(),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          sum == 0
+              ? (mustSum100
+                    ? 'Vazio = divisão padrão do grupo'
+                    : 'Vazio = tudo seu')
+              : 'Soma: ${_pctText(sum)}%'
+                    '${ok
+                        ? ''
+                        : mustSum100
+                        ? ' (deve dar 100%)'
+                        : ' (passa de 100%)'}',
+          style: context.text.bodySmall?.copyWith(
+            color: ok ? context.fin.subtle : context.colors.error,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RowEditDialog extends StatefulWidget {
+  final ExpenseSheetRow row;
+  final FinanceController fc;
+  final ImportTarget target;
+  final List<String> people;
+  final bool usesCard;
+  const _RowEditDialog({
+    required this.row,
+    required this.fc,
+    required this.target,
+    required this.people,
+    required this.usesCard,
+  });
+
+  @override
+  State<_RowEditDialog> createState() => _RowEditDialogState();
+}
+
+class _RowEditDialogState extends State<_RowEditDialog> {
+  late final TextEditingController desc;
+  late final TextEditingController amount;
+  late final TextEditingController date;
+  late final TextEditingController installments;
+  late final TextEditingController invoice;
+  late final TextEditingController notes;
+  late String category;
+  late String payWith;
+  TransactionStatus? status;
+  late final List<String> people;
+  final pct = <String, TextEditingController>{};
+  late final List<String> categories;
+  late final List<String> payOptions;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.row;
+    final data = widget.fc.data;
+    desc = TextEditingController(text: r.description);
+    amount = TextEditingController(text: r.amount?.abs().format() ?? '');
+    date = TextEditingController(
+      text: r.date == null ? '' : Dates.format(r.date!),
+    );
+    installments = TextEditingController(
+      text: r.installments > 1 ? '${r.installments}' : '',
+    );
+    invoice = TextEditingController(
+      text: r.invoice == null
+          ? ''
+          : '${r.invoice!.month.toString().padLeft(2, '0')}/${r.invoice!.year}',
+    );
+    notes = TextEditingController(text: r.notes);
+    categories = SpreadsheetIO.categoryNames(data);
+    category = r.category;
+    payOptions = [
+      for (final c in data.cards)
+        if (c.active) c.name,
+      for (final a in data.accounts)
+        if (a.active) a.name,
+    ];
+    final current = [
+      r.card,
+      r.account,
+      r.payWith,
+    ].firstWhere((x) => x.isNotEmpty, orElse: () => '');
+    payWith =
+        payOptions
+            .where((o) => normalizeKey(o) == normalizeKey(current))
+            .firstOrNull ??
+        current;
+    status = r.status;
+    people = [...widget.people];
+    for (final k in r.percents.keys) {
+      final isMe = ExpenseImportPlanner.meNames.contains(normalizeKey(k));
+      final match = people.any(
+        (n) =>
+            normalizeKey(n) == normalizeKey(k) ||
+            (isMe && normalizeKey(n) == 'eu'),
+      );
+      if (!match) people.add(k);
+    }
+    for (final n in people) {
+      final v = r.percents.entries
+          .where(
+            (e) =>
+                normalizeKey(e.key) == normalizeKey(n) ||
+                (normalizeKey(n) == 'eu' &&
+                    ExpenseImportPlanner.meNames.contains(normalizeKey(e.key))),
+          )
+          .firstOrNull
+          ?.value;
+      pct[n] = TextEditingController(text: v == null ? '' : _pctText(v));
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      desc,
+      amount,
+      date,
+      installments,
+      invoice,
+      notes,
+      ...pct.values,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _save() {
+    final d = desc.text.trim();
+    final m = ExpenseSheetParser.parseAmount(amount.text.trim())?.abs();
+    final dt = date.text.trim().isEmpty
+        ? null
+        : ExpenseSheetParser.parseDate(date.text.trim());
+    final inv = invoice.text.trim().isEmpty
+        ? null
+        : ExpenseSheetParser.parseMonth(invoice.text.trim());
+    final n = installments.text.trim().isEmpty
+        ? 1
+        : ExpenseSheetParser.parseInstallments(installments.text.trim());
+    final percents = _PercentFields.read(pct);
+    final sum = percents.values.fold(0.0, (a, b) => a + b);
+    String? err;
+    if (d.isEmpty) {
+      err = 'Informe a descrição';
+    } else if (m == null || m.isZero) {
+      err = 'Valor inválido';
+    } else if (date.text.trim().isNotEmpty && dt == null) {
+      err = 'Data inválida (use dd/mm/aaaa)';
+    } else if (invoice.text.trim().isNotEmpty && inv == null) {
+      err = 'Fatura inválida (use mm/aaaa)';
+    } else if (dt == null && inv == null && widget.row.month == null) {
+      err = 'Informe a data';
+    } else if (n == null) {
+      err = 'Parcelas: use um número de 1 a 120';
+    } else if (widget.target == ImportTarget.shared &&
+        sum > 0 &&
+        (sum - 100).abs() > 0.01) {
+      err = 'A soma dos percentuais deve ser 100%';
+    } else if (sum > 100.0001) {
+      err = 'A soma dos percentuais passa de 100%';
+    }
+    if (err != null) {
+      setState(() => error = err);
+      return;
+    }
+    Navigator.pop(
+      context,
+      widget.row.copyWith(
+        description: d,
+        amount: m,
+        date: dt,
+        invoice: inv,
+        installments: n,
+        category: category,
+        card: '',
+        account: '',
+        payWith: payWith,
+        status: status,
+        notes: notes.text.trim(),
+        percents: percents,
+        errors: const [],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.row;
+    final catItems = [
+      if (category.isNotEmpty && !categories.contains(category)) category,
+      ...categories,
+    ];
+    final payItems = [
+      if (payWith.isNotEmpty && !payOptions.contains(payWith)) payWith,
+      ...payOptions,
+    ];
+    final isOther = widget.target == ImportTarget.other;
+    return AlertDialog(
+      title: Text('Editar ${r.lineLabel.toLowerCase()}'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('edit-desc'),
+                controller: desc,
+                decoration: const InputDecoration(labelText: 'Descrição'),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('edit-amount'),
+                      controller: amount,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Valor (R\$)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('edit-date'),
+                      controller: date,
+                      decoration: const InputDecoration(
+                        labelText: 'Data (dd/mm/aaaa)',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (!isOther) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Categoria'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('(automática)'),
+                    ),
+                    for (final c in catItems)
+                      DropdownMenuItem(value: c, child: Text(c)),
+                  ],
+                  onChanged: (v) => setState(() => category = v ?? ''),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: payWith,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cartão ou conta',
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('(padrão)')),
+                    for (final c in payItems)
+                      DropdownMenuItem(value: c, child: Text(c)),
+                  ],
+                  onChanged: (v) => setState(() => payWith = v ?? ''),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: installments,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Parcelas',
+                          hintText: 'à vista',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('edit-invoice'),
+                        controller: invoice,
+                        decoration: InputDecoration(
+                          labelText: 'Fatura (mm/aaaa)',
+                          helperText: widget.usesCard ? 'Só no cartão' : null,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                DropdownButtonFormField<TransactionStatus?>(
+                  initialValue: status,
+                  decoration: const InputDecoration(labelText: 'Status'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('(automático)'),
+                    ),
+                    for (final s in TransactionStatus.values)
+                      DropdownMenuItem(value: s, child: Text(s.label)),
+                  ],
+                  onChanged: (v) => setState(() => status = v),
+                ),
+              ],
+              TextField(
+                controller: notes,
+                decoration: const InputDecoration(labelText: 'Observações'),
+              ),
+              if (widget.target != ImportTarget.expenses) ...[
+                const SizedBox(height: 16),
+                Text('Divisão', style: context.text.titleSmall),
+                const SizedBox(height: 8),
+                _PercentFields(
+                  people: people,
+                  ctrls: pct,
+                  mustSum100: widget.target == ImportTarget.shared,
+                  onChanged: () => setState(() {}),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 8),
+                _Issue(error!, Icons.error_outline, context.colors.error),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey('edit-save'),
+          onPressed: _save,
+          child: const Text('Salvar linha'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BulkPercentDialog extends StatefulWidget {
+  final List<String> people;
+  final int errorCount;
+  final int total;
+  final bool mustSum100;
+  const _BulkPercentDialog({
+    required this.people,
+    required this.errorCount,
+    required this.total,
+    required this.mustSum100,
+  });
+
+  @override
+  State<_BulkPercentDialog> createState() => _BulkPercentDialogState();
+}
+
+class _BulkPercentDialogState extends State<_BulkPercentDialog> {
+  late final Map<String, TextEditingController> pct = {
+    for (final n in widget.people) n: TextEditingController(),
+  };
+  late bool onlyErrors = widget.errorCount > 0;
+  String? error;
+
+  @override
+  void dispose() {
+    for (final c in pct.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Definir % de várias linhas'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.people.isEmpty)
+                const Text(
+                  'Escolha o grupo (ou cadastre pessoas) para dividir.',
+                )
+              else
+                _PercentFields(
+                  people: widget.people,
+                  ctrls: pct,
+                  mustSum100: widget.mustSum100,
+                  onChanged: () => setState(() {}),
+                ),
+              const SizedBox(height: 12),
+              RadioGroup<bool>(
+                groupValue: onlyErrors,
+                onChanged: (v) => setState(() => onlyErrors = v ?? onlyErrors),
+                child: Column(
+                  children: [
+                    RadioListTile<bool>(
+                      value: true,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      enabled: widget.errorCount > 0,
+                      title: Text(
+                        'Só nas linhas com erro de % (${widget.errorCount})',
+                      ),
+                    ),
+                    RadioListTile<bool>(
+                      value: false,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Em todas as linhas (${widget.total})'),
+                    ),
+                  ],
+                ),
+              ),
+              if (error != null)
+                _Issue(error!, Icons.error_outline, context.colors.error),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey('bulk-apply'),
+          onPressed: widget.people.isEmpty
+              ? null
+              : () {
+                  final p = _PercentFields.read(pct);
+                  final sum = p.values.fold(0.0, (a, b) => a + b);
+                  if (widget.mustSum100 &&
+                      sum > 0 &&
+                      (sum - 100).abs() > 0.01) {
+                    setState(() => error = 'A soma deve dar 100%');
+                    return;
+                  }
+                  if (sum > 100.0001) {
+                    setState(() => error = 'A soma passa de 100%');
+                    return;
+                  }
+                  Navigator.pop(context, (p, onlyErrors));
+                },
+          child: const Text('Aplicar'),
+        ),
+      ],
     );
   }
 }

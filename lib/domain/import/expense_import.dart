@@ -197,6 +197,46 @@ class ExpenseSheetRow {
     this.errors = const [],
   }) : key = key ?? line;
 
+  /// Cópia com os campos editados na prévia. Campos editados chegam já
+  /// validados pela tela, então os erros de leitura saem (só os de formato
+  /// dos campos não editados ficam, via [errors]).
+  ExpenseSheetRow copyWith({
+    Object? date = _keep,
+    String? description,
+    Object? amount = _keep,
+    String? category,
+    String? account,
+    String? card,
+    String? payWith,
+    int? installments,
+    Object? status = _keep,
+    String? notes,
+    Object? invoice = _keep,
+    Map<String, double>? percents,
+    List<String>? errors,
+  }) => ExpenseSheetRow(
+    key: key,
+    line: line,
+    monthLabel: monthLabel,
+    date: date == _keep ? this.date : date as DateTime?,
+    description: description ?? this.description,
+    amount: amount == _keep ? this.amount : amount as Money?,
+    category: category ?? this.category,
+    account: account ?? this.account,
+    card: card ?? this.card,
+    payWith: payWith ?? this.payWith,
+    installments: installments ?? this.installments,
+    project: project,
+    status: status == _keep ? this.status : status as TransactionStatus?,
+    notes: notes ?? this.notes,
+    invoice: invoice == _keep ? this.invoice : invoice as YearMonth?,
+    month: month,
+    dueDate: dueDate,
+    group: group,
+    percents: percents ?? this.percents,
+    errors: errors ?? this.errors,
+  );
+
   String get lineLabel =>
       monthLabel.isEmpty ? 'Linha $line' : 'Linha $line · $monthLabel';
 }
