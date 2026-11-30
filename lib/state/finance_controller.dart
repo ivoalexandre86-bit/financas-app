@@ -1120,14 +1120,33 @@ class FinanceController extends ChangeNotifier {
   /// despesas compartilhadas, na hora.
   Future<void> saveSharedGroupCard(String groupId, String? cardId) {
     final cards = Map.of(data.settings.sharedGroupCards);
+    final since = Map.of(data.settings.sharedGroupCardSince);
     if (cardId == null) {
       cards.remove(groupId);
+      since.remove(groupId);
     } else {
+      if (cards[groupId] != cardId) {
+        // Entram as faturas pagas a partir deste mês.
+        since[groupId] = Dates.toIso(YearMonth.of(engine.today).firstDay);
+      }
       cards[groupId] = cardId;
     }
-    final s = data.settings.copyWith(sharedGroupCards: cards);
+    final s = data.settings.copyWith(
+      sharedGroupCards: cards,
+      sharedGroupCardSince: since,
+    );
     data = data.copyWith(settings: s);
     notifyListeners();
+    return repo.saveSettings(s);
+  }
+
+  /// Marca compras/recorrências que não devem voltar ao grupo sozinhas.
+  Future<void> addSharedAutoSkip(Iterable<String> keys) {
+    final cur = data.settings.sharedAutoSkip;
+    final add = keys.where((k) => !cur.contains(k)).toList();
+    if (add.isEmpty) return Future.value();
+    final s = data.settings.copyWith(sharedAutoSkip: [...cur, ...add]);
+    data = data.copyWith(settings: s);
     return repo.saveSettings(s);
   }
 

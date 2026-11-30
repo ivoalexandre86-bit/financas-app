@@ -325,7 +325,7 @@ class SharedExpenseScreen extends StatelessWidget {
       case 'card':
         await linkCardToExpense(context, g, e);
       case 'split':
-        await _override(context, g, e);
+        await adjustSharedSplit(context, g, e);
       case 'reset':
         await runAction(
           context,
@@ -375,87 +375,6 @@ class SharedExpenseScreen extends StatelessWidget {
         final ok = await deleteSharedExpense(context, g, e);
         if (ok && context.mounted) Navigator.pop(context);
     }
-  }
-
-  Future<void> _override(
-    BuildContext context,
-    ShareGroup g,
-    SharedExpense e,
-  ) async {
-    final sc = context.read<SharedController>();
-    var value = {
-      for (final a in e.allocations)
-        if (g.splitIds.contains(a.userId)) a.userId: a.bp,
-    };
-    String? error = ShareMath.checkPercentages(value, g.splitIds);
-    var updateDefault = false;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Text('Divisão desta despesa'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  PercentEditor(
-                    ids: g.splitIds,
-                    nameOf: g.splitLabel,
-                    initial: value,
-                    total: e.total,
-                    onChanged: (v, err) {
-                      value = v;
-                      set(() => error = err);
-                    },
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: updateDefault,
-                    title: Text('Usar como padrão de ${e.categoryName}'),
-                    subtitle: const Text(
-                      'Sem marcar, a mudança vale só para esta despesa',
-                    ),
-                    onChanged: (v) => set(() => updateDefault = v!),
-                  ),
-                  if (e.payments.isNotEmpty)
-                    Text(
-                      'Esta despesa já tem pagamentos: eles continuam '
-                      'registrados e o saldo em aberto é recalculado.',
-                      style: ctx.text.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: error != null
-                  ? null
-                  : () async {
-                      final ok = await runAction(
-                        ctx,
-                        () => sc.updateExpense(
-                          e,
-                          override: value,
-                          updateDefault: updateDefault,
-                        ),
-                        success: 'Divisão atualizada',
-                      );
-                      if (ok && ctx.mounted) Navigator.pop(ctx);
-                    },
-              child: const Text('Salvar'),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -559,5 +478,88 @@ Future<bool> deleteSharedExpense(
         ? sc.deleteExpenseAndNext(e, rec)
         : sc.deleteExpense(e),
     success: 'Despesa excluída do grupo',
+  );
+}
+
+/// Ajusta os percentuais só desta despesa (ou também o padrão da
+/// categoria). Usado no detalhe da despesa e na fatura do cartão.
+Future<void> adjustSharedSplit(
+  BuildContext context,
+  ShareGroup g,
+  SharedExpense e,
+) async {
+  final sc = context.read<SharedController>();
+  var value = {
+    for (final a in e.allocations)
+      if (g.splitIds.contains(a.userId)) a.userId: a.bp,
+  };
+  String? error = ShareMath.checkPercentages(value, g.splitIds);
+  var updateDefault = false;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Divisão desta despesa'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PercentEditor(
+                  ids: g.splitIds,
+                  nameOf: g.splitLabel,
+                  initial: value,
+                  total: e.total,
+                  onChanged: (v, err) {
+                    value = v;
+                    set(() => error = err);
+                  },
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: updateDefault,
+                  title: Text('Usar como padrão de ${e.categoryName}'),
+                  subtitle: const Text(
+                    'Sem marcar, a mudança vale só para esta despesa',
+                  ),
+                  onChanged: (v) => set(() => updateDefault = v!),
+                ),
+                if (e.payments.isNotEmpty)
+                  Text(
+                    'Esta despesa já tem pagamentos: eles continuam '
+                    'registrados e o saldo em aberto é recalculado.',
+                    style: ctx.text.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: error != null
+                ? null
+                : () async {
+                    final ok = await runAction(
+                      ctx,
+                      () => sc.updateExpense(
+                        e,
+                        override: value,
+                        updateDefault: updateDefault,
+                      ),
+                      success: 'Divisão atualizada',
+                    );
+                    if (ok && ctx.mounted) Navigator.pop(ctx);
+                  },
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    ),
   );
 }

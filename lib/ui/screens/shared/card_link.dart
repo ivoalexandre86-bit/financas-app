@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
+import '../../../core/dates.dart';
 
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/shared.dart';
@@ -129,19 +132,34 @@ class GroupCardSection extends StatelessWidget {
             subtitle: Text(
               card == null
                   ? 'Vincule o cartão das compras do grupo (ex.: cartão casa)'
-                  : 'As despesas novas do grupo já vêm neste cartão',
+                  : 'Todas as compras deste cartão entram no grupo '
+                        '(faturas pagas desde ${_since(context)})',
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _pick(context, sc, card),
           ),
           Text(
-            'Só você vê este vínculo. A compra entra uma única vez na fatura '
-            'do cartão; os outros veem só a parte deles.',
+            'Cada compra do cartão vira uma despesa do grupo com a divisão '
+            'da categoria; ajuste o % de cada uma na fatura (coluna '
+            'Divisão). Para tirar uma compra do grupo, exclua a despesa '
+            'compartilhada: ela não volta. Só você vê este vínculo; a compra '
+            'entra uma única vez na sua fatura e os outros veem só a parte '
+            'deles.',
             style: context.text.bodySmall,
           ),
         ],
       ),
     );
+  }
+
+  String _since(BuildContext context) {
+    final iso = context
+        .read<FinanceController>()
+        .data
+        .settings
+        .sharedGroupCardSince[group.id];
+    final d = iso == null ? DateTime.now() : Dates.fromIso(iso);
+    return DateFormat('MMMM/yyyy', 'pt_BR').format(d);
   }
 
   Future<void> _pick(

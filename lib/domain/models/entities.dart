@@ -1310,6 +1310,14 @@ class AppSettings {
 
   /// O que das despesas compartilhadas que eu paguei entra no orçamento.
   final SharedBudgetMode sharedBudgetMode;
+  /// Desde quando (data ISO, 1º dia do mês do vínculo) as compras do
+  /// cartão do grupo entram sozinhas no grupo, pela data de pagamento da
+  /// fatura. Sem data = mês atual.
+  final Map<String, String> sharedGroupCardSince;
+
+  /// Compras/recorrências do cartão do grupo que o usuário tirou do grupo
+  /// (id do lançamento, ou `rule:<id>`): não voltam a ser compartilhadas.
+  final List<String> sharedAutoSkip;
 
   const AppSettings({
     this.themeMode = 'system',
@@ -1336,6 +1344,8 @@ class AppSettings {
     this.sharedGroupCards = const {},
     this.sharedAccountId,
     this.sharedBudgetMode = SharedBudgetMode.total,
+    this.sharedGroupCardSince = const {},
+    this.sharedAutoSkip = const [],
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
@@ -1370,6 +1380,8 @@ class AppSettings {
     Map<String, String>? sharedGroupCards,
     String? sharedAccountId,
     SharedBudgetMode? sharedBudgetMode,
+    Map<String, String>? sharedGroupCardSince,
+    List<String>? sharedAutoSkip,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
@@ -1400,6 +1412,8 @@ class AppSettings {
     sharedGroupCards: sharedGroupCards ?? this.sharedGroupCards,
     sharedAccountId: sharedAccountId ?? this.sharedAccountId,
     sharedBudgetMode: sharedBudgetMode ?? this.sharedBudgetMode,
+    sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
+    sharedAutoSkip: sharedAutoSkip ?? this.sharedAutoSkip,
   );
 
   Map<String, Object?> toJson() => {
@@ -1428,6 +1442,9 @@ class AppSettings {
     'sharedAccountId': ?sharedAccountId,
     if (sharedBudgetMode != SharedBudgetMode.total)
       'sharedBudgetMode': sharedBudgetMode.name,
+    if (sharedGroupCardSince.isNotEmpty)
+      'sharedGroupCardSince': sharedGroupCardSince,
+    if (sharedAutoSkip.isNotEmpty) 'sharedAutoSkip': sharedAutoSkip,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -1478,6 +1495,18 @@ class AppSettings {
       j['sharedBudgetMode'] as String?,
       SharedBudgetMode.total,
     ),
+    sharedGroupCardSince: j['sharedGroupCardSince'] is Map
+        ? {
+            for (final e in (j['sharedGroupCardSince'] as Map).entries)
+              if (e.value is String) '${e.key}': e.value as String,
+          }
+        : const {},
+    sharedAutoSkip: j['sharedAutoSkip'] is List
+        ? [
+            for (final x in j['sharedAutoSkip'] as List)
+              if (x is String) x,
+          ]
+        : const [],
   );
 }
 

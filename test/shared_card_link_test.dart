@@ -1,9 +1,11 @@
+import 'package:financas_app/core/dates.dart';
 import 'package:financas_app/core/money.dart';
 import 'package:financas_app/domain/engine/shared_engine.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/domain/models/shared.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/state/shared_controller.dart';
+import 'package:financas_app/ui/screens/shared/invoice_split.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
@@ -208,6 +210,102 @@ void main() {
     final now = sc.sourceRuleOf(e)!;
     expect(now.cardId, 'casa');
     expect(now.accountId, isNull);
+    sc.dispose();
+  });
+
+  test('compras do cartão do grupo entram sozinhas no grupo', () async {
+    final (fc, sc, api) = await setup(
+      SharedState(userId: ana, groups: [_group()]),
+    );
+    final today = Dates.today();
+    FinTransaction buy(String id, DateTime d, {String? card, String? acc}) =>
+        FinTransaction(
+          id: id,
+          type: TransactionType.expense,
+          amount: const Money(10000),
+          description: id,
+          date: d,
+          cardId: card,
+          accountId: acc,
+        );
+    await fc.saveTransaction(buy('tx-hoje', today, card: 'casa'));
+    await fc.saveTransaction(
+      buy('tx-antiga', DateTime(today.year, today.month - 4, 1), card: 'casa'),
+    );
+    await fc.saveTransaction(buy('tx-conta', today, acc: 'acc'));
+    await fc.createRule(
+      RecurringRule(
+        id: 'rule-stream',
+        type: TransactionType.expense,
+        amount: const Money(4000),
+        description: 'Streaming',
+        cardId: 'casa',
+        frequency: RecurrenceFrequency.monthly,
+        startDate: DateTime(2026, 1, 3),
+      ),
+    );
+    // Sem cartão no grupo, nada acontece.
+    expect(sc.groupCardPlan().isEmpty, isTrue);
+
+    await sc.setGroupCard('g1', 'casa');
+    expect(
+      fc.data.settings.sharedGroupCardSince['g1'],
+      Dates.toIso(DateTime(today.year, today.month)),
+    );
+    final plan = sc.groupCardPlan();
+    expect(plan.expenses.map((x) => x.source.sourceKey), ['tx-hoje']);
+    expect(plan.expenses.single.categoryId, 'c-casa');
+    expect(plan.expenses.single.source.source, 'card');
+    expect(plan.rules.single.rule.id, 'rule-stream');
+
+    api.calls.clear();
+    await sc.refresh();
+    expect(api.calls, contains('upsert tx-hoje'));
+    expect(api.calls, contains('recurrence rule-stream'));
+    expect(api.calls.where((c) => c.contains('tx-conta')), isEmpty);
+    expect(api.calls.where((c) => c.contains('tx-antiga')), isEmpty);
+
+    // Já no grupo: não manda de novo.
+    final e = SharedExpense.fromJson('g1', {
+      ..._mercadoJson(),
+      'sourceKey': 'tx-hoje',
+      'source': 'card',
+      'date': Dates.toIso(today),
+    });
+    api.current = SharedState(
+      userId: ana,
+      groups: [
+        _group(
+          expenses: [e],
+          recurrences: [
+            const ShareRecurrence(
+              id: 'r1',
+              ownerId: ana,
+              sourceRuleId: 'rule-stream',
+              categoryId: 'c-casa',
+              description: 'Streaming',
+            ),
+          ],
+        ),
+      ],
+    );
+    await sc.refresh();
+    expect(sc.groupCardPlan().expenses, isEmpty);
+    expect(sc.groupCardPlan().rules, isEmpty);
+    // Na fatura: divisão do grupo.
+    final (g, shared) = sharedOfPurchase(
+      sc,
+      fc.data.transactions.firstWhere((t) => t.id == 'tx-hoje'),
+    )!;
+    expect(splitLabel(g, shared), 'Casa 50/50');
+
+    // Tirou do grupo: não volta.
+    api.calls.clear();
+    await sc.deleteExpense(sc.state.expense('e1')!);
+    expect(fc.data.settings.sharedAutoSkip, contains('tx-hoje'));
+    api.current = SharedState(userId: ana, groups: [_group()]);
+    await sc.refresh();
+    expect(sc.groupCardPlan().expenses.map((x) => x.source.sourceKey), isEmpty);
     sc.dispose();
   });
 }
