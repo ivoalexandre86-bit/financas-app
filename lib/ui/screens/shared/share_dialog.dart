@@ -67,6 +67,9 @@ class _ShareDialogState extends State<_ShareDialog> {
   Map<String, int> customShares = {};
   String? customError;
   bool updateDefault = false;
+
+  /// Passar a despesa para o cartão do grupo antes de compartilhar.
+  bool useGroupCard = false;
   final notes = TextEditingController();
   bool busy = false;
 
@@ -78,7 +81,20 @@ class _ShareDialogState extends State<_ShareDialog> {
   void initState() {
     super.initState();
     category = sc.suggestCategory(group, budgetCategoryId);
+    _syncGroupCard();
   }
+
+  String? get _currentCardId => widget.tx?.cardId ?? widget.rule?.cardId;
+
+  /// Cartão do grupo que ainda não é o da despesa.
+  CreditCard? get _groupCard {
+    final c = sc.groupCard(group.id);
+    return c == null || c.id == _currentCardId ? null : c;
+  }
+
+  /// Marca "lançar no cartão do grupo" quando a despesa está numa conta.
+  void _syncGroupCard() =>
+      useGroupCard = _groupCard != null && _currentCardId == null;
 
   @override
   void dispose() {
@@ -101,16 +117,30 @@ class _ShareDialogState extends State<_ShareDialog> {
   Future<void> _save() async {
     setState(() => busy = true);
     final ok = await runAction(context, () async {
-      if (widget.rule != null) {
+      var rule = widget.rule;
+      var tx = widget.tx;
+      final card = useGroupCard ? _groupCard : null;
+      if (card != null) {
+        await sc.finance.moveExpenseToCard(tx: tx, rule: rule, cardId: card.id);
+        // Mesmo lançamento, agora no cartão (a regra vira nova versão).
+        if (tx != null) {
+          tx =
+              sc.finance.data.transactions
+                  .where((t) => t.id == tx!.id)
+                  .firstOrNull ??
+              tx;
+        }
+      }
+      if (rule != null) {
         await sc.shareRule(
-          widget.rule!,
+          rule,
           group: group,
           category: category!,
           override: custom ? customShares : null,
         );
       } else {
         await sc.shareTransaction(
-          widget.tx!,
+          tx!,
           group: group,
           category: category!,
           override: custom ? customShares : null,
@@ -170,6 +200,7 @@ class _ShareDialogState extends State<_ShareDialog> {
                   group = groups.firstWhere((g) => g.id == id);
                   category = sc.suggestCategory(group, budgetCategoryId);
                   custom = false;
+                  _syncGroupCard();
                 }),
               ),
               const SizedBox(height: 12),
@@ -187,6 +218,20 @@ class _ShareDialogState extends State<_ShareDialog> {
                   () => category = cats.firstWhere((c) => c.id == id),
                 ),
               ),
+              if (_groupCard case final card?)
+                CheckboxListTile(
+                  key: const ValueKey('share-use-group-card'),
+                  contentPadding: EdgeInsets.zero,
+                  value: useGroupCard,
+                  title: Text('Lançar no ${card.name}'),
+                  subtitle: Text(
+                    widget.rule != null
+                        ? 'Cartão do grupo: cada cobrança entra na fatura'
+                        : 'Cartão do grupo: a despesa sai da conta e entra '
+                              'na fatura do cartão',
+                  ),
+                  onChanged: (v) => setState(() => useGroupCard = v!),
+                ),
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

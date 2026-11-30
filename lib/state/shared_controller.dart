@@ -386,6 +386,61 @@ class SharedController extends ChangeNotifier {
         .firstOrNull;
   }
 
+  /// Regra recorrente (versão vigente) que gera as ocorrências de [e], quando
+  /// [e] vem de uma recorrência compartilhada por mim.
+  RecurringRule? sourceRuleOf(SharedExpense e) {
+    if (e.ownerId != me || e.isDeleted || e.recurrenceId == null) return null;
+    final rid = group(e.groupId)?.recurrence(e.recurrenceId)?.sourceRuleId;
+    if (rid == null) return null;
+    final rules = finance.data.recurringRules;
+    final chain = OwnerReconcile.ruleChain(rid, rules);
+    final versions = rules.where((r) => chain.contains(r.id)).toList()
+      ..sort((a, b) => a.startDate.compareTo(b.startDate));
+    return versions.lastOrNull;
+  }
+
+  /// Conta ou cartão em que eu lancei [e] no meu orçamento (só para quem
+  /// pagou): (id da conta, id do cartão), ou null se não achar a origem.
+  ({String? accountId, String? cardId})? paidWith(SharedExpense e) {
+    final t = sourceTxOf(e);
+    if (t != null) return (accountId: t.accountId, cardId: t.cardId);
+    final r = sourceRuleOf(e);
+    if (r != null) return (accountId: r.accountId, cardId: r.cardId);
+    return null;
+  }
+
+  /// Dá para vincular um cartão a [e]: sou quem pagou e a origem está no
+  /// meu orçamento.
+  bool canLinkCard(SharedExpense e) =>
+      paidWith(e) != null && finance.activeCards.isNotEmpty;
+
+  /// Passa a despesa compartilhada [e] para o cartão [cardId]: o lançamento
+  /// de origem (ou a recorrência/parcelamento inteiro) vai para a fatura do
+  /// cartão. Não cria lançamento novo, então nada é contado duas vezes; a
+  /// data de pagamento no grupo passa a ser a da fatura.
+  Future<void> linkCard(SharedExpense e, String cardId) async {
+    final t = sourceTxOf(e);
+    final r = t == null ? sourceRuleOf(e) : null;
+    if (t == null && r == null) {
+      throw StateError('Só quem pagou a despesa pode escolher o cartão');
+    }
+    await finance.moveExpenseToCard(tx: t, rule: r, cardId: cardId);
+    await _reconcile();
+  }
+
+  /// Cartão vinculado ao grupo (ex.: "Cartão casa"), se houver.
+  CreditCard? groupCard(String? groupId) => finance.sharedGroupCard(groupId);
+
+  Future<void> setGroupCard(String groupId, String? cardId) =>
+      finance.saveSharedGroupCard(groupId, cardId);
+
+  /// Cartão a sugerir numa despesa compartilhada nova: o dos meus grupos,
+  /// quando todos os que têm cartão usam o mesmo.
+  String? get defaultSharingCardId {
+    final ids = {for (final g in managedGroups) ?groupCard(g.id)?.id};
+    return ids.length == 1 ? ids.first : null;
+  }
+
   /// A origem de [e] já é recorrente/parcelada, mas o resto da série ainda
   /// não está no grupo.
   bool canExtendToSeries(SharedExpense e) {

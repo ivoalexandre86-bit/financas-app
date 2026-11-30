@@ -9,6 +9,7 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
+import 'card_link.dart';
 import 'payment_dialogs.dart';
 import 'shared_simulation_screen.dart';
 import 'group_grids.dart';
@@ -200,6 +201,7 @@ class GroupScreen extends StatelessWidget {
                 ],
               ),
             ),
+            if (manage) GroupCardSection(group: g),
             SectionCard(
               title: 'Percentuais por categoria',
               trailing: manage

@@ -1,0 +1,165 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../domain/models/entities.dart';
+import '../../../domain/models/shared.dart';
+import '../../../state/finance_controller.dart';
+import '../../../state/shared_controller.dart';
+import '../../theme.dart';
+import '../../widgets/common.dart';
+
+/// Valor devolvido por [pickCardDialog] para "sem cartão".
+const noCard = '';
+
+/// Escolhe um dos meus cartões ativos. Devolve o id, [noCard] (quando
+/// [allowNone]) ou null se cancelar.
+Future<String?> pickCardDialog(
+  BuildContext context, {
+  required String title,
+  String? message,
+  String? current,
+  String? suggested,
+  bool allowNone = false,
+}) {
+  final cards = context.read<FinanceController>().activeCards;
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(title),
+      children: [
+        if (message != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(message, style: ctx.text.bodySmall),
+          ),
+        for (final c in [
+          ...cards.where((c) => c.id == suggested),
+          ...cards.where((c) => c.id != suggested),
+        ])
+          SimpleDialogOption(
+            key: ValueKey('pick-card-${c.id}'),
+            onPressed: () => Navigator.pop(ctx, c.id),
+            child: Row(
+              children: [
+                Icon(Icons.credit_card, size: 20, color: Color(c.color)),
+                const SizedBox(width: 12),
+                Expanded(child: Text(c.name)),
+                if (c.id == current)
+                  const Icon(Icons.check, size: 18)
+                else if (c.id == suggested)
+                  Text('cartão do grupo', style: ctx.text.bodySmall),
+              ],
+            ),
+          ),
+        if (cards.isEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 8),
+            child: Text('Cadastre um cartão em Contas e cartões.'),
+          ),
+        if (allowNone && current != null)
+          SimpleDialogOption(
+            key: const ValueKey('pick-card-none'),
+            onPressed: () => Navigator.pop(ctx, noCard),
+            child: const Row(
+              children: [
+                Icon(Icons.link_off, size: 20),
+                SizedBox(width: 12),
+                Text('Sem cartão'),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Vincula um cartão à despesa compartilhada [e] (lançamento de origem vai
+/// para a fatura do cartão).
+Future<void> linkCardToExpense(
+  BuildContext context,
+  ShareGroup g,
+  SharedExpense e,
+) async {
+  final sc = context.read<SharedController>();
+  final current = sc.paidWith(e)?.cardId;
+  final recurring = e.recurrenceId != null;
+  final id = await pickCardDialog(
+    context,
+    title: 'Vincular cartão',
+    message: recurring
+        ? 'A recorrência passa para o cartão daqui em diante: cada cobrança '
+              'entra na fatura do mês.'
+        : 'A despesa sai da conta e entra na fatura do cartão (no mês em '
+              'que a fatura é paga). Continua um único lançamento.',
+    current: current,
+    suggested: sc.groupCard(g.id)?.id,
+  );
+  if (id == null || id == noCard || id == current || !context.mounted) return;
+  final card = context.read<FinanceController>().data.cardById[id];
+  await runAction(
+    context,
+    () => sc.linkCard(e, id),
+    success: 'Despesa vinculada ao ${card?.name ?? 'cartão'}',
+  );
+}
+
+/// Seção "Cartão do grupo" na tela do grupo: o cartão usado nas compras
+/// do grupo (ex.: "Cartão casa"). É meu, não aparece para os outros.
+class GroupCardSection extends StatelessWidget {
+  final ShareGroup group;
+  const GroupCardSection({super.key, required this.group});
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = context.watch<SharedController>();
+    final card = sc.groupCard(group.id);
+    return SectionCard(
+      title: 'Cartão do grupo',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            key: const ValueKey('group-card'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              card == null ? Icons.add_card_outlined : Icons.credit_card,
+              color: card == null ? null : Color(card.color),
+            ),
+            title: Text(card?.name ?? 'Nenhum cartão vinculado'),
+            subtitle: Text(
+              card == null
+                  ? 'Vincule o cartão das compras do grupo (ex.: cartão casa)'
+                  : 'As despesas novas do grupo já vêm neste cartão',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _pick(context, sc, card),
+          ),
+          Text(
+            'Só você vê este vínculo. A compra entra uma única vez na fatura '
+            'do cartão; os outros veem só a parte deles.',
+            style: context.text.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pick(
+    BuildContext context,
+    SharedController sc,
+    CreditCard? card,
+  ) async {
+    final id = await pickCardDialog(
+      context,
+      title: 'Cartão do grupo ${group.name}',
+      current: card?.id,
+      allowNone: true,
+    );
+    if (id == null || !context.mounted) return;
+    await runAction(
+      context,
+      () => sc.setGroupCard(group.id, id == noCard ? null : id),
+      success: id == noCard ? 'Cartão desvinculado' : 'Cartão vinculado',
+    );
+  }
+}

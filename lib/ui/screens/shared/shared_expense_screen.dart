@@ -10,6 +10,8 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../transactions/transaction_form_screen.dart';
+import '../../../state/finance_controller.dart';
+import 'card_link.dart';
 import 'payment_dialogs.dart';
 import 'shared_widgets.dart';
 
@@ -46,6 +48,14 @@ class SharedExpenseScreen extends StatelessWidget {
     final source = sc.sourceTxOf(e);
     final convert = TransactionFormScreen.canConvert(source);
     final extend = sc.canExtendToSeries(e);
+    final paid = e.ownerId == me ? sc.paidWith(e) : null;
+    final fc = context.watch<FinanceController>();
+    final paidLabel = paid == null
+        ? null
+        : paid.cardId != null
+        ? 'Cartão ${fc.data.cardById[paid.cardId]?.name ?? ''}'.trim()
+        : fc.data.accountById[paid.accountId]?.name;
+    final linkCard = sc.canLinkCard(e);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Despesa compartilhada'),
@@ -101,6 +111,22 @@ class SharedExpenseScreen extends StatelessWidget {
                             ? 'Compartilhar todas as parcelas'
                             : 'Compartilhar as próximas ocorrências',
                       ),
+                    ),
+                  ),
+                if (linkCard)
+                  PopupMenuItem(
+                    key: const ValueKey('sh-link-card'),
+                    value: 'card',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.credit_card),
+                      title: Text(
+                        paid?.cardId != null
+                            ? 'Trocar cartão'
+                            : 'Vincular cartão',
+                      ),
+                      subtitle: const Text('Entra na fatura do cartão'),
                     ),
                   ),
                 if (manage)
@@ -165,7 +191,10 @@ class SharedExpenseScreen extends StatelessWidget {
                 InfoRow.text('Grupo', g.name),
                 InfoRow.text('Categoria', e.categoryName),
                 InfoRow.text('Pago por', g.nameOf(e.ownerId)),
-                InfoRow.text('Origem', e.sourceLabel),
+                if (paidLabel != null)
+                  InfoRow.text('Pago com', paidLabel)
+                else
+                  InfoRow.text('Origem', e.sourceLabel),
                 InfoRow.text('Data', Dates.format(e.date)),
                 if (e.dueDate != null && e.dueDate != e.date)
                   InfoRow.text(
@@ -293,6 +322,8 @@ class SharedExpenseScreen extends StatelessWidget {
               ? 'Parcelas compartilhadas com ${g.name}'
               : 'Recorrência compartilhada com ${g.name}',
         );
+      case 'card':
+        await linkCardToExpense(context, g, e);
       case 'split':
         await _override(context, g, e);
       case 'reset':

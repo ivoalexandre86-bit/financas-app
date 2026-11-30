@@ -165,6 +165,17 @@ test('API de despesas compartilhadas', { skip: !url && 'TEST_DATABASE_URL não d
     assert.equal(e.total, 31000);
     assert.equal(e.allocations.find((a) => a.userId === bia.id).amount, 12400);
     assert.equal(s.groups[0].categoryMap.cat_luz, luz.id);
+    assert.equal(e.source, 'account', 'sem origem no corpo, mantém a anterior');
+    // Quem pagou vinculou a despesa a um cartão: origem e data da fatura mudam.
+    const card = await call('POST', '/shared/expenses', ana.token, {
+      groupId: gid, description: 'Conta de luz', total: 31000,
+      date: '2026-10-10', dueDate: '2026-11-12', source: 'card', sourceKey: 'tx1',
+    });
+    assert.equal(card.body.id, exp);
+    e = (await state(bia)).groups[0].expenses.find((x) => x.id === exp);
+    assert.equal(e.source, 'card');
+    assert.equal(e.dueDate, '2026-11-12');
+    assert.equal(e.allocations.find((a) => a.userId === bia.id).amount, 12400);
     // Participante comum não lança despesa no grupo.
     const member = await call('POST', '/shared/expenses', bia.token, {
       groupId: gid, categoryId: luz.id, description: 'x', total: 100, date: '2026-10-10',

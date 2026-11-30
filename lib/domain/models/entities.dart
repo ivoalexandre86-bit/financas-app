@@ -1299,6 +1299,11 @@ class AppSettings {
   final String? brandTitle;
   final String? brandSubtitle;
 
+  /// Cartão vinculado a cada grupo de despesas compartilhadas (id do grupo
+  /// → id do cartão), ex.: "Cartão casa" no grupo Casa. As despesas novas
+  /// do grupo já vêm nesse cartão e entram na fatura dele.
+  final Map<String, String> sharedGroupCards;
+
   const AppSettings({
     this.themeMode = 'system',
     this.themePalette,
@@ -1321,6 +1326,7 @@ class AppSettings {
     this.brandLogo,
     this.brandTitle,
     this.brandSubtitle,
+    this.sharedGroupCards = const {},
   });
 
   /// [resetMenuLayout] volta o menu lateral ao padrão.
@@ -1352,6 +1358,7 @@ class AppSettings {
     String? brandTitle,
     String? brandSubtitle,
     bool removeBrandLogo = false,
+    Map<String, String>? sharedGroupCards,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themePalette: resetThemeColors ? null : themePalette ?? this.themePalette,
@@ -1379,6 +1386,7 @@ class AppSettings {
     brandSubtitle: brandSubtitle == null
         ? this.brandSubtitle
         : (brandSubtitle.trim().isEmpty ? null : brandSubtitle.trim()),
+    sharedGroupCards: sharedGroupCards ?? this.sharedGroupCards,
   );
 
   Map<String, Object?> toJson() => {
@@ -1403,6 +1411,7 @@ class AppSettings {
     'brandLogo': brandLogo,
     'brandTitle': brandTitle,
     'brandSubtitle': brandSubtitle,
+    if (sharedGroupCards.isNotEmpty) 'sharedGroupCards': sharedGroupCards,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> j) => AppSettings(
@@ -1441,6 +1450,12 @@ class AppSettings {
     brandLogo: j['brandLogo'] as String?,
     brandTitle: j['brandTitle'] as String?,
     brandSubtitle: j['brandSubtitle'] as String?,
+    sharedGroupCards: j['sharedGroupCards'] is Map
+        ? {
+            for (final e in (j['sharedGroupCards'] as Map).entries)
+              if (e.value is String) '${e.key}': e.value as String,
+          }
+        : const {},
   );
 }
 
