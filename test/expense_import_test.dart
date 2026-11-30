@@ -355,7 +355,8 @@ void main() {
         for (final r in book.tables['Exemplo']!.rows)
           [for (final c in r) c?.value],
       ];
-      expect(exRows.length, 5);
+      // Tipo, linha em branco, cabeçalho e 3 exemplos.
+      expect(exRows.length, 6);
     });
 
     test('lê planilha preenchida com datas e números reais', () {

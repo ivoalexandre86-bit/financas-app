@@ -578,11 +578,22 @@
   <h2 id="importar">20. Importar planilha</h2>
   <ol>
     <li>Abra <span class="path">Planejamento › Importar planilha</span>.</li>
-    <li>Toque em <strong>Baixar modelo (.xlsx)</strong>. Ele vem com listas das suas categorias, contas e cartões.</li>
-    <li>Preencha a aba “Despesas”, uma despesa por linha. Data, Descrição e Valor são obrigatórios; informe a Conta ou o Cartão (para parceladas, o número de parcelas).</li>
-    <li>Volte ao app, toque em <strong>Selecionar arquivo</strong> (.xlsx ou .csv) e confira cada linha. Linhas com problema aparecem em <strong>Atenção</strong>.</li>
-    <li>Marque as que quer e toque em <strong>Importar</strong>.</li>
+    <li>Toque em <strong>Baixar modelo (.xlsx)</strong> e escolha o layout (veja a tabela abaixo). O modelo vem com listas das suas categorias, contas e cartões, instruções e exemplos.</li>
+    <li>Preencha a aba “Despesas”, uma despesa por linha, abaixo do cabeçalho. As linhas de configuração no topo (Tipo, Cartão, Conta, Grupo, Ano) valem para todas as linhas e podem ser trocadas na própria planilha.</li>
+    <li>Volte ao app, toque em <strong>Selecionar arquivo</strong> (.xlsx ou .csv) e confira cada linha. Em <strong>Importar como</strong> escolha Despesas, Outras despesas ou Compartilhada. Linhas com problema aparecem em <strong>Atenção</strong>.</li>
+    <li>Marque as que quer e toque em <strong>Importar</strong>. No fim, o app mostra onde cada despesa entrou (cartão e faturas, conta e meses) e oferece <strong>Abrir fatura</strong>.</li>
   </ol>
+  <table>
+    <tr><th>Layout</th><th>Para que serve</th></tr>
+    <tr><td>Geral</td><td>Todas as colunas: data, conta ou cartão, parcelas, projeto e status.</td></tr>
+    <tr><td>Um cartão</td><td>Compras de um cartão. A coluna <strong>Fatura</strong> (mm/aaaa) é opcional: preenchida, a compra entra nessa fatura.</td></tr>
+    <tr><td>Uma conta</td><td>Despesas de uma conta (baixe um modelo para cada conta), com vencimento opcional.</td></tr>
+    <tr><td>Por dia</td><td>Diário de gastos: data, descrição, valor e <strong>Pago com</strong> (cartão ou conta).</td></tr>
+    <tr><td>Ano inteiro (mês a mês)</td><td>Uma linha por despesa e uma coluna por mês (Jan a Dez). Cada mês preenchido vira uma despesa no dia da coluna <strong>Dia</strong>.</td></tr>
+    <tr><td>Despesas diversas</td><td>Vai para <strong>Outras despesas</strong>, com uma coluna <strong>% Nome</strong> por pessoa. “Eu” é você; nomes novos são cadastrados.</td></tr>
+    <tr><td>Compartilhada</td><td>Lançamento no orçamento dividido com um grupo. Uma coluna <strong>% Nome</strong> por participante (a soma deve dar 100%); vazio usa a divisão padrão do grupo.</td></tr>
+  </table>
+  <div class="tip"><strong>Não achou a compra no cartão?</strong> A compra entra na fatura pelo fechamento do cartão: com fechamento no dia 1, uma compra em 01/12 já vai para a fatura de janeiro. Em <span class="path">Lançamentos › Faturas</span>, o filtro padrão mostra só as faturas que vencem no mês atual; escolha o mês no filtro. Se na sua planilha a data é o mês da fatura (01/12 = fatura de dezembro), ligue <strong>No cartão, a Data é o mês da fatura</strong> antes de importar. Percentuais: 40, 40% ou 0,4 (formato % do Excel) valem o mesmo.</div>
   <p class="muted">Importar planilha é do plano Básico.</p>
 
   <!-- ================================================================ -->

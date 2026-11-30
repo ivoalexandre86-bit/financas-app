@@ -142,10 +142,11 @@ void main() {
       findsNothing,
     );
 
-    // Limpar mostra todos os cartões e todos os meses.
+    // Limpar mostra todos os cartões e todos os meses (6 para trás e 3 à
+    // frente, ou até a última fatura com parcelas lançadas).
     await tester.tap(find.byKey(const ValueKey('invoices-filters-clear')));
     await tester.pumpAndSettle();
-    expect(rows, findsNWidgets(20));
+    expect(rows, findsNWidgets(28));
 
     // Mês filtra pelo vencimento: no C6 (fecha 25, vence 5) a fatura que
     // vence neste mês é a de referência do mês anterior.
