@@ -6,8 +6,10 @@ import '../../../core/money.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/shared.dart';
 import '../../../state/shared_controller.dart';
+import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../transactions/transaction_form_screen.dart';
 import 'payment_dialogs.dart';
 import 'shared_widgets.dart';
 
@@ -41,6 +43,9 @@ class SharedExpenseScreen extends StatelessWidget {
         s.userId == me || e.ownerId == me || manage;
     final rec = g.recurrence(e.recurrenceId);
     final mine = e.shareOf(me);
+    final source = sc.sourceTxOf(e);
+    final convert = TransactionFormScreen.canConvert(source);
+    final extend = sc.canExtendToSeries(e);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Despesa compartilhada'),
@@ -49,6 +54,55 @@ class SharedExpenseScreen extends StatelessWidget {
             PopupMenuButton<String>(
               onSelected: (v) => _menu(context, g, e, v),
               itemBuilder: (_) => [
+                if (source != null)
+                  const PopupMenuItem(
+                    key: ValueKey('sh-edit'),
+                    value: 'edit',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('Editar despesa'),
+                      subtitle: Text('Valor, data, descrição, conta'),
+                    ),
+                  ),
+                if (convert) ...const [
+                  PopupMenuItem(
+                    key: ValueKey('sh-make-recurring'),
+                    value: 'recurring',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.autorenew),
+                      title: Text('Tornar recorrente'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    key: ValueKey('sh-make-installments'),
+                    value: 'installments',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.view_week_outlined),
+                      title: Text('Parcelar'),
+                    ),
+                  ),
+                ],
+                if (extend)
+                  PopupMenuItem(
+                    key: const ValueKey('sh-extend-series'),
+                    value: 'series',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.playlist_add),
+                      title: Text(
+                        source?.isInstallment == true
+                            ? 'Compartilhar todas as parcelas'
+                            : 'Compartilhar as próximas ocorrências',
+                      ),
+                    ),
+                  ),
                 if (manage)
                   const PopupMenuItem(
                     value: 'split',
@@ -92,7 +146,14 @@ class SharedExpenseScreen extends StatelessWidget {
                       Pill('Excluída', color: context.fin.negative),
                     if (e.overridden)
                       Pill('Divisão manual', color: context.colors.primary),
-                    if (rec != null)
+                    if (source?.isInstallment == true)
+                      Pill(
+                        'Parcela ${source!.installmentNumber}/'
+                        '${source.installmentCount}',
+                        color: context.colors.primary,
+                        icon: Icons.view_week_outlined,
+                      ),
+                    if (rec != null || source?.isRecurring == true)
                       Pill(
                         'Recorrente',
                         color: context.colors.primary,
@@ -212,6 +273,26 @@ class SharedExpenseScreen extends StatelessWidget {
   ) async {
     final sc = context.read<SharedController>();
     switch (v) {
+      case 'edit' || 'recurring' || 'installments':
+        final t = sc.sourceTxOf(e);
+        if (t == null) return;
+        await push<Object?>(
+          context,
+          TransactionFormScreen(
+            tx: t,
+            initialRecurring: v == 'recurring',
+            initialInstallment: v == 'installments',
+          ),
+        );
+      case 'series':
+        final installments = sc.sourceTxOf(e)?.isInstallment == true;
+        await runAction(
+          context,
+          () => sc.extendToSeries(e),
+          success: installments
+              ? 'Parcelas compartilhadas com ${g.name}'
+              : 'Recorrência compartilhada com ${g.name}',
+        );
       case 'split':
         await _override(context, g, e);
       case 'reset':
