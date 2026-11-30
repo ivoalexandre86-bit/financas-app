@@ -429,6 +429,10 @@ class OwnerReconcile {
           final occ = t.occurrenceDate ?? t.date;
           if (occ.isBefore(from) || occ.isAfter(until)) continue;
           if (t.status == TransactionStatus.cancelled) continue;
+          // Lançamento avulso que virou recorrente: a 1ª ocorrência já está
+          // no grupo como despesa avulsa (com os pagamentos dela).
+          final single = byKey[t.id];
+          if (single != null && single.recurrenceId == null) continue;
           final key = recurringKey(r.sourceRuleId!, occ);
           wanted.add(key);
           final s = sourceOf(

@@ -11,6 +11,7 @@ import '../../../domain/models/entities.dart';
 import '../../../domain/engine/recurrence.dart';
 import '../../../domain/models/pay_code.dart';
 import '../../../state/finance_controller.dart';
+import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
@@ -282,6 +283,12 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     }
     setState(() => saving = true);
     final isTransfer = type == TransactionType.transfer;
+    // Lançamento compartilhado que vira recorrente/parcelado: a série
+    // também entra no grupo.
+    final sc = _sharedController();
+    final shared = isEdit && (installment || recurring) && !isTransfer
+        ? sc?.expenseForTx(widget.tx!)
+        : null;
     final ok = await runAction(
       context,
       () async {
@@ -429,8 +436,28 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           : 'Transação registrada',
     );
     if (!mounted) return;
+    if (ok && sc != null && shared != null) {
+      final group = sc.group(shared.groupId)?.name ?? 'o grupo';
+      await runAction(
+        context,
+        () => sc.extendToSeries(shared),
+        success: installment
+            ? 'Parcelas compartilhadas com $group'
+            : 'Recorrência compartilhada com $group',
+      );
+      if (!mounted) return;
+    }
     setState(() => saving = false);
     if (ok) Navigator.pop(context, widget.sharing ? saved : true);
+  }
+
+  SharedController? _sharedController() {
+    try {
+      final sc = context.read<SharedController>();
+      return sc.available && sc.loaded ? sc : null;
+    } on ProviderNotFoundException {
+      return null;
+    }
   }
 
   /// Regra provisória só para calcular datas de ocorrência no formulário.
