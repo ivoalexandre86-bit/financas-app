@@ -6,6 +6,7 @@ import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
+import '../../widgets/active_filter.dart';
 import '../../widgets/filters_panel.dart';
 
 class ProjectionFilterResult {
@@ -39,6 +40,11 @@ class _ProjectionFiltersScreenState extends State<ProjectionFiltersScreen> {
   late YearMonth from = widget.range.from;
   late YearMonth to = widget.range.to;
 
+  /// Contas e cartões inativos nas listas (histórico). Começa ligado só se
+  /// o filtro salvo já tem algum inativo marcado.
+  bool? showInactive;
+  FilterStyle _style = FilterStyle.classic;
+
   /// Um grupo de filtros: chips (modelo original) ou lista com caixas e
   /// Limpar próprio. Limpar volta para [reset] (padrão: nada marcado).
 
@@ -59,7 +65,8 @@ class _ProjectionFiltersScreenState extends State<ProjectionFiltersScreen> {
     Map<T, String> options, {
     Set<T> reset = const {},
   }) {
-    if (filterStyleOf(context) == FilterStyle.checklist) {
+    // Estilo lido no build (aqui o context é o do State, fora do build).
+    if (_style == FilterStyle.checklist) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: FilterCheckList(
@@ -121,6 +128,9 @@ class _ProjectionFiltersScreenState extends State<ProjectionFiltersScreen> {
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final d = fc.data;
+    _style = filterStyleOf(context);
+    final inactive = showInactive ??=
+        accounts.any(fc.isInactiveAccount) || cards.any(fc.isInactiveCard);
     final months = [for (var i = 0; i < 97; i++) YearMonth.now().add(i - 36)];
     final validRange = from <= to && from.monthsUntil(to) < 60;
     return FilterPanel(
@@ -211,11 +221,27 @@ class _ProjectionFiltersScreenState extends State<ProjectionFiltersScreen> {
           EventSource.card: 'Compras no cartão',
           EventSource.other: 'Outras',
         }),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: ShowInactiveField(
+            keyName: 'proj-filter-inactive',
+            value: inactive,
+            onChanged: (v) => setState(() {
+              showInactive = v;
+              if (!v) {
+                accounts.removeWhere(fc.isInactiveAccount);
+                cards.removeWhere(fc.isInactiveCard);
+              }
+            }),
+          ),
+        ),
         _section('accounts', 'Contas', accounts, {
-          for (final a in d.accounts) a.id: a.name,
+          for (final a in d.accounts)
+            if (inactive || a.active) a.id: a.name,
         }),
         _section('cards', 'Cartões de crédito', cards, {
-          for (final c in d.cards) c.id: c.name,
+          for (final c in d.cards)
+            if (inactive || c.active) c.id: c.name,
         }),
         _section(
           'categories',

@@ -8,6 +8,7 @@ import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
+import '../../widgets/active_filter.dart';
 import '../../widgets/common.dart';
 import '../../widgets/filters_panel.dart';
 import '../../widgets/remembered_filters.dart';
@@ -134,6 +135,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
   Set<String> wheres = {};
   Set<String> categoryIds = {};
   _Situation? situation;
+  bool showInactive = false;
   ViewMode view = ViewMode.grid;
 
   final searchCtrl = TextEditingController();
@@ -146,6 +148,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     'where': FilterJson.ids(wheres),
     'category': FilterJson.ids(categoryIds),
     'situation': situation?.name,
+    'inactive': showInactive,
     'view': view.name,
   };
 
@@ -154,6 +157,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     wheres = FilterJson.idsOrOne(j['where']);
     categoryIds = FilterJson.idsOrOne(j['category']);
     situation = FilterJson.enumOrNull(_Situation.values, j['situation']);
+    showInactive = j['inactive'] as bool? ?? false;
     view = FilterJson.enumOrNull(ViewMode.values, j['view']) ?? view;
   }
 
@@ -168,6 +172,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     wheres.isNotEmpty,
     categoryIds.isNotEmpty,
     situation != null,
+    showInactive,
   ].where((b) => b).length;
 
   void _clearFilters() => setFilters(() {
@@ -176,23 +181,23 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     wheres = {};
     categoryIds = {};
     situation = null;
+    showInactive = false;
   });
 
-  /// Parcelamentos de conta ou cartão inativo não aparecem na tela.
-  static bool _sourceActive(FinanceController fc, InstallmentGroup g) {
-    if (g.cardId != null) return fc.data.cardById[g.cardId]?.active ?? true;
-    if (g.accountId != null) {
-      return fc.data.accountById[g.accountId]?.active ?? true;
-    }
-    return true;
-  }
+  /// Parcelamentos de conta ou cartão inativo só aparecem com a opção
+  /// "Mostrar" de inativos (histórico).
+  bool _visible(FinanceController fc, InstallmentGroup g) =>
+      showInactive ||
+      (g.cardId != null
+          ? !fc.isInactiveCard(g.cardId)
+          : !fc.isInactiveAccount(g.accountId));
 
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final all = [
       for (final g in fc.data.installmentGroups)
-        if (!g.isIncome && _sourceActive(fc, g)) InstallmentSummary.of(fc, g),
+        if (!g.isIncome && _visible(fc, g)) InstallmentSummary.of(fc, g),
     ];
     final q = query.trim().toLowerCase();
     final list = all.where((s) {
@@ -267,6 +272,11 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
                   selected: {?situation},
                   options: {for (final s in _Situation.values) s: s.label},
                   onChanged: (v) => setFilters(() => situation = v.firstOrNull),
+                ),
+                ShowInactiveField(
+                  keyName: 'inst-inactive',
+                  value: showInactive,
+                  onChanged: (v) => setFilters(() => showInactive = v),
                 ),
               ],
             ),

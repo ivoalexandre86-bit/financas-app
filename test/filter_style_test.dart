@@ -119,13 +119,18 @@ void main() {
     await tester.tap(key('rec-state-all'));
     await tester.pumpAndSettle();
     expect(row('old'), findsOneWidget);
-    await tester.ensureVisible(key('rec-state-clear'));
+    // O campo de inativos abaixo deixa a lista rolar além do cabeçalho.
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('rec-state-clear'), skipOffstage: false),
+    );
     await tester.pumpAndSettle();
     await tester.tap(key('rec-state-clear'));
     await tester.pumpAndSettle();
     expect(row('old'), findsNothing);
     // O Tipo continua filtrado até limpar o próprio filtro.
-    await tester.ensureVisible(key('rec-type-clear'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('rec-type-clear'), skipOffstage: false),
+    );
     await tester.pumpAndSettle();
     expect(key('rec-type-clear'), findsOneWidget);
     await tester.tap(key('rec-type-income'));
