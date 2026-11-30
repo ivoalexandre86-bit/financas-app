@@ -200,6 +200,11 @@ class OtherEntry {
   /// Entra na linha consolidada do orçamento do mês.
   final bool linked;
 
+  /// Vinculada pela **minha parte** (soma das pessoas marcadas como "eu")
+  /// em vez do total. A parte dos outros fica fora do orçamento, então os
+  /// reembolsos deles também não viram receita.
+  final bool linkMineOnly;
+
   /// Situação do próprio lançamento: despesa paga por mim / receita recebida.
   final bool settled;
   final List<Allocation> allocations;
@@ -228,6 +233,7 @@ class OtherEntry {
     this.dueDate,
     this.notes = '',
     this.linked = true,
+    this.linkMineOnly = false,
     this.settled = false,
     this.allocations = const [],
     this.payments = const [],
@@ -285,6 +291,15 @@ class OtherEntry {
     }
     return out;
   }
+
+  /// Minha parte: soma das pessoas em [meIds].
+  int mineOf(Set<String> meIds) => owedByPerson().entries
+      .where((x) => meIds.contains(x.key))
+      .fold(0, (a, x) => a + x.value);
+
+  /// Valor que entra no orçamento quando vinculada.
+  int budgetAmount(Set<String> meIds) =>
+      linkMineOnly && !isIncome ? mineOf(meIds) : amount;
 
   int get allocated => owedByPerson().values.fold(0, (a, v) => a + v);
   int get unallocated => amount - allocated;
@@ -370,6 +385,7 @@ class OtherEntry {
     Object? dueDate = _keep,
     String? notes,
     bool? linked,
+    bool? linkMineOnly,
     bool? settled,
     List<Allocation>? allocations,
     List<OtherPayment>? payments,
@@ -390,6 +406,7 @@ class OtherEntry {
     dueDate: dueDate == _keep ? this.dueDate : dueDate as DateTime?,
     notes: notes ?? this.notes,
     linked: linked ?? this.linked,
+    linkMineOnly: linkMineOnly ?? this.linkMineOnly,
     settled: settled ?? this.settled,
     allocations: allocations ?? this.allocations,
     payments: payments ?? this.payments,
@@ -414,6 +431,7 @@ class OtherEntry {
     'dueDate': dueDate == null ? null : Dates.toIso(dueDate!),
     'notes': notes,
     'linked': linked,
+    if (linkMineOnly) 'linkMineOnly': true,
     'settled': settled,
     'allocations': [for (final a in allocations) a.toJson()],
     'payments': [for (final p in payments) p.toJson()],
@@ -442,6 +460,7 @@ class OtherEntry {
       dueDate: date(j['dueDate']),
       notes: j['notes'] as String? ?? '',
       linked: j['linked'] as bool? ?? true,
+      linkMineOnly: j['linkMineOnly'] as bool? ?? false,
       settled: j['settled'] as bool? ?? false,
       allocations: list('allocations', Allocation.fromJson),
       payments: list('payments', OtherPayment.fromJson),

@@ -2394,6 +2394,7 @@ class FinanceController extends ChangeNotifier {
           amount: e.amount,
           notes: e.notes,
           linked: e.linked,
+          linkMineOnly: e.linkMineOnly,
           allocations: e.allocations,
           dueDate: due,
         );
@@ -2535,6 +2536,13 @@ class FinanceController extends ChangeNotifier {
     if (a.month != b.month) c.add('mês ${a.month.key} → ${b.month.key}');
     if (a.dueDate != b.dueDate) c.add('vencimento alterado');
     if (a.notes != b.notes) c.add('observações alteradas');
+    if (a.linkMineOnly != b.linkMineOnly) {
+      c.add(
+        b.linkMineOnly
+            ? 'vinculado só pela minha parte'
+            : 'vinculado pelo total',
+      );
+    }
     if (a.linked != b.linked) {
       c.add(b.linked ? 'vinculado ao orçamento' : 'desvinculado do orçamento');
     }

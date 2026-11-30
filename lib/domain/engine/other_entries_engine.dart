@@ -69,15 +69,19 @@ class OtherSync {
   }) {
     final out = <FinTransaction>[];
     final groups = <String, List<OtherEntry>>{};
+    final me = {
+      for (final p in people.values)
+        if (p.isMe) p.id,
+    };
     for (final e in entries) {
-      if (e.isDeleted || !e.linked || e.amount <= 0) continue;
+      if (e.isDeleted || !e.linked || e.budgetAmount(me) <= 0) continue;
       (groups[monthTxId(e.type, e.month)] ??= []).add(e);
     }
     for (final g in groups.entries) {
       final list = g.value;
       final first = list.first;
       final m = first.month;
-      final total = list.fold(0, (a, e) => a + e.amount);
+      final total = list.fold(0, (a, e) => a + e.budgetAmount(me));
       DateTime? due;
       for (final e in list) {
         final d = e.dueDate;
@@ -110,7 +114,7 @@ class OtherSync {
     // pessoas (a parte de "eu" não é cobrada). Receitas recebidas já estão
     // na linha do mês. Despesa fora do orçamento não gera receita nenhuma.
     for (final e in entries) {
-      if (e.isIncome || !e.linked) continue;
+      if (e.isIncome || !e.linked || e.linkMineOnly) continue;
       for (final p in e.payments) {
         if (p.amount <= 0 || (people[p.personId]?.isMe ?? false)) continue;
         final name = people[p.personId]?.name ?? 'pessoa';

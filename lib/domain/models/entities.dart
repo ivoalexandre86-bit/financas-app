@@ -1310,6 +1310,7 @@ class AppSettings {
 
   /// O que das despesas compartilhadas que eu paguei entra no orçamento.
   final SharedBudgetMode sharedBudgetMode;
+
   /// Desde quando (data ISO, 1º dia do mês do vínculo) as compras do
   /// cartão do grupo entram sozinhas no grupo, pela data de pagamento da
   /// fatura. Sem data = mês atual.

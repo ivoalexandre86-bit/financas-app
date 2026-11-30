@@ -1,6 +1,8 @@
 import 'package:financas_app/core/dates.dart';
 import 'package:financas_app/core/money.dart';
 import 'package:financas_app/domain/engine/financial_engine.dart';
+import 'package:financas_app/domain/engine/other_entries_engine.dart';
+import 'package:financas_app/domain/models/other_entry.dart';
 import 'package:financas_app/domain/engine/projection_filter.dart';
 import 'package:financas_app/domain/engine/shared_engine.dart';
 import 'package:financas_app/domain/models/entities.dart';
@@ -224,5 +226,51 @@ void main() {
           .cents,
       100000,
     );
+  });
+
+  test('outra despesa vinculada só pela minha parte (Ivo 30% de 3.200)', () {
+    const people = {
+      'ivo': Person(id: 'ivo', name: 'Ivo', isMe: true),
+      'elis': Person(id: 'elis', name: 'Elis'),
+      'eder': Person(id: 'eder', name: 'Eder'),
+    };
+    OtherEntry apto({bool mine = false}) => OtherEntry(
+      id: 'o1',
+      type: TransactionType.expense,
+      description: 'Apartamento',
+      amount: 320000,
+      month: YearMonth(2027, 1),
+      linkMineOnly: mine,
+      allocations: const [
+        Allocation('elis', AllocMode.percent, 30),
+        Allocation('eder', AllocMode.percent, 40),
+        Allocation('ivo', AllocMode.percent, 30),
+      ],
+      payments: [
+        OtherPayment(
+          id: 'p1',
+          personId: 'eder',
+          amount: 128000,
+          date: DateTime(2027, 1, 6),
+        ),
+      ],
+    );
+    final total = OtherSync.desired(
+      entries: [apto()],
+      people: people,
+      accountId: 'acc',
+    );
+    expect(total.first.amount.cents, 320000);
+    expect(total.where((t) => t.type == TransactionType.income), hasLength(1));
+
+    final mine = apto(mine: true);
+    expect(OtherEntry.fromJson(mine.toJson()).linkMineOnly, isTrue);
+    final txs = OtherSync.desired(
+      entries: [mine],
+      people: people,
+      accountId: 'acc',
+    );
+    expect(txs, hasLength(1));
+    expect(txs.single.amount.cents, 96000);
   });
 }
