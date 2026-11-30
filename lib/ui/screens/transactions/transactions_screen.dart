@@ -11,6 +11,7 @@ import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../import/expense_import_screen.dart';
+import '../../widgets/active_filter.dart';
 import '../../widgets/category_icons.dart';
 import '../../widgets/common.dart';
 import '../../widgets/entry_origin.dart';
@@ -37,6 +38,10 @@ class TxListFilter {
 
   /// Quem usou: nomes dos dependentes e/ou [FinanceData.holderTitular].
   final Set<String> holders;
+
+  /// Mostra lançamentos de cartão inativo e lista contas/cartões inativos
+  /// no filtro "Conta ou cartão" (histórico). Padrão: ocultos.
+  final bool showInactive;
   const TxListFilter({
     this.types = const {},
     this.statuses = const {},
@@ -45,16 +50,19 @@ class TxListFilter {
     this.projectIds = const {},
     this.tags = const {},
     this.holders = const {},
+    this.showInactive = false,
   });
-  int get count => [
-    types,
-    statuses,
-    locations,
-    categoryIds,
-    projectIds,
-    tags,
-    holders,
-  ].where((s) => s.isNotEmpty).length;
+  int get count =>
+      (showInactive ? 1 : 0) +
+      [
+        types,
+        statuses,
+        locations,
+        categoryIds,
+        projectIds,
+        tags,
+        holders,
+      ].where((s) => s.isNotEmpty).length;
 
   TxListFilter copyWith({
     Set<TransactionType>? types,
@@ -64,6 +72,7 @@ class TxListFilter {
     Set<String>? projectIds,
     Set<String>? tags,
     Set<String>? holders,
+    bool? showInactive,
   }) => TxListFilter(
     types: types ?? this.types,
     statuses: statuses ?? this.statuses,
@@ -72,6 +81,7 @@ class TxListFilter {
     projectIds: projectIds ?? this.projectIds,
     tags: tags ?? this.tags,
     holders: holders ?? this.holders,
+    showInactive: showInactive ?? this.showInactive,
   );
 
   TxListFilter withoutTypes() => copyWith(types: const {});
@@ -200,6 +210,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     'project': FilterJson.ids(filter.projectIds),
     'tag': FilterJson.ids(filter.tags),
     'holder': FilterJson.ids(filter.holders),
+    'inactive': filter.showInactive,
     'quickStatus': quickStatus.name,
     'quickType': quickType.name,
     'origins': FilterJson.enums(origins),
@@ -232,6 +243,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       ),
       tags: FilterJson.idsOrOne(j['tag'], fc.allTags),
       holders: FilterJson.idsOrOne(j['holder'], holderNames(d)),
+      showInactive: j['inactive'] as bool? ?? false,
     );
     quickStatus =
         FilterJson.enumOrNull(QuickStatus.values, j['quickStatus']) ??
@@ -292,6 +304,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       if (filter.statuses.isNotEmpty && !filter.statuses.contains(t.status)) {
         return false;
       }
+      // Cartão inativo: lançamentos só com "Mostrar" inativos.
+      if (!filter.showInactive && fc.isInactiveCard(t.cardId)) return false;
       final locs = filter.locations;
       if (locs.isNotEmpty &&
           !locs.contains('a:${t.accountId}') &&
@@ -476,6 +490,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           'Quem usou: ${filter.holders.join(', ')}',
           () => setFilters(() => filter = filter.withoutHolder()),
         ),
+      if (filter.showInactive)
+        (
+          'f-inactive',
+          'Mostrando contas e cartões inativos',
+          () => setFilters(() => filter = filter.copyWith(showInactive: false)),
+        ),
     ];
     final showOrigins = originList.length > 1 || origins.isNotEmpty;
     final showCats = cats.length > 1 || quickCategory != null;
@@ -561,6 +581,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       if (inv.payments.isEmpty) return false;
     }
     if (quickType == QuickType.income) return false;
+    if (!filter.showInactive && !inv.card.active) return false;
     if (filter.types.isNotEmpty &&
         !filter.types.contains(TransactionType.expense)) {
       return false;
@@ -2091,11 +2112,31 @@ List<Widget> txFilterFields(
       'location',
       'Conta ou cartão',
       {
-        for (final a in d.accounts) 'a:${a.id}': a.name,
-        for (final c in d.cards) 'c:${c.id}': c.name,
+        for (final a in d.accounts)
+          if (f.showInactive || a.active || f.locations.contains('a:${a.id}'))
+            'a:${a.id}': a.name,
+        for (final c in d.cards)
+          if (f.showInactive || c.active || f.locations.contains('c:${c.id}'))
+            'c:${c.id}': c.name,
       },
       f.locations,
       (v) => f.copyWith(locations: v),
+    ),
+    ShowInactiveField(
+      keyName: 'tx-filter-inactive',
+      value: f.showInactive,
+      onChanged: (v) => set(
+        f.copyWith(
+          showInactive: v,
+          // Ao ocultar, sai da seleção o que é inativo.
+          locations: v
+              ? f.locations
+              : {
+                  for (final l in f.locations)
+                    if (!fc.isInactiveLocation(l)) l,
+                },
+        ),
+      ),
     ),
     select(
       'category',

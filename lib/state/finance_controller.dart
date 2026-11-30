@@ -2981,6 +2981,21 @@ class FinanceController extends ChangeNotifier {
   List<CreditCard> get activeCards =>
       data.cards.where((c) => c.active).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
+
+  /// Cartão inativo: some das listas e filtros (só aparece com a opção
+  /// "Mostrar" de contas e cartões inativos). Sem cartão = falso.
+  bool isInactiveCard(String? id) =>
+      id != null && data.cardById[id]?.active == false;
+
+  /// Conta inativa (ver [isInactiveCard]).
+  bool isInactiveAccount(String? id) =>
+      id != null && data.accountById[id]?.active == false;
+
+  /// `a:<conta>`/`c:<cartão>` de um filtro "Conta ou cartão" é inativo.
+  bool isInactiveLocation(String loc) => loc.startsWith('c:')
+      ? isInactiveCard(loc.substring(2))
+      : isInactiveAccount(loc.substring(2));
+
   List<Project> get activeProjects =>
       data.projects.where((p) => !p.archived).toList()
         ..sort((a, b) => a.name.compareTo(b.name));

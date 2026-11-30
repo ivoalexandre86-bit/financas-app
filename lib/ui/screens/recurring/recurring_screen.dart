@@ -7,6 +7,7 @@ import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
+import '../../widgets/active_filter.dart';
 import '../../widgets/common.dart';
 import '../../widgets/filters_panel.dart';
 import '../../widgets/remembered_filters.dart';
@@ -120,6 +121,7 @@ class _RecurringScreenState extends State<RecurringScreen>
   Set<String> categoryIds = {};
   Set<String> wheres = {};
   _StateFilter state = _StateFilter.current;
+  bool showInactive = false;
   ViewMode view = ViewMode.grid;
 
   final searchCtrl = TextEditingController();
@@ -133,6 +135,7 @@ class _RecurringScreenState extends State<RecurringScreen>
     'category': FilterJson.ids(categoryIds),
     'where': FilterJson.ids(wheres),
     'state': state.name,
+    'inactive': showInactive,
     'view': view.name,
   };
 
@@ -142,6 +145,7 @@ class _RecurringScreenState extends State<RecurringScreen>
     categoryIds = FilterJson.idsOrOne(j['category']);
     wheres = FilterJson.idsOrOne(j['where']);
     state = FilterJson.enumOrNull(_StateFilter.values, j['state']) ?? state;
+    showInactive = j['inactive'] as bool? ?? false;
     view = FilterJson.enumOrNull(ViewMode.values, j['view']) ?? view;
   }
 
@@ -157,6 +161,7 @@ class _RecurringScreenState extends State<RecurringScreen>
     categoryIds.isNotEmpty,
     wheres.isNotEmpty,
     state != _StateFilter.current,
+    showInactive,
   ].where((b) => b).length;
 
   void _clearFilters() => setFilters(() {
@@ -166,13 +171,20 @@ class _RecurringScreenState extends State<RecurringScreen>
     categoryIds = {};
     wheres = {};
     state = _StateFilter.current;
+    showInactive = false;
   });
 
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final all = [
-      for (final r in fc.data.recurringRules) RecurringSummary.of(fc, r),
+      for (final r in fc.data.recurringRules)
+        // Regras de conta ou cartão inativo só com "Mostrar" inativos.
+        if (showInactive ||
+            (r.cardId != null
+                ? !fc.isInactiveCard(r.cardId)
+                : !fc.isInactiveAccount(r.accountId)))
+          RecurringSummary.of(fc, r),
     ];
     final q = query.trim().toLowerCase();
     final list = all.where((s) {
@@ -265,6 +277,11 @@ class _RecurringScreenState extends State<RecurringScreen>
                   onChanged: (v) => setFilters(
                     () => state = v.firstOrNull ?? _StateFilter.current,
                   ),
+                ),
+                ShowInactiveField(
+                  keyName: 'rec-inactive',
+                  value: showInactive,
+                  onChanged: (v) => setFilters(() => showInactive = v),
                 ),
               ],
             ),
