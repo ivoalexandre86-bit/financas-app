@@ -6,8 +6,8 @@ import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../widgets/header_actions.dart';
 import '../../widgets/remembered_filters.dart';
-import '../shared/shared_screen.dart';
 import '../simulations/other_entries.dart';
+import '../simulations/other_shared.dart';
 import 'transactions_screen.dart';
 
 /// O que a tela de lançamentos mostra (botões no topo).
@@ -16,6 +16,9 @@ enum EntriesView {
   own('Transações', Icons.receipt_long_outlined),
   other('Outras despesas', Icons.call_split),
   otherIncome('Outras receitas', Icons.call_merge),
+
+  /// Antigo botão próprio: hoje abre "Outras despesas" já filtrada nas
+  /// compartilhadas (as duas telas foram unidas).
   shared('Compartilhadas', Icons.groups_outlined);
 
   final String label;
@@ -23,14 +26,14 @@ enum EntriesView {
   const EntriesView(this.label, this.icon);
 }
 
-/// Tela única de lançamentos: Transações, Outras despesas e Compartilhadas
-/// num lugar só, com botões para alternar. "Todos" é a grade completa do
+/// Tela única de lançamentos: Transações e Outras despesas (que inclui as
+/// despesas compartilhadas, com filtro próprio) num lugar só, com botões
+/// para alternar. "Todos" é a grade completa do
 /// orçamento (inclui as linhas geradas por outras despesas e
 /// compartilhadas); "Transações" mostra só as lançadas pelo usuário.
 ///
 /// Os botões são dinâmicos: "Outras receitas" só aparece quando existe
-/// alguma, e "Compartilhadas" só com login na nuvem (com o número de
-/// convites pendentes).
+/// alguma; "Outras despesas" mostra o número de convites de grupo pendentes.
 class EntriesScreen extends StatefulWidget {
   const EntriesScreen({super.key});
 
@@ -59,8 +62,10 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
   Map<String, Object?> filtersToJson() => {'view': view.name};
 
   @override
-  void restoreFilters(Map<String, Object?> saved, FinanceController fc) =>
-      view = FilterJson.enumOrNull(EntriesView.values, saved['view']) ?? view;
+  void restoreFilters(Map<String, Object?> saved, FinanceController fc) {
+    view = FilterJson.enumOrNull(EntriesView.values, saved['view']) ?? view;
+    if (view == EntriesView.shared) view = EntriesView.other;
+  }
 
   @override
   void initState() {
@@ -83,6 +88,11 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
     if (r == null) return;
     EntriesScreen.requested.value = null;
     if (!mounted) return;
+    if (r == EntriesView.shared) {
+      OtherEntriesView.requestedSource.value = OtherSource.shared;
+      if (view != EntriesView.other) setFilters(() => view = EntriesView.other);
+      return;
+    }
     if (r != view) setFilters(() => view = r);
   }
 
@@ -97,9 +107,8 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
   /// Painel de cada botão: "Todos" e "Transações" usam a mesma grade.
   static int _panel(EntriesView v) => switch (v) {
     EntriesView.all || EntriesView.own => 0,
-    EntriesView.other => 1,
+    EntriesView.other || EntriesView.shared => 1,
     EntriesView.otherIncome => 2,
-    EntriesView.shared => 3,
   };
 
   @override
@@ -115,7 +124,6 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
       EntriesView.other,
       if (hasOtherIncome || view == EntriesView.otherIncome)
         EntriesView.otherIncome,
-      if (sc != null && sc.available) EntriesView.shared,
     ];
     final current = visible.contains(view) ? view : EntriesView.all;
     final panel = _panel(current);
@@ -152,7 +160,7 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
                     child: ChoiceChip(
                       key: ValueKey('entries-${v.name}'),
                       avatar: Icon(v.icon, size: 18),
-                      label: v == EntriesView.shared && invites > 0
+                      label: v == EntriesView.other && invites > 0
                           ? Badge(
                               label: Text('$invites'),
                               offset: const Offset(14, -6),
@@ -181,7 +189,6 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
           ),
           lazy(1, () => const OtherEntriesView(type: TransactionType.expense)),
           lazy(2, () => const OtherEntriesView(type: TransactionType.income)),
-          lazy(3, () => const SharedScreen(embedded: true)),
         ],
       ),
     );
