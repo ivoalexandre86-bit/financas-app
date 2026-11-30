@@ -513,7 +513,10 @@ class FinanceController extends ChangeNotifier {
   /// Grava, em um único lote, as despesas selecionadas de uma importação
   /// (categorias novas, compras parceladas e lançamentos).
   Future<ExpenseImportBatch> importExpenses(ExpenseImportPlan plan) async {
-    final batch = plan.build(today: engine.today);
+    final batch = plan.build(
+      today: engine.today,
+      existingCategories: data.categories,
+    );
     if (batch.rowCount == 0) {
       throw ArgumentError('Nenhuma despesa selecionada para importar');
     }
@@ -528,6 +531,24 @@ class FinanceController extends ChangeNotifier {
         WriteOp.put(Coll.installmentGroups, g.id, g.toJson()),
       ...batch.transactions.map(_putTx),
     ]);
+    return batch;
+  }
+
+  /// Grava as Outras despesas de uma importação (e cadastra as pessoas
+  /// novas citadas nas colunas de percentual).
+  Future<ExpenseImportBatch> importOtherEntries(ExpenseImportPlan plan) async {
+    final batch = plan.buildOther(existingPeople: people);
+    if (batch.rowCount == 0) {
+      throw ArgumentError('Nenhuma despesa selecionada para importar');
+    }
+    for (final e in batch.otherEntries) {
+      final err = _otherError(e);
+      if (err.isNotEmpty) throw ArgumentError('${e.description}: $err');
+    }
+    if (batch.people.isNotEmpty) {
+      await savePeople([...people, ...batch.people]);
+    }
+    await _commitOther(batch.otherEntries);
     return batch;
   }
 

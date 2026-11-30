@@ -137,104 +137,221 @@ class SpreadsheetIO {
     numberFormat: const CustomNumericNumFormat(formatCode: '#,##0.00'),
   );
 
-  static const _widths = [
-    12.0,
-    34.0,
-    12.0,
-    26.0,
-    22.0,
-    22.0,
-    10.0,
-    20.0,
-    13.0,
-    34.0,
-  ];
-
-  /// Gera o modelo de importação. As abas "Listas" e as listas suspensas
-  /// trazem os cadastros do próprio usuário ([data]).
-  static Uint8List buildTemplate(FinanceData data, {DateTime? today}) {
+  /// Gera o modelo de importação no [layout] escolhido. As abas "Listas" e
+  /// as listas suspensas trazem os cadastros do próprio usuário ([data]).
+  ///
+  /// Configurações do layout (cartão, conta, grupo, ano, tipo) ficam nas
+  /// primeiras linhas da aba "Despesas", acima do cabeçalho, e podem ser
+  /// alteradas na própria planilha.
+  static Uint8List buildTemplate(
+    FinanceData data, {
+    DateTime? today,
+    ImportLayout layout = ImportLayout.general,
+    String? cardId,
+    String? accountId,
+    int? year,
+    String groupName = '',
+    List<String> people = const [],
+  }) {
     final now = today ?? DateTime.now();
     final book = Excel.createExcel();
     final defaultName = book.getDefaultSheet()!;
     book.rename(defaultName, dataSheet);
 
-    // Aba Despesas: só o cabeçalho.
-    final sheet = book[dataSheet];
-    _writeHeader(sheet);
-
-    // Aba Exemplo
-    final ex = book['Exemplo'];
-    _writeHeader(ex);
     final cats = _categoryNames(data);
-    String cat(String preferred) => cats.contains(preferred)
-        ? preferred
-        : (cats.isNotEmpty ? cats.first : '');
-    final account =
-        data.accounts.where((a) => a.active).firstOrNull?.name ??
-        'Conta corrente';
-    final card =
-        data.cards.where((c) => c.active).firstOrNull?.name ??
-        'Cartão principal';
-    final d = DateTime(now.year, now.month, 1);
-    final examples = <List<Object?>>[
-      [
-        d,
-        'Supermercado',
-        412.37,
-        cat('Alimentação > Mercado'),
-        '',
-        card,
-        null,
-        '',
-        'Concluída',
-        '',
-      ],
-      [
-        d.add(const Duration(days: 4)),
-        'Conta de luz',
-        189.90,
-        cat('Moradia > Energia'),
-        account,
-        '',
-        null,
-        '',
-        'Pendente',
-        'Vencimento dia 10',
-      ],
-      [
-        d.add(const Duration(days: 9)),
-        'Notebook',
-        4800.00,
-        cat('Compras'),
-        '',
-        card,
-        10,
-        '',
-        '',
-        'Valor total; o app divide em 10 parcelas',
-      ],
-      [
-        d.add(const Duration(days: 12)),
-        'Farmácia',
-        56.80,
-        cat('Saúde'),
-        account,
-        '',
-        null,
-        '',
-        '',
-        '',
-      ],
+    final accounts = [
+      for (final a in data.accounts)
+        if (a.active) a.name,
     ];
-    for (var r = 0; r < examples.length; r++) {
-      for (var c = 0; c < examples[r].length; c++) {
-        _put(ex, c, r + 1, examples[r][c]);
+    final cards = [
+      for (final c in data.cards)
+        if (c.active) c.name,
+    ];
+    final card =
+        data.cardById[cardId]?.name ??
+        (cards.isNotEmpty ? cards.first : 'Cartão principal');
+    final account =
+        data.accountById[accountId]?.name ??
+        (accounts.isNotEmpty ? accounts.first : 'Conta corrente');
+    final y = year ?? now.year;
+    final names = people.isEmpty ? const ['Eu', 'Pessoa 2'] : people;
+
+    // Configurações (acima do cabeçalho)
+    final meta = <(String, Object, String)>[
+      switch (layout) {
+        ImportLayout.other => (
+          'Tipo',
+          ImportTarget.other.label,
+          'Vai para Planejamento > Outras despesas',
+        ),
+        ImportLayout.shared => (
+          'Tipo',
+          ImportTarget.shared.label,
+          'Lançamento no orçamento, dividido no grupo',
+        ),
+        _ => ('Tipo', ImportTarget.expenses.label, 'Lançamentos no orçamento'),
+      },
+      if (layout == ImportLayout.card) ...[
+        ('Cartão', card, 'Todas as linhas vão para este cartão'),
+        (
+          'Data = mês da fatura',
+          'Não',
+          'Sim: a Data indica a fatura (01/12 = fatura de dezembro)',
+        ),
+      ],
+      if (layout == ImportLayout.account)
+        ('Conta', account, 'Todas as linhas vão para esta conta'),
+      if (layout == ImportLayout.yearly)
+        ('Ano', y, 'Ano das colunas Jan a Dez'),
+      if (layout == ImportLayout.shared)
+        ('Grupo', groupName.isEmpty ? 'Casa' : groupName, 'Grupo da divisão'),
+    ];
+
+    final columns = <_TplCol>[
+      ...switch (layout) {
+        ImportLayout.general => [
+          for (final c in ImportColumn.values.take(10)) _TplCol.of(c),
+        ],
+        ImportLayout.card => [
+          _TplCol.of(ImportColumn.date),
+          _TplCol.of(ImportColumn.description),
+          _TplCol.of(ImportColumn.amount),
+          _TplCol.of(ImportColumn.category),
+          _TplCol.of(ImportColumn.installments),
+          _TplCol.of(ImportColumn.invoice),
+          _TplCol.of(ImportColumn.status),
+          _TplCol.of(ImportColumn.notes),
+        ],
+        ImportLayout.account => [
+          _TplCol.of(ImportColumn.date),
+          _TplCol.of(ImportColumn.description),
+          _TplCol.of(ImportColumn.amount),
+          _TplCol.of(ImportColumn.category),
+          _TplCol.of(ImportColumn.dueDate),
+          _TplCol.of(ImportColumn.installments),
+          _TplCol.of(ImportColumn.status),
+          _TplCol.of(ImportColumn.notes),
+        ],
+        ImportLayout.daily => [
+          _TplCol.of(ImportColumn.date),
+          _TplCol.of(ImportColumn.description),
+          _TplCol.of(ImportColumn.amount),
+          _TplCol.of(ImportColumn.payWith),
+          _TplCol.of(ImportColumn.category),
+          _TplCol.of(ImportColumn.notes),
+        ],
+        ImportLayout.yearly => [
+          _TplCol.of(ImportColumn.description),
+          _TplCol.of(ImportColumn.category),
+          _TplCol.of(ImportColumn.payWith),
+          _TplCol.of(ImportColumn.day),
+          for (var m = 1; m <= 12; m++) _TplCol.month(m),
+        ],
+        ImportLayout.other => [
+          _TplCol.of(ImportColumn.month),
+          _TplCol.of(ImportColumn.description),
+          _TplCol.of(ImportColumn.amount),
+          _TplCol.of(ImportColumn.dueDate),
+          for (final n in names) _TplCol.percent(n),
+          _TplCol.of(ImportColumn.notes),
+        ],
+        ImportLayout.shared => [
+          _TplCol.of(ImportColumn.date),
+          _TplCol.of(ImportColumn.description),
+          _TplCol.of(ImportColumn.amount),
+          _TplCol.of(ImportColumn.category),
+          _TplCol.of(ImportColumn.payWith),
+          for (final n in names) _TplCol.percent(n),
+          _TplCol.of(ImportColumn.notes),
+        ],
+      },
+    ];
+    final headerRow = meta.length + 1; // uma linha em branco antes
+
+    void writeSheet(Sheet sheet, List<List<Object?>> rows) {
+      for (var i = 0; i < meta.length; i++) {
+        _put(sheet, 0, i, meta[i].$1, _boldStyle);
+        _put(sheet, 1, i, meta[i].$2, _metaStyle);
+        _put(sheet, 2, i, meta[i].$3, _noteStyle);
+      }
+      for (var c = 0; c < columns.length; c++) {
+        final col = columns[c];
+        _put(
+          sheet,
+          c,
+          headerRow,
+          col.header,
+          col.required(layout) ? _headerStyle : _optionalHeaderStyle,
+        );
+        sheet.setColumnWidth(c, col.width);
+      }
+      sheet.setRowHeight(headerRow, 22);
+      for (var r = 0; r < rows.length; r++) {
+        for (var c = 0; c < rows[r].length; c++) {
+          _put(sheet, c, headerRow + 1 + r, rows[r][c], columns[c].style);
+        }
       }
     }
 
+    writeSheet(book[dataSheet], const []);
+
+    // Aba Exemplo
+    String cat(String preferred) => cats.contains(preferred)
+        ? preferred
+        : (cats.isNotEmpty ? cats.first : '');
+    final samples = [
+      ('Supermercado', 412.37, cat('Alimentação > Mercado'), 1),
+      ('Conta de luz', 189.90, cat('Moradia > Energia'), 5),
+      ('Farmácia', 56.80, cat('Saúde'), 12),
+    ];
+    final first = DateTime(now.year, now.month, 1);
+    final split = <List<double>>[
+      [50, 50],
+      [70, 30],
+      [100, 0],
+    ];
+    final exRows = <List<Object?>>[
+      for (var i = 0; i < samples.length; i++)
+        [
+          for (final col in columns)
+            switch (col.kind) {
+              _TplKind.month =>
+                i == 1 || col.monthIndex <= 3 ? samples[i].$2 : null,
+              _TplKind.percent => () {
+                final k = names.indexOf(col.person);
+                final p = split[i];
+                if (names.length == 2) return k < 2 ? p[k] : null;
+                return double.parse((100 / names.length).toStringAsFixed(2));
+              }(),
+              _TplKind.column => switch (col.column!) {
+                ImportColumn.date => first.add(
+                  Duration(days: samples[i].$4 - 1),
+                ),
+                ImportColumn.description => samples[i].$1,
+                ImportColumn.amount => samples[i].$2,
+                ImportColumn.category => samples[i].$3,
+                ImportColumn.account => i == 1 ? account : '',
+                ImportColumn.card => i == 1 ? '' : card,
+                ImportColumn.payWith => i == 1 ? account : card,
+                ImportColumn.installments => null,
+                ImportColumn.status => i == 1 ? 'Pendente' : 'Concluída',
+                ImportColumn.notes => i == 1 ? 'Vencimento dia 10' : '',
+                ImportColumn.dueDate =>
+                  i == 1 ? DateTime(now.year, now.month, 10) : null,
+                ImportColumn.month =>
+                  '${now.month.toString().padLeft(2, '0')}/${now.year}',
+                ImportColumn.invoice => null,
+                ImportColumn.day => samples[i].$4,
+                ImportColumn.project || ImportColumn.group => '',
+              },
+            },
+        ],
+    ];
+    writeSheet(book['Exemplo'], exRows);
+
     // Aba Instruções
     final help = book['Instruções'];
-    help.setColumnWidth(0, 18);
+    help.setColumnWidth(0, 22);
     help.setColumnWidth(1, 14);
     help.setColumnWidth(2, 90);
     var row = 0;
@@ -245,83 +362,118 @@ class SpreadsheetIO {
       row++;
     }
 
-    line(['Importação de despesas em massa'], _titleStyle);
+    line(['Importação de despesas · ${layout.label}'], _titleStyle);
+    line([layout.hint]);
     line([
-      'Preencha a aba "Despesas" (uma despesa por linha, a partir da linha 2) '
-          'e importe em Mais > Importar despesas.',
+      'Preencha a aba "Despesas" (uma despesa por linha, abaixo do '
+          'cabeçalho) e importe em Planejamento > Importar planilha.',
     ]);
     line([
       'Você confere tudo antes de gravar: linhas com erro são apontadas e '
           'possíveis duplicadas vêm desmarcadas.',
     ]);
     line([]);
+    line(['Configuração', 'Valor', 'Para que serve'], _boldStyle);
+    for (final m in meta) {
+      line([m.$1, '${m.$2}', m.$3]);
+    }
+    line([]);
     line(['Coluna', 'Obrigatória', 'Como preencher'], _boldStyle);
-    const desc = {
-      ImportColumn.date: 'Data da compra/pagamento, no formato dd/mm/aaaa. No cartão, a fatura é definida pelo fechamento do cartão.',
-      ImportColumn.description: 'Texto livre. Ex.: Supermercado, Conta de luz.',
-      ImportColumn.amount: 'Valor em reais, ex.: 1234,56. Negativos são aceitos (o sinal é ignorado). Se for parcelado, informe o valor TOTAL da compra.',
-      ImportColumn.category: 'Nome da categoria ou "Categoria > Subcategoria" (veja a aba Listas). Se não existir, será criada (opção na tela de importação). Vazio = Outras despesas.',
-      ImportColumn.account: 'Nome da conta, exatamente como cadastrada no app. Preencha Conta OU Cartão. Se ambos ficarem vazios, é usada a conta padrão escolhida na importação.',
-      ImportColumn.card:
-          'Nome do cartão (ou os 4 últimos dígitos), como cadastrado no app.',
-      ImportColumn.installments: 'Número de parcelas (2 a 120). Vazio ou 1 = à vista. As parcelas são geradas como em uma compra parcelada.',
-      ImportColumn.project: 'Nome de um projeto existente (opcional).',
-      ImportColumn.status: 'Concluída, Pendente, Planejada ou Cancelada. Vazio = Concluída (ou Planejada se a data for futura, em conta).',
-      ImportColumn.notes: 'Texto livre (opcional).',
-    };
-    for (final c in ImportColumn.values) {
-      line([c.header, c.required ? 'Sim' : 'Não', desc[c]]);
+    for (final c in columns.where((c) => c.kind != _TplKind.month)) {
+      line([c.header, c.required(layout) ? 'Sim' : 'Não', c.help]);
+    }
+    if (layout == ImportLayout.yearly) {
+      line([
+        'Jan … Dez',
+        'Sim',
+        'Valor de cada mês. Cada mês preenchido vira uma despesa no dia '
+            'informado (Dia) do ano da configuração "Ano".',
+      ]);
     }
     line([]);
     line(['Dicas'], _boldStyle);
     line([
-      'Não altere os nomes das colunas. A ordem pode mudar e colunas extras são ignoradas.',
+      'Não altere os nomes das colunas. A ordem pode mudar e colunas extras '
+          'são ignoradas. As linhas de configuração acima do cabeçalho são '
+          'opcionais.',
+    ]);
+    if (columns.any((c) => c.kind == _TplKind.percent)) {
+      line([
+        'Percentuais: uma coluna "% Nome" por pessoa. Pode digitar 40 ou '
+            '40%. Na Compartilhada a soma deve dar 100%; vazio = divisão '
+            'padrão do grupo. Em Outras despesas, "Eu" é você e nomes novos '
+            'são cadastrados em Pessoas.',
+      ]);
+    }
+    line([
+      'Também é possível importar um arquivo .csv com as mesmas colunas '
+          '(separado por ; ou ,).',
     ]);
     line([
-      'Também é possível importar um arquivo .csv com as mesmas colunas (separado por ; ou ,).',
-    ]);
-    line([
-      'Importar o mesmo arquivo duas vezes não duplica: lançamentos iguais (data, valor e descrição) vêm desmarcados.',
+      'Importar o mesmo arquivo duas vezes não duplica: lançamentos iguais '
+          '(data, valor e descrição) vêm desmarcados.',
     ]);
 
     // Aba Listas
     final lists = book[listsSheet];
-    final columns = <String, List<String>>{
+    final listCols = <String, List<String>>{
       'Categorias': cats,
-      'Contas': [
-        for (final a in data.accounts)
-          if (a.active) a.name,
-      ],
-      'Cartões': [
-        for (final c in data.cards)
-          if (c.active) c.name,
-      ],
+      'Contas': accounts,
+      'Cartões': cards,
       'Projetos': [
         for (final p in data.projects)
           if (!p.archived) p.name,
       ],
       'Status': [for (final s in TransactionStatus.values) s.label],
+      'Pago com': [...cards, ...accounts],
     };
-    var col = 0;
-    for (final e in columns.entries) {
-      _put(lists, col, 0, e.key, _headerStyle);
+    var lc = 0;
+    final letters = <String, String>{};
+    for (final e in listCols.entries) {
+      _put(lists, lc, 0, e.key, _headerStyle);
       for (var i = 0; i < e.value.length; i++) {
-        _put(lists, col, i + 1, e.value[i]);
+        _put(lists, lc, i + 1, e.value[i]);
       }
-      lists.setColumnWidth(col, 30);
-      col++;
+      lists.setColumnWidth(lc, 30);
+      letters[e.key] = String.fromCharCode(65 + lc);
+      lc++;
     }
+    String? ref(String list) =>
+        _listRef(letters[list]!, listCols[list]!.length);
 
     book.setDefaultSheet(dataSheet);
     final bytes = Uint8List.fromList(book.encode()!);
-    return _addValidations(bytes, {
-      ImportColumn.category: _listRef('A', columns['Categorias']!.length),
-      ImportColumn.account: _listRef('B', columns['Contas']!.length),
-      ImportColumn.card: _listRef('C', columns['Cartões']!.length),
-      ImportColumn.project: _listRef('D', columns['Projetos']!.length),
-      ImportColumn.status: _listRef('E', columns['Status']!.length),
-    });
+    final validations = <int, (String, String?, bool)>{};
+    for (var c = 0; c < columns.length; c++) {
+      final col = columns[c].column;
+      final v = switch (col) {
+        ImportColumn.category => (col!.header, ref('Categorias'), true),
+        ImportColumn.account => (col!.header, ref('Contas'), false),
+        ImportColumn.card => (col!.header, ref('Cartões'), false),
+        ImportColumn.project => (col!.header, ref('Projetos'), false),
+        ImportColumn.status => (col!.header, ref('Status'), false),
+        ImportColumn.payWith => (col!.header, ref('Pago com'), false),
+        _ => null,
+      };
+      if (v != null) validations[c] = v;
+    }
+    return _addValidations(bytes, validations, firstRow: headerRow + 2);
   }
+
+  static final _metaStyle = CellStyle(
+    bold: true,
+    backgroundColorHex: ExcelColor.fromHexString('#FFFFF4CC'),
+  );
+  static final _noteStyle = CellStyle(
+    italic: true,
+    fontColorHex: ExcelColor.fromHexString('#FF6B7280'),
+  );
+
+  /// Nome do arquivo do modelo de cada layout.
+  static String templateFileFor(ImportLayout layout) =>
+      layout == ImportLayout.general
+      ? templateFileName
+      : 'modelo-importacao-${layout.slug}.xlsx';
 
   static String? _listRef(String col, int count) =>
       count == 0 ? null : '$listsSheet!\$$col\$2:\$$col\$${count + 1}';
@@ -346,20 +498,6 @@ class SpreadsheetIO {
       }
     }
     return out;
-  }
-
-  static void _writeHeader(Sheet sheet) {
-    for (final c in ImportColumn.values) {
-      _put(
-        sheet,
-        c.index,
-        0,
-        c.header,
-        c.required ? _headerStyle : _optionalHeaderStyle,
-      );
-      sheet.setColumnWidth(c.index, _widths[c.index]);
-    }
-    sheet.setRowHeight(0, 22);
   }
 
   static void _put(
@@ -391,11 +529,13 @@ class SpreadsheetIO {
   }
 
   /// O pacote `excel` não gera validação de dados; inserimos as listas
-  /// suspensas diretamente no XML da aba "Despesas".
+  /// suspensas diretamente no XML da aba "Despesas". [refs]: coluna →
+  /// (título, referência da lista, aceita valor fora da lista).
   static Uint8List _addValidations(
     Uint8List xlsx,
-    Map<ImportColumn, String?> refs,
-  ) {
+    Map<int, (String, String?, bool)> refs, {
+    int firstRow = 2,
+  }) {
     try {
       final archive = ZipDecoder().decodeBytes(xlsx);
       final sheetPath = _sheetPath(archive, dataSheet);
@@ -403,19 +543,22 @@ class SpreadsheetIO {
       if (file == null) return xlsx;
       var xml = utf8.decode(file.content as List<int>);
       if (xml.contains('<dataValidations')) return xlsx;
-      final entries = refs.entries.where((e) => e.value != null).toList();
+      final entries = refs.entries.where((e) => e.value.$2 != null).toList();
       if (entries.isEmpty) return xlsx;
-      String colLetter(int i) => String.fromCharCode(65 + i);
+      String colLetter(int i) => i < 26
+          ? String.fromCharCode(65 + i)
+          : String.fromCharCode(64 + i ~/ 26) +
+                String.fromCharCode(65 + i % 26);
       final dv = StringBuffer('<dataValidations count="${entries.length}">');
       for (final e in entries) {
-        final l = colLetter(e.key.index);
+        final l = colLetter(e.key);
         // Categoria aceita nomes novos (aviso); as demais exigem item da lista.
-        final style = e.key == ImportColumn.category ? 'warning' : 'stop';
+        final style = e.value.$3 ? 'warning' : 'stop';
         dv.write(
           '<dataValidation type="list" allowBlank="1" showErrorMessage="1" '
-          'errorStyle="$style" errorTitle="${e.key.header}" '
+          'errorStyle="$style" errorTitle="${e.value.$1}" '
           'error="Escolha um item da aba Listas." '
-          'sqref="${l}2:${l}5000"><formula1>${e.value}</formula1>'
+          'sqref="$l$firstRow:${l}5000"><formula1>${e.value.$2}</formula1>'
           '</dataValidation>',
         );
       }
@@ -603,4 +746,171 @@ class XlsxReader {
             : n;
     }
   }
+}
+
+/// Layouts de planilha oferecidos para download.
+enum ImportLayout {
+  general(
+    'Geral',
+    'geral',
+    'Todas as colunas: data, conta ou cartão, parcelas, projeto e status.',
+  ),
+  card(
+    'Um cartão',
+    'cartao',
+    'Compras de um cartão. Informe a fatura (mm/aaaa) se quiser escolher em '
+        'qual fatura cada compra entra.',
+  ),
+  account(
+    'Uma conta',
+    'conta',
+    'Despesas de uma conta (Conta X, Conta Y…), com vencimento opcional.',
+  ),
+  daily(
+    'Por dia',
+    'por-dia',
+    'Um diário de gastos: data, descrição, valor e com o que pagou.',
+  ),
+  yearly(
+    'Ano inteiro (mês a mês)',
+    'ano',
+    'Uma linha por despesa e uma coluna por mês (Jan a Dez): importa o ano '
+        'todo de uma vez.',
+  ),
+  other(
+    'Despesas diversas',
+    'outras-despesas',
+    'Vai para Outras despesas, com o percentual de cada pessoa.',
+  ),
+  shared(
+    'Compartilhada',
+    'compartilhada',
+    'Despesas divididas com um grupo, com o percentual de cada participante.',
+  );
+
+  final String label;
+  final String slug;
+  final String hint;
+  const ImportLayout(this.label, this.slug, this.hint);
+}
+
+enum _TplKind { column, percent, month }
+
+/// Uma coluna do modelo.
+class _TplCol {
+  final _TplKind kind;
+  final ImportColumn? column;
+  final String person;
+  final int monthIndex;
+  const _TplCol._(
+    this.kind, {
+    this.column,
+    this.person = '',
+    this.monthIndex = 0,
+  });
+
+  factory _TplCol.of(ImportColumn c) => _TplCol._(_TplKind.column, column: c);
+  factory _TplCol.percent(String name) =>
+      _TplCol._(_TplKind.percent, person: name);
+  factory _TplCol.month(int m) => _TplCol._(_TplKind.month, monthIndex: m);
+
+  static const _months = [
+    'Jan',
+    'Fev',
+    'Mar',
+    'Abr',
+    'Mai',
+    'Jun',
+    'Jul',
+    'Ago',
+    'Set',
+    'Out',
+    'Nov',
+    'Dez',
+  ];
+
+  String get header => switch (kind) {
+    _TplKind.column => column!.header,
+    _TplKind.percent => '% $person',
+    _TplKind.month => _months[monthIndex - 1],
+  };
+
+  bool required(ImportLayout layout) => switch (kind) {
+    _TplKind.month => true,
+    _TplKind.percent => false,
+    _TplKind.column => switch (column!) {
+      ImportColumn.description => true,
+      ImportColumn.date => layout != ImportLayout.other,
+      ImportColumn.amount => true,
+      ImportColumn.month => layout == ImportLayout.other,
+      ImportColumn.payWith =>
+        layout == ImportLayout.daily || layout == ImportLayout.yearly,
+      _ => false,
+    },
+  };
+
+  double get width => switch (kind) {
+    _TplKind.month => 11,
+    _TplKind.percent => 12,
+    _TplKind.column => switch (column!) {
+      ImportColumn.description || ImportColumn.notes => 34,
+      ImportColumn.category => 26,
+      ImportColumn.account ||
+      ImportColumn.card ||
+      ImportColumn.payWith ||
+      ImportColumn.project => 22,
+      ImportColumn.installments || ImportColumn.day => 10,
+      _ => 13,
+    },
+  };
+
+  CellStyle? get style => switch (kind) {
+    _TplKind.month => SpreadsheetIO._moneyStyle,
+    _ => null,
+  };
+
+  String get help => switch (kind) {
+    _TplKind.percent => 'Percentual de $person (ex.: 40 ou 40%). Vazio = 0.',
+    _TplKind.month => 'Valor do mês.',
+    _TplKind.column => switch (column!) {
+      ImportColumn.date =>
+        'Data da compra/pagamento, no formato dd/mm/aaaa. No cartão, a fatura '
+            'é definida pelo fechamento do cartão (ou pela coluna Fatura).',
+      ImportColumn.description =>
+        'Texto livre. Ex.: Supermercado, Conta de luz.',
+      ImportColumn.amount =>
+        'Valor em reais, ex.: 1234,56. Negativos são aceitos (o sinal é '
+            'ignorado). Se for parcelado, informe o valor TOTAL da compra.',
+      ImportColumn.category =>
+        'Nome da categoria ou "Categoria > Subcategoria" (veja a aba Listas). '
+            'Se não existir, será criada (opção na tela de importação). '
+            'Vazio = Outras despesas.',
+      ImportColumn.account =>
+        'Nome da conta, exatamente como cadastrada no app. Preencha Conta OU '
+            'Cartão. Se ambos ficarem vazios, é usada a conta ou cartão padrão '
+            'escolhido na importação.',
+      ImportColumn.card =>
+        'Nome do cartão (ou os 4 últimos dígitos), como cadastrado no app.',
+      ImportColumn.payWith =>
+        'Nome do cartão ou da conta usada no pagamento (veja a aba Listas).',
+      ImportColumn.installments =>
+        'Número de parcelas (2 a 120). Vazio ou 1 = à vista. As parcelas são '
+            'geradas como em uma compra parcelada.',
+      ImportColumn.project => 'Nome de um projeto existente (opcional).',
+      ImportColumn.status =>
+        'Concluída, Pendente, Planejada ou Cancelada. Vazio = Concluída (ou '
+            'Planejada se a data for futura, em conta).',
+      ImportColumn.notes => 'Texto livre (opcional).',
+      ImportColumn.invoice =>
+        'Opcional. Mês da fatura (mm/aaaa, ex.: 12/2026). Se preenchido, a '
+            'compra entra nessa fatura; sem Data, usa o último dia de compra '
+            'dela.',
+      ImportColumn.dueDate =>
+        'Opcional. Data de vencimento (dd/mm/aaaa) ou só o dia (ex.: 10).',
+      ImportColumn.month => 'Mês de referência (mm/aaaa, ex.: 12/2026).',
+      ImportColumn.group => 'Nome do grupo compartilhado.',
+      ImportColumn.day =>
+        'Dia do mês em que a despesa acontece (1 a 31). Vazio = dia 1.',
+    },
+  };
 }

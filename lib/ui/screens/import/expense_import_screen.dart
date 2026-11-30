@@ -4,17 +4,30 @@ import 'package:provider/provider.dart';
 
 import '../../../core/dates.dart';
 import '../../../data/spreadsheet_io.dart';
+import '../../../domain/engine/billing_cycle.dart';
 import '../../../domain/import/expense_import.dart';
+import '../../../domain/models/shared.dart';
 import '../../../state/finance_controller.dart';
+import '../../../state/shared_controller.dart';
 import '../../app_shell.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
+import '../cards/invoice_details_screen.dart';
 
 enum _RowFilter { all, selected, issues }
 
+SharedController? _sharedOf(BuildContext context) {
+  try {
+    return Provider.of<SharedController>(context, listen: false);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Importação de despesas em massa a partir de uma planilha (.xlsx/.csv):
-/// baixar o modelo → selecionar o arquivo → conferir a prévia → importar.
+/// baixar um modelo (vários layouts) → selecionar o arquivo → conferir a
+/// prévia → importar como Despesas, Outras despesas ou Compartilhadas.
 class ExpenseImportScreen extends StatefulWidget {
   const ExpenseImportScreen({super.key});
 
@@ -26,8 +39,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
   String? fileName;
   ExpenseSheetParseResult? parsed;
   ExpenseImportPlan? plan;
-  String? defaultAccountId;
-  bool createMissingCategories = true;
+  ExpenseImportOptions options = const ExpenseImportOptions();
 
   /// Seleções feitas pelo usuário (linha → marcada), preservadas quando as
   /// opções mudam e a prévia é recalculada.
@@ -39,8 +51,12 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
   void initState() {
     super.initState();
     final fc = context.read<FinanceController>();
-    defaultAccountId = fc.activeAccounts.firstOrNull?.id;
+    options = ExpenseImportOptions(
+      defaultAccountId: fc.activeAccounts.firstOrNull?.id,
+    );
   }
+
+  List<ShareGroup> get _groups => _sharedOf(context)?.groups ?? const [];
 
   void _replan() {
     final p = parsed;
@@ -49,31 +65,56 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
       return;
     }
     final fc = context.read<FinanceController>();
+    final shared = _sharedOf(context);
     final newPlan = ExpenseImportPlanner.plan(
       p.rows,
       fc.data,
-      ExpenseImportOptions(
-        defaultAccountId: defaultAccountId,
-        createMissingCategories: createMissingCategories,
-      ),
+      options,
       today: fc.engine.today,
       rules: fc.categoryRules,
+      people: fc.people,
+      otherEntries: fc.otherEntries,
+      groups: _groups,
+      sharedUserId: shared?.me ?? '',
     );
     for (final i in newPlan.items) {
-      final o = overrides[i.row.line];
+      final o = overrides[i.row.key];
       if (o != null && i.isValid) i.selected = o;
     }
     plan = newPlan;
   }
 
+  void _setOptions(ExpenseImportOptions o) => setState(() {
+    options = o;
+    _replan();
+  });
+
   Future<void> _downloadTemplate() async {
     final fc = context.read<FinanceController>();
+    final req = await showDialog<_TemplateRequest>(
+      context: context,
+      builder: (_) => _TemplateDialog(
+        fc: fc,
+        groups: _groups,
+        me: _sharedOf(context)?.me ?? '',
+      ),
+    );
+    if (req == null || !mounted) return;
     setState(() => busy = true);
     try {
-      final bytes = SpreadsheetIO.buildTemplate(fc.data);
+      final bytes = SpreadsheetIO.buildTemplate(
+        fc.data,
+        today: fc.engine.today,
+        layout: req.layout,
+        cardId: req.cardId,
+        accountId: req.accountId,
+        year: req.year,
+        groupName: req.groupName,
+        people: req.people,
+      );
       final uri = await FilePicker.saveFile(
         dialogTitle: 'Salvar modelo de importação',
-        fileName: SpreadsheetIO.templateFileName,
+        fileName: SpreadsheetIO.templateFileFor(req.layout),
         bytes: bytes,
         mimeType:
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -102,13 +143,27 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
         type: FileType.custom,
         allowedExtensions: const ['xlsx', 'csv'],
       );
-      if (file == null) return;
+      if (file == null || !mounted) return;
       final bytes = await file.xFile.readAsBytes();
       final rows = SpreadsheetIO.readTable(bytes, file.name);
+      if (!mounted) return;
+      final fc = context.read<FinanceController>();
       overrides.clear();
       filter = _RowFilter.all;
       fileName = file.name;
-      parsed = ExpenseSheetParser.parse(rows);
+      parsed = ExpenseSheetParser.parse(rows, today: fc.engine.today);
+      if (parsed!.fatalError == null) {
+        options = ExpenseImportOptions.fromSheet(
+          parsed!,
+          fc.data,
+          groups: _groups,
+          fallback: ExpenseImportOptions(
+            defaultAccountId: fc.activeAccounts.firstOrNull?.id,
+            dateIsInvoiceMonth: options.dateIsInvoiceMonth,
+            createMissingCategories: options.createMissingCategories,
+          ),
+        );
+      }
       _replan();
     } on FormatException catch (e) {
       fileName = null;
@@ -133,37 +188,40 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
     if (p == null) return;
     final count = p.selected.length;
     final newCats = p.newCategoryNames;
+    final newPeople = p.newPeopleNames;
+    final where = switch (p.target) {
+      ImportTarget.expenses => '',
+      ImportTarget.other => ' em Outras despesas',
+      ImportTarget.shared => ' como compartilhadas',
+    };
     final ok = await confirmDialog(
       context,
-      title: 'Importar $count ${count == 1 ? 'despesa' : 'despesas'}?',
+      title: 'Importar $count ${count == 1 ? 'despesa' : 'despesas'}$where?',
       message:
           'Total de ${p.selectedTotal.format()}.'
           '${newCats.isEmpty ? '' : '\nCategorias novas: ${newCats.join(', ')}.'}'
+          '${newPeople.isEmpty ? '' : '\nPessoas novas: ${newPeople.join(', ')}.'}'
           '\nVocê pode editar ou excluir os lançamentos depois.',
       confirm: 'Importar',
     );
     if (!ok || !mounted) return;
     setState(() => busy = true);
     final fc = context.read<FinanceController>();
-    final messenger = ScaffoldMessenger.of(context);
+    final shared = _sharedOf(context);
     try {
-      final batch = await fc.importExpenses(p);
-      if (!mounted) return;
-      // Aberta pelo menu lateral não há para onde voltar: vai às Transações.
-      final nav = Navigator.of(context);
-      if (nav.canPop()) {
-        nav.pop();
+      final ExpenseImportBatch batch;
+      var shareErrors = <String>[];
+      if (p.target == ImportTarget.other) {
+        batch = await fc.importOtherEntries(p);
       } else {
-        AppShell.goTo(context, 'transactions');
+        batch = await fc.importExpenses(p);
+        if (p.target == ImportTarget.shared && shared != null) {
+          shareErrors = await _share(shared, batch);
+        }
       }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '${batch.rowCount} ${batch.rowCount == 1 ? 'despesa importada' : 'despesas importadas'}'
-            '${batch.groups.isEmpty ? '' : ' (${batch.groups.length} parceladas)'}',
-          ),
-        ),
-      );
+      if (!mounted) return;
+      setState(() => busy = false);
+      await _showSummary(fc, batch, p.target, shareErrors);
     } catch (e) {
       if (mounted) {
         setState(() => busy = false);
@@ -173,6 +231,169 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
           error: true,
         );
       }
+    }
+  }
+
+  /// Compartilha cada lançamento importado no grupo da sua linha.
+  Future<List<String>> _share(
+    SharedController shared,
+    ExpenseImportBatch batch,
+  ) async {
+    final errors = <String>[];
+    for (final (tx, item) in batch.shares) {
+      final g = shared.group(item.groupId);
+      final cat = g?.category(item.shareCategoryId);
+      if (g == null || cat == null) {
+        errors.add('${tx.description}: grupo não encontrado');
+        continue;
+      }
+      try {
+        await shared.shareTransaction(
+          tx,
+          group: g,
+          category: cat,
+          override: item.shareOverride,
+        );
+      } catch (e) {
+        errors.add('${tx.description}: ${e is ArgumentError ? e.message : e}');
+      }
+    }
+    return errors;
+  }
+
+  /// Onde as despesas foram parar (cartões e faturas, contas e meses).
+  Future<void> _showSummary(
+    FinanceController fc,
+    ExpenseImportBatch batch,
+    ImportTarget target,
+    List<String> shareErrors,
+  ) async {
+    final data = fc.data;
+    final lines = <String>[];
+    final invoiceLinks = <(String, YearMonth, String)>[];
+    String range(List<YearMonth> ms) {
+      ms.sort();
+      return ms.first == ms.last
+          ? ms.first.shortLabel
+          : '${ms.first.shortLabel} a ${ms.last.shortLabel}';
+    }
+
+    if (target == ImportTarget.other) {
+      final months = [for (final e in batch.otherEntries) e.month];
+      lines.add(
+        '${batch.otherEntries.length} em Outras despesas · ${range(months)}',
+      );
+    } else {
+      final byCard = <String, List<YearMonth>>{};
+      final byAccount = <String, List<YearMonth>>{};
+      for (final t in batch.transactions) {
+        final card = data.cardById[t.cardId];
+        if (card != null) {
+          byCard
+              .putIfAbsent(card.id, () => [])
+              .add(BillingCycle.invoiceForTransaction(card, t));
+        } else if (t.accountId != null) {
+          byAccount
+              .putIfAbsent(t.accountId!, () => [])
+              .add(YearMonth.of(t.date));
+        }
+      }
+      for (final e in byCard.entries) {
+        final card = data.cardById[e.key]!;
+        final n = e.value.length;
+        final first = ([...e.value]..sort()).first;
+        lines.add(
+          '${card.name}: $n ${n == 1 ? 'compra' : 'compras'} · '
+          '${e.value.toSet().length == 1 ? 'fatura' : 'faturas'} ${range(e.value)}',
+        );
+        invoiceLinks.add((card.id, first, card.name));
+      }
+      for (final e in byAccount.entries) {
+        final n = e.value.length;
+        lines.add(
+          '${data.accountById[e.key]?.name ?? 'Conta'}: $n '
+          '${n == 1 ? 'despesa' : 'despesas'} · ${range(e.value)}',
+        );
+      }
+      if (target == ImportTarget.shared) {
+        final ok = batch.shares.length - shareErrors.length;
+        lines.add(
+          '$ok ${ok == 1 ? 'compartilhada' : 'compartilhadas'} no grupo',
+        );
+      }
+    }
+    if (!mounted) return;
+    final open = await showDialog<(String, YearMonth, String)>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          '${batch.rowCount} ${batch.rowCount == 1 ? 'despesa importada' : 'despesas importadas'}',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final l in lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('• $l'),
+                ),
+              if (invoiceLinks.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Compras no cartão aparecem na fatura do mês acima (em '
+                    'Faturas, escolha o mês no filtro).',
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.fin.subtle,
+                    ),
+                  ),
+                ),
+              for (final e in shareErrors.take(5))
+                _Issue(e, Icons.error_outline, context.colors.error),
+              if (shareErrors.length > 5)
+                Text('… e mais ${shareErrors.length - 5} com erro'),
+            ],
+          ),
+        ),
+        actions: [
+          for (final l in invoiceLinks.take(2))
+            TextButton(
+              onPressed: () => Navigator.pop(context, l),
+              child: Text('Abrir fatura ${l.$2.shortLabel}'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    if (open != null) {
+      nav.pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => InvoiceDetailsScreen(cardId: open.$1, month: open.$2),
+        ),
+      );
+      return;
+    }
+    // Aberta pelo menu lateral não há para onde voltar.
+    if (nav.canPop()) {
+      nav.pop();
+    } else {
+      AppShell.goTo(
+        context,
+        target == ImportTarget.other
+            ? 'other-entries'
+            : target == ImportTarget.shared
+            ? 'shared'
+            : invoiceLinks.isNotEmpty
+            ? 'invoices'
+            : 'transactions',
+      );
     }
   }
 
@@ -285,9 +506,11 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
             children: [
               step(
                 1,
-                'Baixe o modelo',
-                'Planilha .xlsx com listas suspensas das suas categorias, '
-                    'contas, cartões e projetos, além de instruções e exemplos.',
+                'Baixe um modelo',
+                'Escolha o layout: geral, um cartão, uma conta, por dia, ano '
+                    'inteiro (mês a mês), despesas diversas ou compartilhada '
+                    '(com o % de cada um). A planilha vem com listas das suas '
+                    'categorias, contas e cartões, instruções e exemplos.',
                 Align(
                   alignment: Alignment.centerLeft,
                   child: FilledButton.tonalIcon(
@@ -300,15 +523,15 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
               step(
                 2,
                 'Preencha uma despesa por linha',
-                'Na aba "Despesas": Data, Descrição e Valor são obrigatórios. '
-                    'Informe Conta ou Cartão; para compras parceladas, o valor '
-                    'total e o número de parcelas.',
+                'Na aba "Despesas", abaixo do cabeçalho. As linhas de '
+                    'configuração no topo (cartão, conta, grupo, ano) valem '
+                    'para todas as linhas.',
               ),
               step(
                 3,
                 'Selecione o arquivo e confira',
-                'Aceita .xlsx ou .csv. Você revisa cada linha antes de gravar: '
-                    'erros são apontados e possíveis duplicadas vêm desmarcadas.',
+                'Aceita .xlsx ou .csv. Você revisa cada linha antes de gravar '
+                    'e vê em qual fatura cada compra no cartão vai entrar.',
                 Align(
                   alignment: Alignment.centerLeft,
                   child: FilledButton.icon(
@@ -323,26 +546,27 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
         ),
         const SizedBox(height: 8),
         SectionCard(
-          title: 'Colunas',
+          title: 'Layouts',
           child: Column(
             children: [
-              for (final c in ImportColumn.values)
+              for (final l in ImportLayout.values)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(
-                        width: 110,
+                        width: 140,
                         child: Text(
-                          c.header,
+                          l.label,
                           style: context.text.bodyMedium?.copyWith(
-                            fontWeight: c.required ? FontWeight.w600 : null,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                       Expanded(
                         child: Text(
-                          _columnHint(c),
+                          l.hint,
                           style: context.text.bodySmall?.copyWith(
                             color: context.fin.subtle,
                           ),
@@ -357,19 +581,6 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
       ],
     );
   }
-
-  static String _columnHint(ImportColumn c) => switch (c) {
-    ImportColumn.date => 'Obrigatória · dd/mm/aaaa',
-    ImportColumn.description => 'Obrigatória',
-    ImportColumn.amount => 'Obrigatória · ex.: 1.234,56',
-    ImportColumn.category => 'Nome ou "Categoria > Subcategoria"',
-    ImportColumn.account => 'Nome da conta (ou use a conta padrão)',
-    ImportColumn.card => 'Nome do cartão ou 4 últimos dígitos',
-    ImportColumn.installments => 'Número de parcelas (vazio = à vista)',
-    ImportColumn.project => 'Nome do projeto',
-    ImportColumn.status => 'Concluída, Pendente, Planejada ou Cancelada',
-    ImportColumn.notes => 'Texto livre',
-  };
 
   // ---------------------------------------------------------------------------
   // Passo 2: prévia
@@ -391,6 +602,16 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
     final selectable = p.valid.toList();
     final allSelected =
         selectable.isNotEmpty && selectable.every((i) => i.selected);
+    final target = options.target;
+    final groups = _groups;
+    final usesCard =
+        target != ImportTarget.other &&
+        (options.defaultCardId != null || p.items.any((i) => i.cardId != null));
+    final sourceValue = options.defaultCardId != null
+        ? 'card:${options.defaultCardId}'
+        : options.defaultAccountId != null
+        ? 'acc:${options.defaultAccountId}'
+        : null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -405,7 +626,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
                 runSpacing: 8,
                 children: [
                   Pill(
-                    '${p.items.length} ${p.items.length == 1 ? 'linha' : 'linhas'}',
+                    '${p.items.length} ${p.items.length == 1 ? 'despesa' : 'despesas'}',
                     color: context.colors.primary,
                     icon: Icons.table_rows_outlined,
                   ),
@@ -426,13 +647,19 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
                       color: context.fin.warning,
                       icon: Icons.content_copy,
                     ),
+                  if (parsed!.monthly)
+                    Pill(
+                      'Mês a mês',
+                      color: context.colors.secondary,
+                      icon: Icons.calendar_view_month,
+                    ),
                 ],
               ),
               if (p.items.isEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Nenhuma despesa encontrada. Preencha a aba "Despesas" a '
-                  'partir da linha 2.',
+                  'Nenhuma despesa encontrada. Preencha a aba "Despesas" '
+                  'abaixo do cabeçalho.',
                   style: context.text.bodyMedium,
                 ),
               ],
@@ -446,36 +673,114 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
                 ),
               ],
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
-                initialValue: defaultAccountId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Conta padrão (linhas sem conta e sem cartão)',
-                ),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('Nenhuma')),
-                  for (final a in fc.activeAccounts)
-                    DropdownMenuItem(value: a.id, child: Text(a.name)),
+              Text('Importar como', style: context.text.labelLarge),
+              const SizedBox(height: 6),
+              SegmentedButton<ImportTarget>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final t in ImportTarget.values)
+                    ButtonSegment(value: t, label: Text(t.label)),
                 ],
-                onChanged: (v) => setState(() {
-                  defaultAccountId = v;
-                  _replan();
-                }),
+                selected: {target},
+                onSelectionChanged: (s) =>
+                    _setOptions(options.copyWith(target: s.first)),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Criar categorias que não existem'),
-                subtitle: Text(
-                  newCats.isEmpty
-                      ? 'Se desligado, essas linhas vão para "Outras despesas"'
-                      : 'Serão criadas: ${newCats.join(', ')}',
+              const SizedBox(height: 4),
+              Text(
+                target.hint,
+                style: context.text.bodySmall?.copyWith(
+                  color: context.fin.subtle,
                 ),
-                value: createMissingCategories,
-                onChanged: (v) => setState(() {
-                  createMissingCategories = v;
-                  _replan();
-                }),
               ),
+              const SizedBox(height: 12),
+              if (target != ImportTarget.other)
+                DropdownButtonFormField<String?>(
+                  initialValue: sourceValue,
+                  key: ValueKey('src-$sourceValue'),
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Cartão ou conta (linhas sem conta e sem cartão)',
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Nenhum')),
+                    for (final c in fc.data.cards.where((c) => c.active))
+                      DropdownMenuItem(
+                        value: 'card:${c.id}',
+                        child: Text('Cartão · ${c.name}'),
+                      ),
+                    for (final a in fc.activeAccounts)
+                      DropdownMenuItem(
+                        value: 'acc:${a.id}',
+                        child: Text('Conta · ${a.name}'),
+                      ),
+                  ],
+                  onChanged: (v) => _setOptions(
+                    options.copyWith(
+                      defaultCardId: v != null && v.startsWith('card:')
+                          ? v.substring(5)
+                          : null,
+                      defaultAccountId: v != null && v.startsWith('acc:')
+                          ? v.substring(4)
+                          : null,
+                    ),
+                  ),
+                ),
+              if (target == ImportTarget.shared) ...[
+                const SizedBox(height: 8),
+                if (groups.isEmpty)
+                  _Banner(
+                    icon: Icons.group_off_outlined,
+                    color: context.fin.warning,
+                    text:
+                        'Compartilhadas precisam do login na nuvem e de um '
+                        'grupo. Crie o grupo em Compartilhadas.',
+                  )
+                else
+                  DropdownButtonFormField<String?>(
+                    initialValue: options.defaultGroupId,
+                    key: ValueKey('grp-${options.defaultGroupId}'),
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Grupo (linhas sem a coluna Grupo)',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('Escolha…'),
+                      ),
+                      for (final g in groups)
+                        DropdownMenuItem(value: g.id, child: Text(g.name)),
+                    ],
+                    onChanged: (v) =>
+                        _setOptions(options.copyWith(defaultGroupId: v)),
+                  ),
+              ],
+              if (usesCard)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('No cartão, a Data é o mês da fatura'),
+                  subtitle: const Text(
+                    'Ex.: 01/12 = fatura de dezembro. A compra é lançada no '
+                    'último dia que ainda entra nessa fatura.',
+                  ),
+                  value: options.dateIsInvoiceMonth,
+                  onChanged: (v) =>
+                      _setOptions(options.copyWith(dateIsInvoiceMonth: v)),
+                ),
+              if (target != ImportTarget.other)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Criar categorias que não existem'),
+                  subtitle: Text(
+                    newCats.isEmpty
+                        ? 'Se desligado, essas linhas vão para "Outras despesas"'
+                        : 'Serão criadas: ${newCats.join(', ')}',
+                  ),
+                  value: options.createMissingCategories,
+                  onChanged: (v) =>
+                      _setOptions(options.copyWith(createMissingCategories: v)),
+                ),
             ],
           ),
         ),
@@ -501,7 +806,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
                 onPressed: () => setState(() {
                   for (final i in selectable) {
                     i.selected = !allSelected;
-                    overrides[i.row.line] = !allSelected;
+                    overrides[i.row.key] = !allSelected;
                   }
                 }),
                 child: Text(allSelected ? 'Desmarcar todas' : 'Marcar todas'),
@@ -513,10 +818,11 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
           _RowTile(
             item: i,
             fc: fc,
+            groups: groups,
             onChanged: (v) {
               setState(() {
                 i.selected = v;
-                overrides[i.row.line] = v;
+                overrides[i.row.key] = v;
               });
             },
           ),
@@ -525,13 +831,213 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Escolha do layout do modelo
+
+class _TemplateRequest {
+  final ImportLayout layout;
+  final String? cardId;
+  final String? accountId;
+  final int? year;
+  final String groupName;
+  final List<String> people;
+  const _TemplateRequest(
+    this.layout, {
+    this.cardId,
+    this.accountId,
+    this.year,
+    this.groupName = '',
+    this.people = const [],
+  });
+}
+
+class _TemplateDialog extends StatefulWidget {
+  final FinanceController fc;
+  final List<ShareGroup> groups;
+  final String me;
+  const _TemplateDialog({
+    required this.fc,
+    required this.groups,
+    required this.me,
+  });
+
+  @override
+  State<_TemplateDialog> createState() => _TemplateDialogState();
+}
+
+class _TemplateDialogState extends State<_TemplateDialog> {
+  ImportLayout layout = ImportLayout.general;
+  String? cardId;
+  String? accountId;
+  String? groupId;
+  late int year;
+
+  @override
+  void initState() {
+    super.initState();
+    final fc = widget.fc;
+    cardId = fc.data.cards.where((c) => c.active).firstOrNull?.id;
+    accountId = fc.activeAccounts.firstOrNull?.id;
+    groupId = widget.groups.firstOrNull?.id;
+    year = fc.engine.today.year;
+  }
+
+  _TemplateRequest _request() {
+    final fc = widget.fc;
+    switch (layout) {
+      case ImportLayout.other:
+        final people = [...fc.people]
+          ..sort((a, b) => (b.isMe ? 1 : 0) - (a.isMe ? 1 : 0));
+        return _TemplateRequest(
+          layout,
+          people: [for (final p in people) p.name],
+        );
+      case ImportLayout.shared:
+        final g = widget.groups.where((g) => g.id == groupId).firstOrNull;
+        return _TemplateRequest(
+          layout,
+          groupName: g?.name ?? '',
+          people: g == null
+              ? const []
+              : [
+                  for (final id in g.splitIds)
+                    id == widget.me ? 'Eu' : g.nameOf(id),
+                ],
+        );
+      default:
+        return _TemplateRequest(
+          layout,
+          cardId: cardId,
+          accountId: accountId,
+          year: year,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fc = widget.fc;
+    final cards = fc.data.cards.where((c) => c.active).toList();
+    final accounts = fc.activeAccounts;
+    return AlertDialog(
+      title: const Text('Baixar modelo'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RadioGroup<ImportLayout>(
+                groupValue: layout,
+                onChanged: (v) => setState(() => layout = v ?? layout),
+                child: Column(
+                  children: [
+                    for (final l in ImportLayout.values)
+                      RadioListTile<ImportLayout>(
+                        value: l,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l.label),
+                        subtitle: Text(l.hint),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (layout == ImportLayout.card)
+                DropdownButtonFormField<String?>(
+                  initialValue: cardId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Cartão'),
+                  items: [
+                    for (final c in cards)
+                      DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  ],
+                  onChanged: (v) => setState(() => cardId = v),
+                ),
+              if (layout == ImportLayout.account)
+                DropdownButtonFormField<String?>(
+                  initialValue: accountId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Conta'),
+                  items: [
+                    for (final a in accounts)
+                      DropdownMenuItem(value: a.id, child: Text(a.name)),
+                  ],
+                  onChanged: (v) => setState(() => accountId = v),
+                ),
+              if (layout == ImportLayout.yearly)
+                DropdownButtonFormField<int>(
+                  initialValue: year,
+                  decoration: const InputDecoration(labelText: 'Ano'),
+                  items: [
+                    for (
+                      var y = fc.engine.today.year - 1;
+                      y <= fc.engine.today.year + 2;
+                      y++
+                    )
+                      DropdownMenuItem(value: y, child: Text('$y')),
+                  ],
+                  onChanged: (v) => setState(() => year = v ?? year),
+                ),
+              if (layout == ImportLayout.shared)
+                widget.groups.isEmpty
+                    ? Text(
+                        'Você ainda não tem grupo compartilhado (precisa do '
+                        'login na nuvem). O modelo virá com "% Eu" e '
+                        '"% Pessoa 2" para você ajustar.',
+                        style: context.text.bodySmall,
+                      )
+                    : DropdownButtonFormField<String?>(
+                        initialValue: groupId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Grupo'),
+                        items: [
+                          for (final g in widget.groups)
+                            DropdownMenuItem(value: g.id, child: Text(g.name)),
+                        ],
+                        onChanged: (v) => setState(() => groupId = v),
+                      ),
+              if (layout == ImportLayout.other)
+                Text(
+                  fc.people.isEmpty
+                      ? 'O modelo virá com "% Eu" e "% Pessoa 2"; nomes novos '
+                            'são cadastrados em Pessoas ao importar.'
+                      : 'Uma coluna de % para cada pessoa cadastrada '
+                            '(${fc.people.map((p) => p.name).join(', ')}).',
+                  style: context.text.bodySmall,
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, _request()),
+          icon: const Icon(Icons.file_download_outlined),
+          label: const Text('Baixar'),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+
 class _RowTile extends StatelessWidget {
   final ExpenseImportItem item;
   final FinanceController fc;
+  final List<ShareGroup> groups;
   final ValueChanged<bool> onChanged;
   const _RowTile({
     required this.item,
     required this.fc,
+    required this.groups,
     required this.onChanged,
   });
 
@@ -539,23 +1045,47 @@ class _RowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = item.row;
     final data = fc.data;
-    final category = item.newCategoryName != null
+    final isOther =
+        item.month != null && item.cardId == null && item.accountId == null;
+    final category = isOther
+        ? null
+        : item.newCategoryName != null
         ? '${item.newCategoryName} (nova)'
         : data.categoryById[item.categoryId]?.name ?? 'Sem categoria';
     final where = item.cardId != null
         ? data.cardById[item.cardId]?.name
         : data.accountById[item.accountId]?.name;
     final meta = [
-      if (r.date != null) Dates.format(r.date!),
-      category,
+      if (isOther)
+        'Mês ${item.month!.shortLabel}'
+      else if (item.date != null)
+        Dates.format(item.date!),
+      ?category,
       ?where,
       if (r.installments > 1)
         '${r.installments}x de ${r.amount == null ? '?' : r.amount!.split(r.installments).first.format()}',
-      if (item.isValid) item.status.label,
+      if (item.isValid && !isOther) item.status.label,
     ].join(' · ');
-    final invoice = item.isValid && item.cardId != null
-        ? fc.invoiceHint(item.cardId, r.date!)
+    final card = data.cardById[item.cardId];
+    final invoice = item.isValid && card != null && item.invoice != null
+        ? 'Fatura ${item.invoice!.shortLabel} · vence '
+              '${Dates.format(BillingCycle.dueDate(card, item.invoice!))}'
         : null;
+    String pct(num v) =>
+        '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1).replaceAll('.', ',')}%';
+    String? split;
+    if (item.personPercents.isNotEmpty) {
+      split = [
+        for (final e in item.personPercents.entries)
+          '${e.key.startsWith('new:') ? e.key.substring(4) : fc.personById(e.key)?.name ?? '?'} ${pct(e.value)}',
+      ].join(' · ');
+    } else if (item.groupId != null) {
+      final g = groups.where((g) => g.id == item.groupId).firstOrNull;
+      final o = item.shareOverride;
+      split =
+          '${g?.name ?? 'Grupo'}: '
+          '${o == null ? 'divisão padrão' : [for (final e in o.entries) '${g?.nameOf(e.key) ?? '?'} ${pct(e.value / 100)}'].join(' · ')}';
+    }
     final small = context.text.bodySmall;
 
     return Card(
@@ -600,12 +1130,20 @@ class _RowTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Linha ${r.line} · $meta',
+                      '${r.lineLabel} · $meta',
                       style: small?.copyWith(color: context.fin.subtle),
                     ),
                     if (invoice != null)
                       Text(
                         invoice,
+                        style: small?.copyWith(
+                          color: context.colors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    if (split != null)
+                      Text(
+                        split,
                         style: small?.copyWith(color: context.fin.subtle),
                       ),
                     for (final e in item.errors)

@@ -96,10 +96,25 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   ViewMode view = ViewMode.grid;
   final expanded = <String>{};
 
-  /// Faturas disponíveis de cada cartão: 6 meses para trás e 3 à frente.
-  static List<YearMonth> _window(CreditCard card, DateTime today) {
+  /// Faturas disponíveis de cada cartão: 6 meses para trás e 3 à frente —
+  /// ou até a última fatura com compras lançadas (ex.: parcelas e compras
+  /// importadas para os próximos meses), no máximo 36 meses à frente.
+  static List<YearMonth> _window(
+    CreditCard card,
+    DateTime today,
+    FinanceData data,
+  ) {
     final cur = BillingCycle.currentInvoice(card, today);
-    return [for (var i = -6; i <= 3; i++) cur.add(i)];
+    var last = cur.add(3);
+    final limit = cur.add(36);
+    for (final t in data.transactions) {
+      if (t.cardId != card.id || t.status == TransactionStatus.cancelled) {
+        continue;
+      }
+      final m = BillingCycle.invoiceForTransaction(card, t);
+      if (m.compareTo(last) > 0) last = m.compareTo(limit) > 0 ? limit : m;
+    }
+    return [for (var m = cur.add(-6); m.compareTo(last) <= 0; m = m.next) m];
   }
 
   Set<YearMonth> _defaultMonths(DateTime today) => {YearMonth.of(today)};
@@ -186,7 +201,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
         YearMonth.of(BillingCycle.dueDate(c, m));
     final allMonths = {
       for (final c in cards)
-        for (final m in _window(c, e.today)) dueMonth(c, m),
+        for (final m in _window(c, e.today, fc.data)) dueMonth(c, m),
     }.toList()..sort();
     final shownCards = cards
         .where((c) => cardFilter.isEmpty || cardFilter.contains(c.id))
@@ -194,7 +209,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     final rows =
         [
               for (final card in shownCards)
-                for (final m in _window(card, e.today))
+                for (final m in _window(card, e.today, fc.data))
                   if (months.isEmpty || months.contains(dueMonth(card, m)))
                     _Summary.of(e, e.invoice(card, m)),
             ]
