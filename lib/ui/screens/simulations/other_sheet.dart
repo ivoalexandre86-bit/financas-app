@@ -76,9 +76,8 @@ class _OtherSheetState extends State<OtherSheet> {
         final cat = meta?.expense.categoryName ?? 'Outras despesas';
         final r = rows['cat:$cat'] ??= SheetRow('cat:$cat', cat, mine: true);
         r.add(e.month, e.amount, null, e);
-        final rec = meta?.expense.recurrenceId;
         final c = r.child(
-          rec != null ? 'shr:$rec' : e.seriesId ?? e.id,
+          x.rowKeyOf(e),
           e.description,
           mine: true,
           detail: meta != null
@@ -103,9 +102,8 @@ class _OtherSheetState extends State<OtherSheet> {
             mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           r.add(e.month, s.owed, s.paid, e);
-          final rec = x.meta(e)?.expense.recurrenceId;
           final c = r.child(
-            rec != null ? 'shr:$rec' : e.seriesId ?? e.id,
+            x.rowKeyOf(e),
             e.description,
             mine: r.mine,
             detail: e.inSeries ? e.seriesKind!.label : null,
@@ -116,13 +114,12 @@ class _OtherSheetState extends State<OtherSheet> {
     } else {
       for (final e in live) {
         final meta = x.meta(e);
-        final rec = meta?.expense.recurrenceId;
-        final key = rec != null ? 'shr:$rec' : e.seriesId ?? e.id;
+        final key = x.rowKeyOf(e);
         final r = rows[key] ??= SheetRow(
           key,
           e.description,
           detail: meta != null
-              ? 'Compartilhada · ${meta.groupName}'
+              ? ['Compartilhada', ?meta.seriesLabel, meta.groupName].join(' · ')
               : e.inSeries
               ? '${e.seriesKind!.label} · ${e.seriesCount}×'
               : null,

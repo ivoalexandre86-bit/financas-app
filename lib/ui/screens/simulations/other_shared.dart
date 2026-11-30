@@ -37,6 +37,13 @@ class SharedRowMeta {
   final PayStatus status;
   final String payerName;
 
+  /// Linha da série (recorrência ou parcelas) a que a despesa pertence no
+  /// "Mês a mês"; nulo = linha própria.
+  final String? seriesKey;
+
+  /// "Recorrente" ou "Parcelada", quando faz parte de uma série.
+  final String? seriesLabel;
+
   const SharedRowMeta({
     required this.expense,
     required this.groupName,
@@ -45,6 +52,8 @@ class SharedRowMeta {
     required this.iOwe,
     required this.status,
     required this.payerName,
+    this.seriesKey,
+    this.seriesLabel,
   });
 
   /// Parte das outras pessoas, recebido e a receber (só quando paguei).
@@ -85,6 +94,10 @@ class OtherExtras {
       isShared(e) ? OtherSource.shared : OtherSource.other;
   String? name(String personId) => names[personId];
 
+  /// Linha do "Mês a mês" (por lançamento) de [e]: despesas da mesma
+  /// recorrência ou parcelamento ficam numa linha só.
+  String rowKeyOf(OtherEntry e) => meta(e)?.seriesKey ?? e.seriesId ?? e.id;
+
   /// Id da linha que representa a despesa compartilhada.
   static String rowId(String expenseId) => 'sh:$expenseId';
   static String personId(String userId) => 'sh~$userId';
@@ -105,6 +118,7 @@ class OtherExtras {
         final mail = m.email?.trim();
         if (mail != null && mail.isNotEmpty) emails[personId(m.userId)] = mail;
       }
+      final series = seriesOf(g);
       for (final e in g.expenses) {
         final id = rowId(e.id);
         final mine = e.shareOf(me);
@@ -117,6 +131,8 @@ class OtherExtras {
           iOwe: iPaid ? 0 : (mine?.outstanding ?? 0),
           status: iPaid ? e.status : (mine?.status ?? PayStatus.paid),
           payerName: iPaid ? 'você' : g.nameOf(e.ownerId),
+          seriesKey: series[e.id]?.$1,
+          seriesLabel: series[e.id]?.$2,
         );
         entries.add(
           OtherEntry(
@@ -159,6 +175,54 @@ class OtherExtras {
       ),
     );
   }
+}
+
+String _norm(String s) => s.trim().toLowerCase();
+
+/// Séries das despesas de um grupo: id da despesa → (chave da linha,
+/// "Recorrente"/"Parcelada").
+/// * Ocorrências de uma recorrência compartilhada, mais a despesa avulsa
+///   que a originou (mesmo dono e descrição, até a 1ª ocorrência), por
+///   exemplo uma despesa que foi tornada recorrente depois.
+/// * Despesas avulsas do mesmo dono e descrição, com o mesmo valor (até
+///   1 centavo de diferença) e cada uma num mês: parcelas de uma compra.
+Map<String, (String, String)> seriesOf(ShareGroup g) {
+  final out = <String, (String, String)>{};
+  final live = g.expenses.where((e) => !e.isDeleted).toList();
+  // Recorrências: chave + primeira ocorrência, por dono e descrição.
+  final recs = <String, (String, DateTime)>{};
+  for (final e in live) {
+    final rec = e.recurrenceId;
+    if (rec == null) continue;
+    out[e.id] = ('shr:$rec', 'Recorrente');
+    final k = '${e.ownerId}|${_norm(e.description)}';
+    final cur = recs[k];
+    if (cur == null || e.date.isBefore(cur.$2)) recs[k] = ('shr:$rec', e.date);
+  }
+  final singles = <String, List<SharedExpense>>{};
+  for (final e in live) {
+    if (e.recurrenceId != null) continue;
+    final k = '${e.ownerId}|${_norm(e.description)}';
+    final rec = recs[k];
+    if (rec != null && !e.date.isAfter(rec.$2)) {
+      out[e.id] = (rec.$1, 'Recorrente');
+      continue;
+    }
+    (singles[k] ??= []).add(e);
+  }
+  for (final list in singles.values) {
+    if (list.length < 2) continue;
+    final totals = list.map((e) => e.total);
+    final min = totals.reduce((a, b) => a < b ? a : b);
+    final max = totals.reduce((a, b) => a > b ? a : b);
+    final months = list.map((e) => e.month).toSet();
+    if (max - min > 1 || months.length != list.length) continue;
+    list.sort((a, b) => a.cashDate.compareTo(b.cashDate));
+    for (final e in list) {
+      out[e.id] = ('shi:${list.first.id}', 'Parcelada');
+    }
+  }
+  return out;
 }
 
 /// Junta numa pessoa só os cadastros que são a mesma pessoa real: quem é

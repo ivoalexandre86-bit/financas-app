@@ -13,6 +13,7 @@ import 'package:financas_app/ui/screens/shared/shared_expense_screen.dart';
 import 'package:financas_app/ui/screens/shared/shared_screen.dart';
 import 'package:financas_app/ui/screens/shared/shared_widgets.dart';
 import 'package:financas_app/ui/screens/simulations/other_entries.dart';
+import 'package:financas_app/ui/screens/simulations/other_shared.dart';
 import 'package:financas_app/domain/models/other_entry.dart';
 import 'package:financas_app/ui/theme.dart';
 import 'package:flutter/material.dart';
@@ -712,6 +713,48 @@ void main() {
         sc.dispose();
       },
     );
+  });
+
+  test('Mês a mês: origem e ocorrências da recorrência numa linha só; '
+      'parcelas também', () {
+    SharedExpense x(
+      String id,
+      String desc,
+      int total,
+      DateTime d, {
+      String? rec,
+    }) => SharedExpense(
+      id: id,
+      groupId: 'g1',
+      ownerId: ana,
+      categoryName: 'Outras despesas',
+      description: desc,
+      total: total,
+      date: d,
+      recurrenceId: rec,
+    );
+    final g = _group(
+      expenses: [
+        x('net0', 'Internet', 12800, DateTime(2026, 12, 5)),
+        x('net1', 'Internet', 12800, DateTime(2027, 1, 5), rec: 'r-net'),
+        x('net2', 'Internet', 12800, DateTime(2027, 2, 5), rec: 'r-net'),
+        x('tv1', 'TV', 33334, DateTime(2026, 12, 1)),
+        x('tv2', 'TV', 33333, DateTime(2027, 1, 1)),
+        x('m1', 'Mercado', 5000, DateTime(2026, 12, 1)),
+        x('m2', 'Mercado', 9000, DateTime(2027, 1, 1)),
+      ],
+    );
+    final s = seriesOf(g);
+    expect(s['net0'], ('shr:r-net', 'Recorrente'));
+    expect(s['net2'], ('shr:r-net', 'Recorrente'));
+    expect(s['tv1']?.$1, s['tv2']?.$1);
+    expect(s['tv1']?.$2, 'Parcelada');
+    expect(s.containsKey('m1'), isFalse);
+    final (entries, extras) = OtherExtras.fromShared(
+      SharedState(userId: ana, groups: [g]),
+    );
+    final keys = {for (final e in entries) extras.rowKeyOf(e)};
+    expect(keys.length, 4); // Internet, TV, Mercado ×2
   });
 
   group('Compartilhada que vira recorrente ou parcelada', () {
