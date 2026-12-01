@@ -782,4 +782,83 @@ void main() {
     );
     expect(find.byKey(const ValueKey('oe-sheet-row-mae')), findsOneWidget);
   });
+  testWidgets('mês a mês por pessoa: nomes iguais numa linha, com subnível', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.savePeople(const [
+        Person(id: 'ivo', name: 'Ivo', isMe: true),
+        Person(id: 'mae', name: 'Mãe'),
+      ]);
+      for (final (i, (desc, cents)) in const [
+        ('casa do queijo', 1194),
+        ('Casa do Queijo ', 4106),
+        ('casa do queijo', 2214),
+        ('Luz', 10000),
+      ].indexed) {
+        await fc.saveOtherEntry(
+          OtherEntry(
+            id: 'q$i',
+            type: TransactionType.expense,
+            description: desc,
+            amount: cents,
+            month: _m,
+            dueDate: DateTime(_m.year, _m.month, 5 + i),
+            allocations: const [Allocation('mae', AllocMode.percent, 100)],
+          ),
+        );
+      }
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mês a mês'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Por pessoa'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
+    await tester.pumpAndSettle();
+    const group = 'mae/d:casa do queijo';
+    // Uma linha só para "casa do queijo", somando os três.
+    expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsOneWidget);
+    expect(find.text('3 lançamentos'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('oe-sheet-cell-sub-$group-${_m.key}')),
+        matching: find.textContaining('75,14'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(ValueKey('oe-sheet-row-$group/q1')), findsNothing);
+    // Abre o subnível: cada lançamento com a data.
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-$group')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('oe-sheet-row-$group/q1')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Vence ${Dates.format(DateTime(_m.year, _m.month, 6))}'),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('oe-sheet-cell-sub-$group/q1-${_m.key}')),
+        matching: find.textContaining('41,06'),
+      ),
+      findsOneWidget,
+    );
+  });
 }
