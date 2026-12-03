@@ -548,11 +548,15 @@ class GridRowShell extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final double? height;
+
+  /// Fundo de alerta (ex.: divisão que não soma 100%).
+  final Color? tint;
   final Widget child;
   const GridRowShell({
     super.key,
     required this.accent,
     required this.child,
+    this.tint,
     this.zebra = false,
     this.selected = false,
     this.dimmed = false,
@@ -569,7 +573,9 @@ class GridRowShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = GridPalette.of(context);
     return Material(
-      color: selected
+      color: tint != null
+          ? tint!.withValues(alpha: 0.14)
+          : selected
           ? p.neon.withValues(alpha: 0.12)
           : zebra
           ? p.zebra
