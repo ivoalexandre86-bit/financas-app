@@ -64,6 +64,12 @@ function buildContext(docs, now = new Date()) {
     (Array.isArray(x.dependents) ? x.dependents : [])
       .filter((d) => d && d.id)
       .map((d) => ({ id: d.id, name: String(d.name ?? ''), phone: String(d.phone ?? '') }));
+  const categories = of('categories').map((c) => ({
+    id: c.id,
+    name: c.name,
+    kind: c.kind === 'income' ? 'income' : 'expense',
+    parentId: c.parentId ?? null,
+  }));
   return {
     today: todayIso(now),
     accounts: of('accounts')
@@ -71,14 +77,56 @@ function buildContext(docs, now = new Date()) {
       .map((a) => ({ id: a.id, name: a.name, institution: a.institution ?? '', dependents: deps(a) })),
     cards: of('cards')
       .filter((c) => c.active !== false)
-      .map((c) => ({ id: c.id, name: c.name, bank: c.bank ?? '', dependents: deps(c) })),
-    categories: of('categories').map((c) => ({
-      id: c.id,
-      name: c.name,
-      kind: c.kind === 'income' ? 'income' : 'expense',
-      parentId: c.parentId ?? null,
-    })),
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        bank: c.bank ?? '',
+        dependents: deps(c),
+        waCategories: cardCategories(c.whatsappCategories, categories),
+      })),
+    categories,
   };
+}
+
+/**
+ * Categorias que o cartão oferece no WhatsApp (configuradas no app, em
+ * Cartões › cartão › Categorias no WhatsApp), na ordem escolhida. Só as que
+ * ainda existem como categoria de despesa. Cada uma pode trazer a divisão:
+ * `share = {groupId, categoryId, percentages|null}`.
+ */
+function cardCategories(raw, categories) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const x of raw) {
+    if (!x || typeof x.categoryId !== 'string') continue;
+    if (!categories.some((c) => c.id === x.categoryId && c.kind === 'expense')) continue;
+    if (out.some((o) => o.categoryId === x.categoryId)) continue;
+    const shared = typeof x.groupId === 'string' && typeof x.shareCategoryId === 'string';
+    const pct =
+      shared && x.percentages && typeof x.percentages === 'object' && !Array.isArray(x.percentages)
+        ? x.percentages
+        : null;
+    out.push({
+      categoryId: x.categoryId,
+      share: shared ? { groupId: x.groupId, categoryId: x.shareCategoryId, percentages: pct } : null,
+    });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+/// "Casa › Mercado" para subcategorias; o nome nas demais.
+function categoryLabel(ctx, id) {
+  const c = ctx.categories.find((x) => x.id === id);
+  if (!c) return null;
+  const parent = c.parentId ? ctx.categories.find((x) => x.id === c.parentId) : null;
+  return parent ? `${parent.name} › ${c.name}` : c.name;
+}
+
+/// Categorias do WhatsApp do cartão do rascunho (vazio = todas valem).
+function cardCategoriesOf(ctx, draft) {
+  if (!draft?.cardId || draft.type !== 'expense') return [];
+  return ctx.cards.find((c) => c.id === draft.cardId)?.waCategories ?? [];
 }
 
 /**
@@ -185,6 +233,13 @@ function normalizeItem(raw, ctx) {
   if (!card && !account) {
     return { error: 'Cadastre uma conta no app antes de lançar pelo WhatsApp.' };
   }
+  // Cartão com categorias escolhidas no app: só elas valem (com uma só, já
+  // vai nela; senão a pessoa escolhe numa lista).
+  let categoryId = category?.id ?? null;
+  const allowed = card?.waCategories ?? [];
+  if (allowed.length && !allowed.some((a) => a.categoryId === categoryId)) {
+    categoryId = allowed.length === 1 ? allowed[0].categoryId : null;
+  }
 
   let installments = Math.trunc(Number(raw.installments) || 1);
   if (type !== 'expense') installments = 1;
@@ -227,7 +282,7 @@ function normalizeItem(raw, ctx) {
       amount: finalAmount,
       description,
       date: finalDate,
-      categoryId: category?.id ?? null,
+      categoryId,
       accountId: account?.id ?? null,
       cardId: card?.id ?? null,
       installments,
@@ -388,8 +443,7 @@ function formatSummary(draft, ctx) {
     `${draft.type === 'income' ? '💰 Receita' : '💸 Despesa'}: *${brl(draft.amount)}*`,
     `📝 ${draft.description}`,
   ];
-  const cat = ctx.categories.find((c) => c.id === draft.categoryId);
-  lines.push(`🏷️ ${cat ? cat.name : 'Sem categoria'}`);
+  lines.push(`🏷️ ${categoryLabel(ctx, draft.categoryId) ?? 'Sem categoria'}`);
   if (draft.cardId) {
     const c = ctx.cards.find((x) => x.id === draft.cardId);
     lines.push(`💳 Cartão ${c?.name ?? ''}`.trim());
@@ -429,6 +483,9 @@ module.exports = {
   buildDocs,
   formatSummary,
   formatBatch,
+  cardCategories,
+  cardCategoriesOf,
+  categoryLabel,
   brl,
   brDate,
   isPayable,

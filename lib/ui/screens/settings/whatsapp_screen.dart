@@ -7,7 +7,10 @@ import '../../../data/cloud/api_client.dart';
 import '../../../data/cloud/cloud_auth_service.dart';
 import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
+import '../../../domain/models/entities.dart';
+import '../../nav.dart';
 import '../../theme.dart';
+import '../cards/card_details_screen.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
 
@@ -191,6 +194,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
       ),
     const SizedBox(height: 8),
     const _ReminderSwitches(),
+    const _CardCategories(),
     const SizedBox(height: 8),
     OutlinedButton.icon(
       key: const ValueKey('wa-unlink'),
@@ -313,6 +317,49 @@ class _ErrorView extends StatelessWidget {
 }
 
 /// Avisos que o bot manda sozinho (o servidor lê estas preferências).
+/// Atalho para as categorias de cada cartão no WhatsApp (e a divisão).
+class _CardCategories extends StatelessWidget {
+  const _CardCategories();
+
+  @override
+  Widget build(BuildContext context) {
+    // Fora do app (ex.: testes da tela), sem orçamento carregado.
+    final cards =
+        context.watch<FinanceController?>()?.activeCards ??
+        const <CreditCard>[];
+    if (cards.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 8),
+        Text('Categorias por cartão', style: context.text.titleSmall),
+        Text(
+          'Escolha quais categorias aparecem ao lançar em cada cartão e como '
+          'cada uma é dividida no grupo.',
+          style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
+        ),
+        for (final c in cards)
+          ListTile(
+            key: ValueKey('wa-card-${c.id}'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            leading: const Icon(Icons.credit_card),
+            title: Text(c.name),
+            subtitle: Text(
+              c.whatsappCategories.isEmpty
+                  ? 'Todas as categorias'
+                  : '${c.whatsappCategories.length} '
+                        '${c.whatsappCategories.length == 1 ? 'categoria' : 'categorias'}'
+                        '${c.whatsappCategories.any((w) => w.isShared) ? ', com divisão' : ''}',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => push(context, CardDetailsScreen(cardId: c.id)),
+          ),
+      ],
+    );
+  }
+}
+
 class _ReminderSwitches extends StatelessWidget {
   const _ReminderSwitches();
 

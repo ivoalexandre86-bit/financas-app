@@ -63,11 +63,18 @@ function amountsOf(total, people) {
 /// Nome curto para caber nos títulos de 24 caracteres da lista.
 const short = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}.` : name);
 
+/// "Padrão": o da categoria do grupo ou, em cartão com categorias
+/// configuradas, a divisão escolhida para o cartão.
+const defaultRow = (draftId, preset) =>
+  preset
+    ? { id: `sdef:${draftId}`, title: 'Padrão do cartão', description: 'Volta à divisão configurada no cartão' }
+    : { id: `sdef:${draftId}`, title: 'Padrão do grupo', description: 'Volta ao rateio padrão da categoria' };
+
 /// Opções de toque do botão "Mudar divisão" (lista do WhatsApp, até 10
 /// linhas). Ids: `seq:` igual, `sdef:` padrão da categoria,
 /// `sv:<draft>:<i>:<bp>` define o % da pessoa i (os outros dividem o resto)
 /// e `sp:<draft>:<i>` abre a escolha de % da pessoa i.
-function splitMenu(draftId, total, people) {
+function splitMenu(draftId, total, people, { preset = false } = {}) {
   const n = people.length;
   const rows = [];
   const eq = equalSplit(n);
@@ -80,7 +87,7 @@ function splitMenu(draftId, total, people) {
       title: 'Meio a meio',
       description: `Você ${brl(eqAmounts[me.userId])} · ${other.name} ${brl(eqAmounts[other.userId])}`,
     });
-    rows.push({ id: `sdef:${draftId}`, title: 'Padrão do grupo', description: 'Volta ao rateio padrão da categoria' });
+    rows.push(defaultRow(draftId, preset));
     for (const bp of [7000, 6000, 4000, 3000]) {
       const mine = Math.round((total * bp) / FULL);
       rows.push({
@@ -102,7 +109,7 @@ function splitMenu(draftId, total, people) {
     title: 'Dividir igual',
     description: `${n} pessoas · ${pct(eq[0])} cada (${brl(eqAmounts[people[0].userId])})`,
   });
-  rows.push({ id: `sdef:${draftId}`, title: 'Padrão do grupo', description: 'Volta ao rateio padrão da categoria' });
+  rows.push(defaultRow(draftId, preset));
   rows.push({ id: `sv:${draftId}:0:${FULL}`, title: 'Só eu pago', description: 'Os outros ficam de fora desta despesa' });
   const amounts = amountsOf(total, people);
   people.slice(0, 10 - rows.length).forEach((p, i) => {

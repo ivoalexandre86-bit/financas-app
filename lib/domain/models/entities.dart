@@ -206,6 +206,10 @@ class CreditCard {
 
   /// Dependentes / portadores adicionais (ver [Dependent]).
   final List<Dependent> dependents;
+
+  /// Categorias oferecidas ao lançar neste cartão pelo WhatsApp e a divisão
+  /// de cada uma. Vazia: todas as categorias, como antes.
+  final List<CardWhatsCategory> whatsappCategories;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -223,6 +227,7 @@ class CreditCard {
     this.paymentAccountId,
     this.color = 0xFF1B2A4A,
     this.dependents = const [],
+    this.whatsappCategories = const [],
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -241,6 +246,7 @@ class CreditCard {
     Object? paymentAccountId = _unset,
     int? color,
     List<Dependent>? dependents,
+    List<CardWhatsCategory>? whatsappCategories,
   }) => CreditCard(
     id: id,
     name: name ?? this.name,
@@ -257,6 +263,7 @@ class CreditCard {
         : paymentAccountId as String?,
     color: color ?? this.color,
     dependents: dependents ?? this.dependents,
+    whatsappCategories: whatsappCategories ?? this.whatsappCategories,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -276,6 +283,8 @@ class CreditCard {
     'color': color,
     if (dependents.isNotEmpty)
       'dependents': dependents.map((d) => d.toJson()).toList(),
+    if (whatsappCategories.isNotEmpty)
+      'whatsappCategories': whatsappCategories.map((c) => c.toJson()).toList(),
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -294,6 +303,7 @@ class CreditCard {
     paymentAccountId: j['paymentAccountId'] as String?,
     color: (j['color'] as int?) ?? 0xFF1B2A4A,
     dependents: Dependent.listFromJson(j['dependents']),
+    whatsappCategories: CardWhatsCategory.listFromJson(j['whatsappCategories']),
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
   );
@@ -305,6 +315,59 @@ class CreditCard {
     }
     return null;
   }
+}
+
+/// Categoria oferecida no WhatsApp para um cartão e, se houver, a divisão
+/// dela num grupo de despesas compartilhadas (ex.: no "Cartão casa",
+/// Mercado é dividido 50/50 no grupo Casa).
+class CardWhatsCategory {
+  /// Categoria (ou subcategoria) do orçamento.
+  final String categoryId;
+
+  /// Grupo e categoria do grupo onde a despesa é dividida; null = só minha.
+  final String? groupId;
+  final String? shareCategoryId;
+
+  /// Percentuais (pontos-base) usados neste cartão; null = os da categoria
+  /// do grupo.
+  final Map<String, int>? percentages;
+
+  const CardWhatsCategory({
+    required this.categoryId,
+    this.groupId,
+    this.shareCategoryId,
+    this.percentages,
+  });
+
+  bool get isShared => groupId != null && shareCategoryId != null;
+
+  Map<String, Object?> toJson() => {
+    'categoryId': categoryId,
+    if (isShared) 'groupId': groupId,
+    if (isShared) 'shareCategoryId': shareCategoryId,
+    if (isShared && percentages != null) 'percentages': percentages,
+  };
+
+  factory CardWhatsCategory.fromJson(Map<String, Object?> j) {
+    final p = j['percentages'];
+    return CardWhatsCategory(
+      categoryId: j['categoryId'] as String,
+      groupId: j['groupId'] as String?,
+      shareCategoryId: j['shareCategoryId'] as String?,
+      percentages: p is Map
+          ? {
+              for (final e in p.entries)
+                if (e.value is num) e.key as String: (e.value as num).toInt(),
+            }
+          : null,
+    );
+  }
+
+  static List<CardWhatsCategory> listFromJson(Object? v) => [
+    for (final c in (v as List?) ?? const [])
+      if (c is Map && c['categoryId'] is String)
+        CardWhatsCategory.fromJson(Map<String, Object?>.from(c)),
+  ];
 }
 
 // Categoria -----------------------------------------------------------------
