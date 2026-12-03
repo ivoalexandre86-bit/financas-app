@@ -47,6 +47,7 @@
       <li><a href="#cartoes">Cartões de crédito</a></li>
       <li><a href="#lancamentos">Lançar despesas, receitas e transferências</a></li>
       <li><a href="#movimentacoes">Movimentações: ver, filtrar e editar</a></li>
+      <li><a href="#dar-baixa">Dar baixa em títulos pagos</a></li>
       <li><a href="#faturas">Faturas do cartão</a> (e <a href="#lembrete-email">lembretes por e-mail</a>)</li>
       <li><a href="#parcelamentos">Compras parceladas</a></li>
       <li><a href="#recorrencias">Recorrências (salário, aluguel, assinaturas)</a></li>
@@ -350,6 +351,18 @@
     <li><strong>Abrir um lançamento:</strong> toque na linha para ver os detalhes, editar, excluir ou compartilhar.</li>
   </ul>
   <div class="tip">Não aparece uma receita ou despesa? Confira se não há um filtro ativo (número no ícone de filtros) e use <strong>Limpar filtros</strong>.</div>
+
+  <h3 id="dar-baixa">Dar baixa em títulos pagos (um ou vários)</h3>
+  <p>“Dar baixa” é registrar que uma conta a pagar foi paga (ou que uma receita foi recebida), com a <strong>data</strong>, o <strong>valor</strong> e a <strong>conta</strong> do pagamento.</p>
+  <ul>
+    <li><strong>Um título:</strong> na coluna <strong>Status</strong>, toque no status e escolha <strong>Dar baixa… (data, valor, conta)</strong>. Ou abra o lançamento e toque em <strong>Dar baixa</strong>. Informe a data do pagamento, a conta que pagou e o valor pago.</li>
+    <li><strong>Juros, multa e desconto:</strong> se o valor pago for maior que o do título, a diferença fica registrada como <strong>juros/multa</strong>; se for menor, como <strong>desconto</strong>.</li>
+    <li><strong>Baixa parcial:</strong> pagou só uma parte? Digite o valor pago e ligue <strong>Baixa parcial</strong>. O que faltou continua em aberto num novo lançamento “(saldo)”, com o mesmo vencimento.</li>
+    <li><strong>Vários de uma vez:</strong> toque no ícone de lista com marcas (<strong>Selecionar para dar baixa</strong>), ou em <strong>Opções › Dar baixa em vários</strong>. Aparece uma caixa em cada linha e uma barra embaixo. Marque os títulos, ou use <strong>Em aberto</strong> ou <strong>Vencidos</strong> para marcar todos de uma vez, e toque em <strong>Dar baixa</strong>. A barra mostra o total a pagar e a receber. No lote, cada título é pago pelo valor cheio; a conta pode ser uma só para todos ou <strong>Manter a conta de cada título</strong>. Faturas de cartão marcadas são pagas pelo valor que falta.</li>
+    <li><strong>Estornar:</strong> errou? Abra o lançamento e toque em <strong>Estornar baixa</strong>, escolha <strong>Estornar baixa</strong> na lista do status, ou marque vários e toque em <strong>Estornar</strong>. O título volta a ficar em aberto com a data, o vencimento, o valor e a conta de antes (o saldo de uma baixa parcial é removido).</li>
+    <li><strong>O que muda no orçamento:</strong> o app é por regime de caixa, então o lançamento passa para a data do pagamento. O vencimento original continua guardado, e nos detalhes aparece se foi pago com atraso ou antecipado.</li>
+  </ul>
+  <div class="tip">Compras no cartão não recebem baixa uma a uma: são pagas pela <a href="#faturas">fatura</a>. As linhas de Outras despesas e Compartilhadas são quitadas nas telas delas.</div>
 
   <h3 id="outras-despesas">Outras despesas e compartilhadas: recorrência, mês a mês e valores por pessoa</h3>
   <p>No botão <strong>Outras despesas</strong> ficam as contas que você paga e divide com outras pessoas (ex.: apartamento dividido com a família) e também as <a href="#despesas-compartilhadas">despesas compartilhadas</a> dos seus grupos.</p>

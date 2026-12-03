@@ -18,6 +18,7 @@ import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/settle_dialog.dart';
 import '../../widgets/transaction_tile.dart';
 import '../cards/invoice_details_screen.dart';
 import '../installments/installment_details_screen.dart';
@@ -267,29 +268,81 @@ class TransactionDetailsScreen extends StatelessWidget {
                 ),
               ),
             ),
-          if (card == null &&
-              t.status != TransactionStatus.completed &&
-              t.status != TransactionStatus.cancelled)
-            FilledButton.icon(
-              icon: const Icon(Icons.check),
-              label: Text(
-                isIncome ? 'Marcar como recebida' : 'Marcar como paga',
-              ),
-              onPressed: () => runAction(
-                context,
-                () => fc.setStatus(t, TransactionStatus.completed),
-                success: 'Status atualizado',
+          if (t.settlement case final s?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SectionCard(
+                child: Column(
+                  children: [
+                    InfoRow.text(
+                      isIncome ? 'Recebido em' : 'Pago em',
+                      Dates.format(s.paidAt),
+                    ),
+                    InfoRow.text(
+                      isIncome ? 'Valor recebido' : 'Valor pago',
+                      t.amount.format(),
+                    ),
+                    if (s.prevAmount != t.amount)
+                      InfoRow.text('Valor do título', s.prevAmount.format()),
+                    if (s.interest.isPositive)
+                      InfoRow.text('Juros/multa', s.interest.format()),
+                    if (s.discount.isPositive)
+                      InfoRow.text('Desconto', s.discount.format()),
+                    if (s.partial)
+                      InfoRow.text('Baixa', 'Parcial (saldo em aberto)'),
+                    if (Dates.dateOnly(s.paidAt) !=
+                        Dates.dateOnly(s.prevDueDate ?? s.prevDate))
+                      InfoRow.text(
+                        'Situação',
+                        Dates.dateOnly(s.paidAt).isAfter(
+                              Dates.dateOnly(s.prevDueDate ?? s.prevDate),
+                            )
+                            ? 'Pago com atraso de ${Dates.dateOnly(s.paidAt).difference(Dates.dateOnly(s.prevDueDate ?? s.prevDate)).inDays} dia(s)'
+                            : 'Pago antecipado',
+                      ),
+                  ],
+                ),
               ),
             ),
-          if (card == null && t.status == TransactionStatus.completed)
-            OutlinedButton.icon(
-              icon: const Icon(Icons.undo),
-              label: const Text('Voltar para pendente'),
-              onPressed: () => runAction(
-                context,
-                () => fc.setStatus(t, TransactionStatus.pending),
-                success: 'Status atualizado',
+          if (FinanceController.canSettle(t))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: const ValueKey('details-settle'),
+                    icon: const Icon(Icons.task_alt),
+                    label: const Text('Dar baixa'),
+                    onPressed: () => showSettleDialog(context, fc, [t]),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('details-quick-paid'),
+                    icon: const Icon(Icons.check),
+                    label: Text(
+                      isIncome ? 'Marcar como recebida' : 'Marcar como paga',
+                    ),
+                    onPressed: () => runAction(
+                      context,
+                      () => fc.setStatus(t, TransactionStatus.completed),
+                      success: 'Status atualizado',
+                    ),
+                  ),
+                ],
               ),
+            ),
+          if (FinanceController.canUnsettle(t))
+            OutlinedButton.icon(
+              key: const ValueKey('details-unsettle'),
+              icon: const Icon(Icons.undo),
+              label: Text(
+                t.settlement != null
+                    ? 'Estornar baixa'
+                    : 'Voltar para pendente',
+              ),
+              onPressed: () => confirmUnsettle(context, fc, [t]),
             ),
           if (!t.isTransfer)
             Padding(
