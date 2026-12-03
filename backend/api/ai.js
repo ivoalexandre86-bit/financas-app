@@ -7,6 +7,7 @@
 
 const Anthropic = require('@anthropic-ai/sdk');
 const { buildContext, normalizeDraft } = require('./whatsapp/ledger');
+const { findAccessKey } = require('./whatsapp/establishments');
 const { accessOf } = require('./billing');
 
 /** Usos da IA por mês por usuário (administradores não têm limite). */
@@ -15,6 +16,9 @@ const FREE_MONTHLY_LIMIT = 10;
 const MAX_SNAPSHOT = 20_000;
 const MAX_HISTORY = 8;
 const ASSISTANT_MODEL = 'claude-haiku-5-5';
+const AUDIO_TYPES = /^audio\/(webm|ogg|mp4|mpeg|mp3|m4a|aac|wav|x-m4a|x-wav)(;.*)?$/;
+/** Comprovante guardado: foto já reduzida pelo app (máx. 3 MB). */
+const MAX_RECEIPT_FILE = 3 * 1024 * 1024;
 const MEDIA_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -134,7 +138,7 @@ function normalizeContract(raw) {
  * @param {{apiKey: string, model?: string, extract: Function,
  *   log?: (line: string) => void}} opts
  */
-function createAi({ apiKey, model = ASSISTANT_MODEL, extract, log = console.log }) {
+function createAi({ apiKey, model = ASSISTANT_MODEL, extract, transcribe, log = console.log }) {
   const client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 });
 
   async function ask({ question, snapshot, history = [] }) {
@@ -208,7 +212,7 @@ function createAi({ apiKey, model = ASSISTANT_MODEL, extract, log = console.log 
     return out ? JSON.parse(out.text) : null;
   }
 
-  return { extract, ask, readContract };
+  return { extract, ask, readContract, transcribe };
 }
 
 /**
@@ -241,39 +245,65 @@ function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
     '/ai/status',
     authed,
     wrap(async (req, res) => {
-      res.json({ enabled: !!ai });
+      res.json({ enabled: !!ai, audio: !!ai?.transcribe });
     }),
   );
 
-  // Lê um cupom, nota, comprovante ou texto e devolve o rascunho do
-  // lançamento (o app abre o formulário preenchido para conferir).
+  // Lê um cupom, nota fiscal (foto, PDF, link ou chave da NFC-e),
+  // comprovante, texto ou áudio e devolve o rascunho do lançamento (o app
+  // abre o formulário preenchido para conferir). O estabelecimento lido é
+  // procurado no cadastro do usuário: se já existe, a categoria vem de lá.
   app.post(
     '/ai/receipt',
     authed,
     wrap(async (req, res) => {
       needAi();
-      const { text, media, mimeType } = req.body ?? {};
-      if (!text && !media) throw new HttpError(400, 'Envie uma foto, PDF ou texto.');
+      const { text, media, mimeType, audio, audioType } = req.body ?? {};
+      if (!text && !media && !audio) {
+        throw new HttpError(400, 'Envie uma foto, PDF, áudio ou texto.');
+      }
       if (media && !MEDIA_TYPES.has(mimeType)) {
         throw new HttpError(400, 'Formato não suportado. Use foto (JPG/PNG) ou PDF.');
       }
+      if (audio && !ai.transcribe) {
+        throw new HttpError(503, 'O áudio ainda não está ativo no servidor. Use foto ou texto.');
+      }
+      if (audio && !AUDIO_TYPES.test(String(audioType ?? ''))) {
+        throw new HttpError(400, 'Formato de áudio não suportado.');
+      }
       const data = media ? Buffer.from(String(media), 'base64') : null;
-      if (data && data.length > 8 * 1024 * 1024) {
+      const sound = audio ? Buffer.from(String(audio), 'base64') : null;
+      if ((data && data.length > 8 * 1024 * 1024) || (sound && sound.length > 8 * 1024 * 1024)) {
         throw new HttpError(413, 'Arquivo grande demais (máximo 8 MB).');
       }
       await count(req.user);
+      let transcript = null;
+      if (sound) {
+        transcript = await ai.transcribe({
+          data: sound,
+          mimeType: String(audioType).split(';')[0],
+        });
+        if (!transcript) throw new HttpError(422, 'Não entendi o áudio. Tente falar de novo, mais perto do microfone.');
+      }
+      const said = [text ? String(text).slice(0, 4000) : '', transcript ? `(áudio transcrito) ${transcript}` : '']
+        .filter(Boolean)
+        .join('\n');
       const { rows } = await pool.query(
         `select coll, data from app_docs
          where user_id = data_owner($1) and not deleted and doc_visible($1, coll, id, data)
-           and coll in ('accounts', 'cards', 'categories')`,
+           and coll in ('accounts', 'cards', 'categories', 'establishments')`,
         [req.user.id],
       );
       const ctx = buildContext(rows);
       const raw = await ai.extract({
-        text: text ? String(text).slice(0, 4000) : undefined,
+        text: said || undefined,
         media: data ? { data, mimeType } : undefined,
         ctx,
       });
+      // Link ou chave da NFC-e colados: a chave é lida sem depender da IA.
+      const typedKey = findAccessKey(text);
+      const first = Array.isArray(raw?.items) ? raw.items[0] : null;
+      if (typedKey && first && !first.access_key) first.access_key = typedKey.key;
       const { draft, error } = normalizeDraft(raw, ctx);
       if (!draft) {
         throw new HttpError(
@@ -281,7 +311,75 @@ function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
           error || 'Não consegui ler um lançamento nesse arquivo.',
         );
       }
-      res.json({ draft });
+      // Mesma nota já lançada (pela chave de acesso).
+      let duplicate = null;
+      if (draft.receiptKey) {
+        const dup = await pool.query(
+          `select data from app_docs
+            where user_id = data_owner($1) and coll = 'transactions' and not deleted
+              and data->>'receiptKey' = $2
+            limit 1`,
+          [req.user.id, draft.receiptKey],
+        );
+        if (dup.rows[0]) {
+          const t = dup.rows[0].data;
+          duplicate = { id: t.id, description: t.description, date: t.date, amount: t.amount };
+        }
+      }
+      res.json({ draft, transcript, duplicate });
+    }),
+  );
+
+  // Foto do comprovante guardada com o lançamento (fora do app_docs para
+  // não pesar a sincronização). O app grava antes de salvar o lançamento e
+  // abre pelo id em "Ver comprovante".
+  app.put(
+    '/receipt-files/:id',
+    authed,
+    wrap(async (req, res) => {
+      const id = String(req.params.id ?? '');
+      const { media, mimeType } = req.body ?? {};
+      if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) throw new HttpError(400, 'Id inválido.');
+      if (!media || !MEDIA_TYPES.has(mimeType)) {
+        throw new HttpError(400, 'Envie a foto (JPG/PNG) ou o PDF do comprovante.');
+      }
+      const data = Buffer.from(String(media), 'base64');
+      if (!data.length || data.length > MAX_RECEIPT_FILE) {
+        throw new HttpError(413, 'Comprovante grande demais (máximo 3 MB).');
+      }
+      await pool.query(
+        `insert into receipt_files (user_id, id, mime_type, data, created_by)
+         values (data_owner($1), $2, $3, $4, $1)
+         on conflict (user_id, id) do update
+           set mime_type = excluded.mime_type, data = excluded.data`,
+        [req.user.id, id, mimeType, data],
+      );
+      res.json({ ok: true, bytes: data.length });
+    }),
+  );
+
+  app.get(
+    '/receipt-files/:id',
+    authed,
+    wrap(async (req, res) => {
+      const { rows } = await pool.query(
+        `select mime_type, data from receipt_files where user_id = data_owner($1) and id = $2`,
+        [req.user.id, String(req.params.id ?? '')],
+      );
+      if (!rows[0]) throw new HttpError(404, 'Comprovante não encontrado.');
+      res.json({ mimeType: rows[0].mime_type, media: rows[0].data.toString('base64') });
+    }),
+  );
+
+  app.delete(
+    '/receipt-files/:id',
+    authed,
+    wrap(async (req, res) => {
+      await pool.query(
+        `delete from receipt_files where user_id = data_owner($1) and id = $2`,
+        [req.user.id, String(req.params.id ?? '')],
+      );
+      res.json({ ok: true });
     }),
   );
 

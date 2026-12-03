@@ -128,6 +128,10 @@ migrate(pool)
               model: process.env.ANTHROPIC_MODEL || undefined,
               mediaModel: process.env.ANTHROPIC_MEDIA_MODEL || undefined,
             }),
+            // Lançar por áudio no app: mesma transcrição do WhatsApp.
+            transcribe: process.env.OPENAI_API_KEY
+              ? createTranscriber({ apiKey: process.env.OPENAI_API_KEY })
+              : undefined,
           })
         : null,
       // Lembretes de fatura por e-mail (EMAIL_TRANSPORT, ver email/transport.js).

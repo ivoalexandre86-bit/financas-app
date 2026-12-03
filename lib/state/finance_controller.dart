@@ -34,6 +34,7 @@ import '../domain/models/calc_notes.dart';
 import '../domain/models/dashboard.dart';
 import '../domain/models/debt.dart';
 import '../domain/models/entities.dart';
+import '../domain/models/establishment.dart';
 import '../domain/models/fgts.dart';
 import '../domain/models/month_closing.dart';
 import '../domain/models/other_entry.dart';
@@ -99,6 +100,9 @@ class FinanceController extends ChangeNotifier {
 
   /// Regras de categorização automática por descrição.
   List<CategoryRule> categoryRules = [];
+
+  /// Cadastro de estabelecimentos (lojas lidas das notas, com categoria).
+  List<Establishment> establishments = [];
 
   /// Bens e dívidas registrados para o patrimônio líquido.
   List<Asset> assets = [];
@@ -287,6 +291,10 @@ class FinanceController extends ChangeNotifier {
     assets = [
       for (final j in await repo.loadRaw(Coll.assets)) Asset.fromJson(j),
     ]..sort(_byAssetName);
+    establishments = [
+      for (final j in await repo.loadRaw(Coll.establishments))
+        Establishment.fromJson(j),
+    ]..sort(_byEstablishmentName);
     scenarios = [
       for (final j in await repo.loadRaw(Coll.scenarios))
         PlanScenario.fromJson(j),
@@ -2162,7 +2170,11 @@ class FinanceController extends ChangeNotifier {
         categoryRules,
         description,
         allowed: (id) => data.categoryById[id]?.kind == kind,
-      );
+      ) ??
+      // Sem regra: o cadastro de estabelecimentos (nome ou apelido igual).
+      (kind == CategoryKind.expense
+          ? establishmentCategoryFor(description)
+          : null);
 
   Future<void> saveCategoryRule(CategoryRule r) async {
     if (CategoryRule.normalize(r.pattern).length < 2) {
@@ -2232,6 +2244,189 @@ class FinanceController extends ChangeNotifier {
       return c != 0 ? c : a.toLowerCase().compareTo(b.toLowerCase());
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Cadastro de estabelecimentos
+
+  static int _byEstablishmentName(Establishment a, Establishment b) =>
+      a.name.toLowerCase().compareTo(b.name.toLowerCase());
+
+  Map<String, Establishment> get establishmentById => {
+    for (final e in establishments) e.id: e,
+  };
+
+  /// Estabelecimento do cadastro para o CNPJ e/ou nome lidos.
+  EstablishmentMatch? matchEstablishment({String? cnpj, String? name}) =>
+      Establishment.match(establishments, cnpj: cnpj, name: name);
+
+  /// Categoria do cadastro para a descrição (nome ou apelido igual), do
+  /// tipo certo. Usada também ao digitar a descrição no formulário.
+  String? establishmentCategoryFor(String description) {
+    final m = matchEstablishment(name: description);
+    final id = m?.establishment.categoryId;
+    return id != null && data.categoryById[id]?.kind == CategoryKind.expense
+        ? id
+        : null;
+  }
+
+  Future<void> saveEstablishment(Establishment e) async {
+    if (e.name.trim().length < 2) {
+      throw ArgumentError('Informe o nome do estabelecimento');
+    }
+    if (e.cnpj != null && Cnpj.valid(e.cnpj) == null) {
+      throw ArgumentError('CNPJ inválido');
+    }
+    final dup = establishments.any(
+      (x) => x.id != e.id && e.cnpj != null && x.cnpj == e.cnpj,
+    );
+    if (dup) throw ArgumentError('Já existe um estabelecimento com este CNPJ');
+    establishments = [...establishments.where((x) => x.id != e.id), e]
+      ..sort(_byEstablishmentName);
+    notifyListeners();
+    await repo.write([WriteOp.put(Coll.establishments, e.id, e.toJson())]);
+  }
+
+  /// Exclui do cadastro; os lançamentos continuam, sem o vínculo.
+  Future<void> deleteEstablishment(Establishment e) async {
+    establishments = establishments.where((x) => x.id != e.id).toList();
+    final linked = [
+      for (final t in data.transactions)
+        if (t.establishmentId == e.id) t.copyWith(establishmentId: null),
+    ];
+    notifyListeners();
+    await repo.write([WriteOp.delete(Coll.establishments, e.id)]);
+    if (linked.isNotEmpty) await _commit([for (final t in linked) _putTx(t)]);
+  }
+
+  /// Junta [from] em [into]: nomes viram apelidos, lançamentos passam para
+  /// [into] e [from] sai do cadastro.
+  Future<void> mergeEstablishments(Establishment from, Establishment into) async {
+    final merged = into.copyWith(
+      aliases: {
+        ...into.aliases,
+        from.name,
+        ...from.aliases,
+      }.where((a) => a != into.name).toList(),
+      cnpj: into.cnpj ?? from.cnpj,
+      categoryId: into.categoryId ?? from.categoryId,
+    );
+    establishments = [
+      for (final x in establishments)
+        if (x.id == into.id) merged else if (x.id != from.id) x,
+    ];
+    final moved = [
+      for (final t in data.transactions)
+        if (t.establishmentId == from.id) t.copyWith(establishmentId: into.id),
+    ];
+    notifyListeners();
+    await repo.write([
+      WriteOp.delete(Coll.establishments, from.id),
+      WriteOp.put(Coll.establishments, merged.id, merged.toJson()),
+    ]);
+    if (moved.isNotEmpty) await _commit([for (final t in moved) _putTx(t)]);
+  }
+
+  /// Aprende com um lançamento confirmado: loja nova entra no cadastro com
+  /// a categoria escolhida; loja conhecida guarda o nome novo como apelido,
+  /// o CNPJ que faltava e a categoria, se o usuário trocou. Retorna o
+  /// estabelecimento (nulo se não há o que guardar).
+  Future<Establishment?> learnEstablishment({
+    String? name,
+    String? cnpj,
+    String? categoryId,
+    String? establishmentId,
+  }) async {
+    final c = Cnpj.valid(cnpj);
+    final n = Establishment.titleCase(name ?? '');
+    final known =
+        establishmentById[establishmentId] ??
+        matchEstablishment(cnpj: c, name: n)?.establishment;
+    if (known == null) {
+      if (categoryId == null) return null;
+      if (c == null && Establishment.normalizeName(n).length < 3) return null;
+      final e = Establishment(
+        id: newId('est_'),
+        name: n.isEmpty ? Cnpj.format(c) : n,
+        cnpj: c,
+        categoryId: categoryId,
+      );
+      await saveEstablishment(e);
+      return e;
+    }
+    final nn = Establishment.normalizeName(n);
+    final newAlias =
+        nn.length >= 3 &&
+        Establishment.normalizeName(known.name) != nn &&
+        !known.aliases.any((a) => Establishment.normalizeName(a) == nn);
+    final sameCompany =
+        c != null && known.cnpj != null && c.substring(0, 8) == known.cnpj!.substring(0, 8);
+    final fillCnpj = known.cnpj == null && c != null;
+    final newCategory = categoryId != null && categoryId != known.categoryId;
+    if (!newAlias && !fillCnpj && !newCategory) return known;
+    // Outra filial: só o apelido e a categoria; o CNPJ fica o da 1ª loja.
+    final updated = known.copyWith(
+      aliases: newAlias ? [...known.aliases, n] : null,
+      cnpj: fillCnpj && (sameCompany || known.cnpj == null) ? c : known.cnpj,
+      categoryId: newCategory ? categoryId : known.categoryId,
+    );
+    await saveEstablishment(updated);
+    return updated;
+  }
+
+  /// Lançamentos ligados ao estabelecimento, do mais recente ao mais antigo.
+  List<FinTransaction> establishmentTransactions(String id) =>
+      [
+        for (final t in data.transactions)
+          if (t.establishmentId == id) t,
+      ]..sort((a, b) => b.date.compareTo(a.date));
+
+  /// Lançamentos do estabelecimento (ou com o nome dele, sem vínculo) que
+  /// estão em outra categoria.
+  List<FinTransaction> establishmentCandidates(Establishment e) {
+    if (e.categoryId == null) return const [];
+    final names = {
+      Establishment.normalizeName(e.name),
+      for (final a in e.aliases) Establishment.normalizeName(a),
+    }..removeWhere((x) => x.length < 3);
+    return [
+      for (final t in data.transactions)
+        if (t.type == TransactionType.expense &&
+            t.categoryId != e.categoryId &&
+            (t.establishmentId == e.id ||
+                (t.establishmentId == null &&
+                    names.contains(Establishment.normalizeName(t.description)))))
+          t,
+    ];
+  }
+
+  /// Passa a categoria do estabelecimento para os lançamentos dele (e liga
+  /// os que têm o mesmo nome). Retorna quantos mudaram.
+  Future<int> applyEstablishmentCategory(Establishment e) async {
+    final list = establishmentCandidates(e);
+    if (list.isEmpty) return 0;
+    await _commit([
+      for (final t in list)
+        _putTx(t.copyWith(categoryId: e.categoryId, establishmentId: e.id)),
+    ]);
+    return list.length;
+  }
+
+  /// Lançamentos que podem ser a mesma compra: mesma nota (chave de acesso)
+  /// ou mesmo valor em até [days] dias (despesas, sem ocorrências virtuais).
+  List<FinTransaction> possibleDuplicates({
+    required Money amount,
+    required DateTime date,
+    String? receiptKey,
+    int days = 3,
+  }) => [
+    for (final t in data.transactions)
+      if (!t.isVirtual &&
+          t.type == TransactionType.expense &&
+          ((receiptKey != null && t.receiptKey == receiptKey) ||
+              (t.amount == amount &&
+                  t.date.difference(date).inDays.abs() <= days)))
+        t,
+  ];
 
   // ---------------------------------------------------------------------------
   // Painéis personalizados

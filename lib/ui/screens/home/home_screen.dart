@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/dates.dart';
 import '../../../core/money.dart';
 import '../../../data/auth_service.dart';
+import '../../../data/cloud/ai_api.dart';
 import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/auth_controller.dart';
@@ -23,6 +24,7 @@ import '../goals/goals_screen.dart';
 import '../installments/installments_screen.dart';
 import '../accounts/accounts_screen.dart' show showAdjustBalancePicker;
 import '../projection/drilldown_screen.dart';
+import '../receipts/receipt_capture_screen.dart';
 import '../projection/month_closing_ui.dart' show showMonthClosingActions;
 import '../recurring/recurring_screen.dart';
 import '../shared/shared_invites.dart';
@@ -149,11 +151,32 @@ class _HomeScreenState extends State<HomeScreen> {
     void save(HomeLayout l) => fc.saveHomeLayout(l.toJson());
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab-home',
-        onPressed: () => push(context, const TransactionFormScreen()),
-        icon: const Icon(Icons.add),
-        label: const Text('Nova transação'),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // Atalho: foto da nota, cupom ou áudio (lido pela IA).
+          if (Provider.of<AiService?>(context, listen: false) != null) ...[
+            FloatingActionButton.small(
+              key: const ValueKey('fab-receipt'),
+              heroTag: 'fab-receipt',
+              tooltip: 'Lançar por foto ou áudio',
+              onPressed: () {
+                if (!AppShell.goTo(context, 'receipt-capture')) {
+                  push(context, const ReceiptCaptureScreen());
+                }
+              },
+              child: const Icon(Icons.document_scanner_outlined),
+            ),
+            const SizedBox(height: 12),
+          ],
+          FloatingActionButton.extended(
+            heroTag: 'fab-home',
+            onPressed: () => push(context, const TransactionFormScreen()),
+            icon: const Icon(Icons.add),
+            label: const Text('Nova transação'),
+          ),
+        ],
       ),
       body: SafeArea(
         child: RefreshIndicator(

@@ -33,6 +33,7 @@ enum Coll {
   scenarios,
   debts,
   debtScenarios,
+  establishments,
 }
 
 /// Nome da "coleção" das configurações do app na nuvem (registro `app`).

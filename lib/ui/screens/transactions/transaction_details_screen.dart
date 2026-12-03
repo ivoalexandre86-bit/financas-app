@@ -12,6 +12,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/dates.dart';
+import '../../../data/cloud/ai_api.dart';
+import '../../../domain/models/establishment.dart';
+import '../receipts/establishments_screen.dart';
+import '../receipts/receipt_file_viewer.dart';
 import '../../../domain/engine/billing_cycle.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
@@ -251,11 +255,39 @@ class TransactionDetailsScreen extends StatelessWidget {
                   ),
                 if (t.externalId != null)
                   InfoRow.text('Origem', 'Open Finance'),
+                if (fc.establishmentById[t.establishmentId] case final est?)
+                  InfoRow(
+                    'Estabelecimento',
+                    InkWell(
+                      key: const ValueKey('tx-establishment'),
+                      onTap: () =>
+                          showEstablishmentDialog(context, establishment: est),
+                      child: Text(
+                        est.cnpj == null
+                            ? est.name
+                            : '${est.name}\nCNPJ ${Cnpj.format(est.cnpj)}',
+                        textAlign: TextAlign.end,
+                        style: TextStyle(color: context.colors.primary),
+                      ),
+                    ),
+                  ),
+                if (t.receiptKey != null)
+                  InfoRow.text('Chave da NFC-e', t.receiptKey!),
                 if (t.notes.isNotEmpty) InfoRow.text('Observações', t.notes),
                 if (t.tags.isNotEmpty) InfoRow.text('Tags', t.tags.join(', ')),
               ],
             ),
           ),
+          if (t.receiptFileId != null &&
+              Provider.of<AiService?>(context, listen: false) != null) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const ValueKey('tx-receipt-file'),
+              icon: const Icon(Icons.receipt_long),
+              label: const Text('Ver comprovante'),
+              onPressed: () => showReceiptFile(context, t.receiptFileId!),
+            ),
+          ],
           const SizedBox(height: 16),
           if (card != null && !t.isTransfer)
             Padding(

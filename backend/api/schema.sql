@@ -335,6 +335,18 @@ create table if not exists ai_usage (
   primary key (user_id, month)
 );
 
+-- Fotos de comprovantes (nota fiscal, cupom) guardadas com o lançamento.
+-- Ficam fora de app_docs para não pesar a sincronização do app.
+create table if not exists receipt_files (
+  user_id    uuid not null references users (id) on delete cascade,
+  id         text not null,
+  mime_type  text not null,
+  data       bytea not null,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
 -- Crescimento ----------------------------------------------------------------
 -- Canal de aquisição (utm_source do link, "indicacao" ou "organico"),
 -- aparelho do cadastro (antifraude das indicações), código de convite,
