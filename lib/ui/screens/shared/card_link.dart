@@ -236,7 +236,8 @@ class _CardMonthSplitState extends State<_CardMonthSplit> {
           SplitSummary(
             group: widget.group,
             expenses: list,
-            title: '${widget.card.name} · ${list.length} '
+            title:
+                '${widget.card.name} · ${list.length} '
                 '${list.length == 1 ? 'compra' : 'compras'}',
           ),
       ],

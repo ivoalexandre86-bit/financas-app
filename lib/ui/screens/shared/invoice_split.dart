@@ -6,6 +6,7 @@ import '../../../domain/models/shared.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import 'share_dialog.dart';
+import 'shared_expense_screen.dart' show adjustSharedSplit;
 import 'split_inline.dart';
 import 'shared_widgets.dart';
 
@@ -63,13 +64,57 @@ class InvoiceSplitCell extends StatelessWidget {
 
   /// Mostra "Compartilhar" nas compras fora do grupo (fatura).
   final bool offerShare;
-  const InvoiceSplitCell({super.key, required this.tx, this.offerShare = true});
+
+  /// Só o grupo e os % ("Casa 30/30/40"); tocar abre o ajuste. Usado na
+  /// fatura, que tem uma coluna para cada pessoa.
+  final bool groupOnly;
+  const InvoiceSplitCell({
+    super.key,
+    required this.tx,
+    this.offerShare = true,
+    this.groupOnly = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final sc = watchShared(context);
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     final shared = sharedOfPurchase(sc, tx);
+    if (shared case (final g, final e) when groupOnly) {
+      return Tooltip(
+        message: '${splitTooltip(g, e)}\nToque para ajustar',
+        child: InkWell(
+          key: ValueKey('invoice-split-${tx.id}'),
+          onTap: g.myRole.canManage
+              ? () => adjustSharedSplit(context, g, e)
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              children: [
+                Icon(
+                  e.overridden ? Icons.tune : Icons.group_outlined,
+                  size: 14,
+                  color: context.colors.primary,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    splitLabel(g, e),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (shared case (final g, final e)) {
       return Padding(
         key: ValueKey('invoice-split-${tx.id}'),
