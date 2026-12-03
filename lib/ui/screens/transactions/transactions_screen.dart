@@ -22,6 +22,7 @@ import '../../widgets/filters_panel.dart';
 import '../../widgets/header_actions.dart';
 import '../../widgets/invoice_tile.dart';
 import '../../widgets/remembered_filters.dart';
+import '../../widgets/settle_dialog.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/tx_inline_edit.dart';
 import '../../widgets/view_mode.dart';
@@ -184,6 +185,97 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
   /// Fatura selecionada com clique simples (desktop).
   String? selectedInvoice;
+
+  /// Modo de seleção para dar baixa (ou estornar) em lote.
+  bool selecting = false;
+  final Set<String> picked = {};
+
+  static String _pickKey(_Entry it) => switch (it) {
+    _TxEntry(:final tx) => 't:${tx.id}|${tx.date.toIso8601String()}',
+    _InvoiceEntry it => 'i:${it.key}',
+  };
+
+  /// Pode entrar na seleção: título em conta (aberto ou baixado) ou fatura.
+  static bool _pickable(_Entry it) => switch (it) {
+    _TxEntry(:final tx) =>
+      FinanceController.canSettle(tx) || FinanceController.canUnsettle(tx),
+    _InvoiceEntry(:final invoice) => !invoice.isCredit && !invoice.isEmpty,
+  };
+
+  void _toggleSelecting() => setState(() {
+    selecting = !selecting;
+    picked.clear();
+  });
+
+  void _togglePick(_Entry it) => setState(() {
+    final k = _pickKey(it);
+    if (!picked.remove(k)) picked.add(k);
+  });
+
+  /// Envolve a linha/cartão com a caixa de seleção; no modo de seleção o
+  /// toque na linha marca/desmarca em vez de abrir ou editar.
+  Widget _selectable(_Entry it, Widget child, {double? height}) {
+    if (!selecting) return child;
+    final can = _pickable(it);
+    final on = picked.contains(_pickKey(it));
+    final box = SizedBox(
+      width: _checkW,
+      height: height,
+      child: Center(
+        child: can
+            ? Checkbox(
+                key: ValueKey('pick-${_pickKey(it)}'),
+                value: on,
+                onChanged: (_) => _togglePick(it),
+              )
+            : const SizedBox.shrink(),
+      ),
+    );
+    return Row(
+      children: [
+        box,
+        Expanded(
+          child: Stack(
+            children: [
+              child,
+              Positioned.fill(
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(onTap: can ? () => _togglePick(it) : null),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static const _checkW = 40.0;
+
+  /// Caixa do cabeçalho: marca/desmarca todas as linhas selecionáveis.
+  Widget _selectAllBox(List<_Entry> items) {
+    final all = [
+      for (final it in items)
+        if (_pickable(it)) _pickKey(it),
+    ];
+    final n = all.where(picked.contains).length;
+    return SizedBox(
+      width: _checkW,
+      child: Checkbox(
+        key: const ValueKey('pick-all'),
+        tristate: true,
+        value: n == 0 ? false : (n == all.length ? true : null),
+        onChanged: (_) => setState(() {
+          if (n == all.length) {
+            picked.clear();
+          } else {
+            picked.addAll(all);
+          }
+        }),
+      ),
+    );
+  }
 
   /// Ordenação da grade (clique no cabeçalho da coluna).
   GridColumn sort = GridColumn.date;
@@ -649,6 +741,13 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
     final actions = <Widget>[
       IconButton(
+        key: const ValueKey('tx-select'),
+        tooltip: selecting ? 'Sair da seleção' : 'Selecionar para dar baixa',
+        isSelected: selecting,
+        icon: const Icon(Icons.checklist),
+        onPressed: _toggleSelecting,
+      ),
+      IconButton(
         tooltip: searching ? 'Fechar busca' : 'Buscar',
         icon: Icon(searching ? Icons.close : Icons.search),
         onPressed: () => setState(() {
@@ -692,6 +791,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           _configureColumns(fc);
           return;
         }
+        if (v == 'select') {
+          _toggleSelecting();
+          return;
+        }
         setFilters(() {
           if (v == 'all') allPeriods = !allPeriods;
           if (v == 'forecast') showForecast = !showForecast;
@@ -709,6 +812,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           child: const Text('Mostrar recorrências previstas'),
         ),
         const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'select',
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.checklist),
+            title: Text(selecting ? 'Sair da seleção' : 'Dar baixa em vários'),
+          ),
+        ),
         if (view == ViewMode.grid)
           const PopupMenuItem(
             value: 'columns',
@@ -754,12 +865,50 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               title: searching ? searchField : const Text('Transações'),
               actions: actions,
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab-tx',
-        onPressed: () => push(context, const TransactionFormScreen()),
-        icon: const Icon(Icons.add),
-        label: const Text('Nova transação'),
-      ),
+      bottomNavigationBar: selecting
+          ? _SelectionBar(
+              entries: [
+                for (final it in items)
+                  if (_pickable(it) && picked.contains(_pickKey(it))) it,
+              ],
+              selectable: [
+                for (final it in items)
+                  if (_pickable(it)) it,
+              ],
+              onSelectAll: (list) => setState(() {
+                picked
+                  ..clear()
+                  ..addAll(list.map(_pickKey));
+              }),
+              onClear: () => setState(picked.clear),
+              onClose: _toggleSelecting,
+              onSettle: (list) async {
+                final ok = await showSettleDialog(
+                  context,
+                  fc,
+                  [for (final x in list.whereType<_TxEntry>()) x.tx],
+                  invoices: [
+                    for (final x in list.whereType<_InvoiceEntry>()) x.invoice,
+                  ],
+                );
+                if (ok && mounted) setState(picked.clear);
+              },
+              onUnsettle: (list) async {
+                final ok = await confirmUnsettle(context, fc, [
+                  for (final x in list.whereType<_TxEntry>()) x.tx,
+                ]);
+                if (ok && mounted) setState(picked.clear);
+              },
+            )
+          : null,
+      floatingActionButton: selecting
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'fab-tx',
+              onPressed: () => push(context, const TransactionFormScreen()),
+              icon: const Icon(Icons.add),
+              label: const Text('Nova transação'),
+            ),
       body: Column(
         children: [
           if (widget.embedded && searching)
@@ -860,22 +1009,24 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                       final list = ListView.builder(
                         padding: const EdgeInsets.only(bottom: 88),
                         itemCount: items.length,
-                        itemBuilder: (context, i) => switch (items[i]) {
-                          final _TxEntry it => _txRow(
-                            context,
-                            fc,
-                            it,
-                            i,
-                            layout,
-                          ),
-                          final _InvoiceEntry it => _invoiceRow(
-                            context,
-                            it,
-                            i,
-                            layout,
-                          ),
-                        },
+                        itemBuilder: (context, i) =>
+                            _selectable(items[i], switch (items[i]) {
+                              final _TxEntry it => _txRow(
+                                context,
+                                fc,
+                                it,
+                                i,
+                                layout,
+                              ),
+                              final _InvoiceEntry it => _invoiceRow(
+                                context,
+                                it,
+                                i,
+                                layout,
+                              ),
+                            }, height: layout.compact ? null : GridLayout.rowH),
                       );
+                      final extraW = selecting ? _checkW : 0.0;
                       return Padding(
                         padding: EdgeInsets.fromLTRB(pad, 8, pad, 0),
                         child: GridPanel(
@@ -887,19 +1038,31 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                                     controller: _hScroll,
                                     scrollDirection: Axis.horizontal,
                                     child: SizedBox(
-                                      width: layout.totalWidth,
+                                      width: layout.totalWidth + extraW,
                                       child: Column(
                                         children: [
-                                          GridHeader(
-                                            layout: layout,
-                                            sort: sort,
-                                            ascending: ascending,
-                                            onSort: _onSort,
-                                            onResize: _onResize,
-                                            onResizeEnd: () =>
-                                                _saveColumns(fc, _columns(fc)),
-                                            onConfigure: () =>
-                                                _configureColumns(fc),
+                                          Row(
+                                            children: [
+                                              if (selecting)
+                                                _selectAllBox(items),
+                                              SizedBox(
+                                                width: layout.totalWidth,
+                                                child: GridHeader(
+                                                  layout: layout,
+                                                  sort: sort,
+                                                  ascending: ascending,
+                                                  onSort: _onSort,
+                                                  onResize: _onResize,
+                                                  onResizeEnd: () =>
+                                                      _saveColumns(
+                                                        fc,
+                                                        _columns(fc),
+                                                      ),
+                                                  onConfigure: () =>
+                                                      _configureColumns(fc),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                           Expanded(child: list),
                                         ],
@@ -1111,7 +1274,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             ),
           ),
           for (final it in list)
-            switch (it) {
+            _selectable(it, switch (it) {
               final _TxEntry it => _txCard(context, e, it),
               final _InvoiceEntry it => Card(
                 margin: const EdgeInsets.symmetric(vertical: 3),
@@ -1124,7 +1287,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                   onSelect: () => _select(it),
                 ),
               ),
-            },
+            }),
         ],
       ],
     );
@@ -1881,16 +2044,38 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     FinTransaction tx,
   ) async {
     final messenger = ScaffoldMessenger.of(cell);
-    final picked = await showCellMenu(cell, [
+    final choice = await showCellMenu<Object>(cell, [
       for (final s in TransactionStatus.values)
-        CellMenuOption(
+        CellMenuOption<Object>(
           s,
           statusOptionLabel(s, tx.type),
           color: statusOptionColor(cell, s),
           selected: s == tx.status,
         ),
+      if (FinanceController.canSettle(tx))
+        CellMenuOption<Object>(
+          'settle',
+          'Dar baixa… (data, valor, conta)',
+          color: cell.fin.positive,
+        ),
+      if (FinanceController.canUnsettle(tx) && tx.settlement != null)
+        CellMenuOption<Object>(
+          'unsettle',
+          'Estornar baixa',
+          color: cell.fin.subtle,
+        ),
     ]);
-    if (picked == null || picked == tx.status || !cell.mounted) return;
+    if (choice == null || !cell.mounted) return;
+    if (choice == 'settle') {
+      await showSettleDialog(cell, fc, [tx]);
+      return;
+    }
+    if (choice == 'unsettle') {
+      await confirmUnsettle(cell, fc, [tx]);
+      return;
+    }
+    final picked = choice as TransactionStatus;
+    if (picked == tx.status) return;
     try {
       await fc.setStatusInline(tx, picked);
     } catch (e) {
@@ -1954,6 +2139,136 @@ class _InvoiceEntry extends _Entry {
   DateTime get date => slice.date;
   @override
   DateTime get createdAt => invoice.dueDate;
+}
+
+/// Barra inferior do modo de seleção: quantos títulos, total em aberto e
+/// as ações em lote (dar baixa, estornar).
+class _SelectionBar extends StatelessWidget {
+  final List<_Entry> entries;
+  final List<_Entry> selectable;
+  final ValueChanged<List<_Entry>> onSelectAll;
+  final VoidCallback onClear;
+  final VoidCallback onClose;
+  final ValueChanged<List<_Entry>> onSettle;
+  final ValueChanged<List<_Entry>> onUnsettle;
+  const _SelectionBar({
+    required this.entries,
+    required this.selectable,
+    required this.onSelectAll,
+    required this.onClear,
+    required this.onClose,
+    required this.onSettle,
+    required this.onUnsettle,
+  });
+
+  static bool _open(_Entry it) => switch (it) {
+    _TxEntry(:final tx) => FinanceController.canSettle(tx),
+    _InvoiceEntry(:final invoice) =>
+      !invoice.isSettled && invoice.remaining.isPositive,
+  };
+
+  static Money _value(_Entry it) => switch (it) {
+    _TxEntry(:final tx) => tx.amount,
+    _InvoiceEntry(:final invoice) => invoice.remaining,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final open = entries.where(_open).toList();
+    final done = [
+      for (final it in entries)
+        if (it case _TxEntry(:final tx) when FinanceController.canUnsettle(tx))
+          it,
+    ];
+    var pay = Money.zero, receive = Money.zero;
+    for (final it in open) {
+      if (it case _TxEntry(:final tx) when tx.type == TransactionType.income) {
+        receive += _value(it);
+      } else {
+        pay += _value(it);
+      }
+    }
+    final openAll = selectable.where(_open).toList();
+    final today = DateTime.now();
+    final overdue = [
+      for (final it in openAll)
+        if (it case _TxEntry(:final tx)
+            when Dates.dateOnly(tx.effectiveDueDate)
+                .isBefore(Dates.dateOnly(today)))
+          it,
+    ];
+    final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
+    return Material(
+      elevation: 8,
+      color: context.colors.surfaceContainerHigh,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Sair da seleção',
+                icon: const Icon(Icons.close),
+                onPressed: onClose,
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entries.isEmpty
+                        ? 'Marque os títulos'
+                        : '${entries.length} selecionado${entries.length == 1 ? '' : 's'}',
+                    style: context.text.titleSmall,
+                  ),
+                  if (open.isNotEmpty)
+                    Text(
+                      [
+                        if (pay.isPositive) 'a pagar ${pay.format()}',
+                        if (receive.isPositive) 'a receber ${receive.format()}',
+                      ].join(' · '),
+                      style: subtle,
+                    ),
+                ],
+              ),
+              TextButton(
+                key: const ValueKey('pick-open'),
+                onPressed: openAll.isEmpty ? null : () => onSelectAll(openAll),
+                child: Text('Em aberto (${openAll.length})'),
+              ),
+              if (overdue.isNotEmpty)
+                TextButton(
+                  key: const ValueKey('pick-overdue'),
+                  onPressed: () => onSelectAll(overdue),
+                  child: Text('Vencidos (${overdue.length})'),
+                ),
+              if (entries.isNotEmpty)
+                TextButton(onPressed: onClear, child: const Text('Limpar')),
+              if (done.isNotEmpty)
+                OutlinedButton.icon(
+                  key: const ValueKey('bulk-unsettle'),
+                  icon: const Icon(Icons.undo),
+                  label: Text('Estornar (${done.length})'),
+                  onPressed: () => onUnsettle(done),
+                ),
+              FilledButton.icon(
+                key: const ValueKey('bulk-settle'),
+                icon: const Icon(Icons.check),
+                label: Text(
+                  open.isEmpty ? 'Dar baixa' : 'Dar baixa (${open.length})',
+                ),
+                onPressed: open.isEmpty ? null : () => onSettle(open),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Total extends StatelessWidget {

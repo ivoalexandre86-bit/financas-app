@@ -503,6 +503,10 @@ class FinTransaction {
   /// Marcadores livres ("Viagem", "Reforma") que atravessam categorias.
   final List<String> tags;
 
+  /// Baixa registrada (data, valor e conta do pagamento). Guarda os dados
+  /// anteriores para a baixa poder ser estornada.
+  final Settlement? settlement;
+
   /// `true` para ocorrências geradas pelo motor a partir de uma regra
   /// recorrente e ainda não persistidas.
   final bool isVirtual;
@@ -533,6 +537,7 @@ class FinTransaction {
     this.boletoCode,
     this.pixCode,
     this.tags = const [],
+    this.settlement,
     this.isVirtual = false,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -583,6 +588,7 @@ class FinTransaction {
     Object? boletoCode = _unset,
     Object? pixCode = _unset,
     List<String>? tags,
+    Object? settlement = _unset,
     bool? isVirtual,
   }) => FinTransaction(
     id: id ?? this.id,
@@ -630,6 +636,9 @@ class FinTransaction {
         : boletoCode as String?,
     pixCode: identical(pixCode, _unset) ? this.pixCode : pixCode as String?,
     tags: tags ?? this.tags,
+    settlement: identical(settlement, _unset)
+        ? this.settlement
+        : settlement as Settlement?,
     isVirtual: isVirtual ?? this.isVirtual,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
@@ -659,6 +668,7 @@ class FinTransaction {
     if (boletoCode != null) 'boletoCode': boletoCode,
     if (pixCode != null) 'pixCode': pixCode,
     if (tags.isNotEmpty) 'tags': tags,
+    if (settlement != null) 'settlement': settlement!.toJson(),
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -698,8 +708,83 @@ class FinTransaction {
       for (final t in (j['tags'] as List?) ?? const [])
         if (t is String && t.trim().isNotEmpty) t,
     ],
+    settlement: j['settlement'] is Map
+        ? Settlement.fromJson((j['settlement'] as Map).cast<String, Object?>())
+        : null,
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
+  );
+}
+
+/// Baixa de um título (conta a pagar ou a receber): quando e de onde foi
+/// pago e como o lançamento estava antes, para o estorno devolver tudo.
+///
+/// Na baixa, a data do lançamento passa a ser a data do pagamento (o app
+/// é por regime de caixa), o valor passa a ser o valor pago (com juros ou
+/// desconto) e a conta, a conta de onde saiu o dinheiro. O vencimento
+/// original é preservado.
+class Settlement {
+  final DateTime paidAt;
+  final DateTime prevDate;
+  final DateTime? prevDueDate;
+  final Money prevAmount;
+  final String? prevAccountId;
+  final TransactionStatus prevStatus;
+
+  /// Juros/multa pagos além do valor do título.
+  final Money interest;
+
+  /// Desconto obtido sobre o valor do título.
+  final Money discount;
+
+  /// Baixa parcial: lançamento criado com o saldo que ficou em aberto
+  /// (removido no estorno).
+  final String? remainderTxId;
+  final DateTime recordedAt;
+
+  Settlement({
+    required this.paidAt,
+    required this.prevDate,
+    this.prevDueDate,
+    required this.prevAmount,
+    this.prevAccountId,
+    this.prevStatus = TransactionStatus.pending,
+    this.interest = Money.zero,
+    this.discount = Money.zero,
+    this.remainderTxId,
+    DateTime? recordedAt,
+  }) : recordedAt = recordedAt ?? DateTime.now();
+
+  bool get partial => remainderTxId != null;
+
+  Map<String, Object?> toJson() => {
+    'paidAt': Dates.toIso(paidAt),
+    'prevDate': Dates.toIso(prevDate),
+    'prevDueDate': _d(prevDueDate),
+    'prevAmount': prevAmount.cents,
+    'prevAccountId': prevAccountId,
+    'prevStatus': prevStatus.name,
+    if (interest.isPositive) 'interest': interest.cents,
+    if (discount.isPositive) 'discount': discount.cents,
+    if (remainderTxId != null) 'remainderTxId': remainderTxId,
+    'recordedAt': recordedAt.toIso8601String(),
+  };
+
+  factory Settlement.fromJson(Map<String, Object?> j) => Settlement(
+    paidAt: Dates.fromIso(j['paidAt'] as String),
+    prevDate: Dates.fromIso(j['prevDate'] as String),
+    prevDueDate: _pd(j['prevDueDate']),
+    prevAmount: Money((j['prevAmount'] as num?)?.toInt() ?? 0),
+    prevAccountId: j['prevAccountId'] as String?,
+    prevStatus: enumByName(
+      TransactionStatus.values,
+      j['prevStatus'] as String?,
+      TransactionStatus.pending,
+    ),
+    interest: Money((j['interest'] as num?)?.toInt() ?? 0),
+    discount: Money((j['discount'] as num?)?.toInt() ?? 0),
+    remainderTxId: j['remainderTxId'] as String?,
+    recordedAt: _ts(j['recordedAt']),
   );
 }
 

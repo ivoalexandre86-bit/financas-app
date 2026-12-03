@@ -488,6 +488,177 @@ class FinanceController extends ChangeNotifier {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Baixa de títulos (contas a pagar e a receber)
+
+  /// Pode receber baixa: despesa ou receita em conta (não cartão, que é
+  /// pago pela fatura), ainda em aberto e que não seja linha derivada de
+  /// Outras despesas/Compartilhadas (essas têm a própria quitação).
+  static bool canSettle(FinTransaction t) =>
+      !t.isTransfer &&
+      t.cardId == null &&
+      t.status != TransactionStatus.completed &&
+      t.status != TransactionStatus.cancelled &&
+      !t.id.startsWith('oe_') &&
+      !t.id.startsWith('sh_');
+
+  /// Pode ter a baixa estornada (voltar a ficar em aberto).
+  static bool canUnsettle(FinTransaction t) =>
+      !t.isTransfer &&
+      t.cardId == null &&
+      t.status == TransactionStatus.completed &&
+      !t.id.startsWith('oe_') &&
+      !t.id.startsWith('sh_');
+
+  /// Dá baixa em um título: fica concluído (pago/recebido), com a data do
+  /// pagamento como data do lançamento (regime de caixa), a conta de onde
+  /// saiu/entrou o dinheiro e o valor efetivamente pago.
+  ///
+  /// [amount] maior que o valor do título = juros/multa; menor = desconto,
+  /// ou, com [partial], baixa parcial: o saldo continua em aberto num novo
+  /// lançamento com o mesmo vencimento.
+  Future<void> settle(
+    FinTransaction t, {
+    required DateTime date,
+    String? accountId,
+    Money? amount,
+    bool partial = false,
+  }) => settleMany(
+    [t],
+    date: date,
+    accountId: accountId,
+    amounts: amount == null ? null : {t.id: amount},
+    partial: partial,
+  );
+
+  /// Baixa em lote. [amounts] (por id) ajusta o valor pago de cada título;
+  /// sem ele, cada um é pago pelo valor cheio. [accountId] nulo mantém a
+  /// conta de cada lançamento. Títulos que não podem receber baixa são
+  /// ignorados. Retorna quantos receberam baixa.
+  Future<int> settleMany(
+    List<FinTransaction> txs, {
+    required DateTime date,
+    String? accountId,
+    Map<String, Money>? amounts,
+    bool partial = false,
+  }) async {
+    final paidAt = Dates.dateOnly(date);
+    final ops = <WriteOp>[];
+    var n = 0;
+    for (final t in txs) {
+      if (!canSettle(t)) continue;
+      final paid = amounts?[t.id] ?? t.amount;
+      if (!paid.isPositive) throw ArgumentError('Valor pago inválido');
+      final split = partial && paid < t.amount;
+      final remainderId = split ? newId('tx_') : null;
+      final diff = paid - t.amount;
+      final s = Settlement(
+        paidAt: paidAt,
+        prevDate: t.date,
+        prevDueDate: t.dueDate,
+        prevAmount: t.amount,
+        prevAccountId: t.accountId,
+        prevStatus: t.status,
+        interest: diff.isPositive ? diff : Money.zero,
+        discount: !split && diff.cents < 0 ? -diff : Money.zero,
+        remainderTxId: remainderId,
+      );
+      final settled = t.copyWith(
+        id: t.isVirtual ? newId('tx_') : null,
+        isVirtual: false,
+        status: TransactionStatus.completed,
+        date: paidAt,
+        // O vencimento original continua registrado.
+        dueDate: t.dueDate ?? Dates.dateOnly(t.date),
+        amount: paid,
+        accountId: accountId ?? t.accountId,
+        settlement: s,
+      );
+      final err = validateTransaction(settled);
+      if (err != null) throw ArgumentError(err);
+      ops.add(_putTx(settled));
+      if (remainderId != null) {
+        ops.add(
+          _putTx(
+            FinTransaction(
+              id: remainderId,
+              type: t.type,
+              amount: t.amount - paid,
+              description: '${t.description} (saldo)',
+              categoryId: t.categoryId,
+              date: t.date,
+              dueDate: t.dueDate ?? Dates.dateOnly(t.date),
+              accountId: t.accountId,
+              projectId: t.projectId,
+              holderId: t.holderId,
+              notes: t.notes,
+              status: TransactionStatus.pending,
+              boletoCode: t.boletoCode,
+              pixCode: t.pixCode,
+              tags: t.tags,
+            ),
+          ),
+        );
+      }
+      n++;
+    }
+    if (ops.isNotEmpty) await _commit(ops);
+    return n;
+  }
+
+  /// Estorna a baixa: o título volta a ficar em aberto com a data, o
+  /// vencimento, o valor e a conta de antes. Na baixa parcial, o saldo em
+  /// aberto criado é removido (se ainda não foi pago). Lançamentos
+  /// concluídos sem baixa registrada apenas voltam a pendente.
+  Future<int> unsettleMany(List<FinTransaction> txs) async {
+    final ops = <WriteOp>[];
+    var n = 0;
+    for (final t in txs) {
+      if (!canUnsettle(t)) continue;
+      final s = t.settlement;
+      if (s == null) {
+        ops.add(
+          _putTx(
+            t.copyWith(
+              id: t.isVirtual ? newId('tx_') : null,
+              isVirtual: false,
+              status: TransactionStatus.pending,
+            ),
+          ),
+        );
+        n++;
+        continue;
+      }
+      var amount = s.prevAmount;
+      if (s.remainderTxId case final rid?) {
+        final rest = data.transactions.where((x) => x.id == rid).firstOrNull;
+        if (rest != null && rest.status != TransactionStatus.completed) {
+          ops.add(WriteOp.delete(Coll.transactions, rid));
+        } else if (rest != null) {
+          // O saldo já foi pago à parte: estorna só esta parte.
+          amount = t.amount;
+        }
+      }
+      ops.add(
+        _putTx(
+          t.copyWith(
+            status: s.prevStatus == TransactionStatus.completed
+                ? TransactionStatus.pending
+                : s.prevStatus,
+            date: s.prevDate,
+            dueDate: s.prevDueDate,
+            amount: amount,
+            accountId: s.prevAccountId ?? t.accountId,
+            settlement: null,
+          ),
+        ),
+      );
+      n++;
+    }
+    if (ops.isNotEmpty) await _commit(ops);
+    return n;
+  }
+
   /// Exclui um lançamento. Para ocorrência virtual de recorrência, grava uma
   /// ocorrência cancelada (para que a regra não volte a gerá-la).
   Future<void> deleteTransaction(FinTransaction t) async {
