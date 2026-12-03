@@ -8,6 +8,7 @@ import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
 import '../cards/invoice_purchases.dart' show GlowDot;
 import 'other_entries.dart' show payStatusColor;
+import '../shared/split_inline.dart';
 import 'other_shared.dart';
 import 'sim_common.dart';
 
@@ -17,14 +18,17 @@ class _Row {
   final OtherSource source;
   final int assigned, received, outstanding, iOwe;
   final PayStatus? status;
-  _Row._(this.e, this.source, OtherRowValues v)
+
+  /// Despesa compartilhada da linha (nulo nas outras despesas).
+  final SharedRowMeta? meta;
+  _Row._(this.e, this.source, OtherRowValues v, this.meta)
     : assigned = v.assigned,
       received = v.received,
       outstanding = v.outstanding,
       iOwe = v.iOwe,
       status = v.status;
   factory _Row(OtherEntry e, Set<String> me, OtherExtras x) =>
-      _Row._(e, x.sourceOf(e), OtherRowValues.of(e, me, x));
+      _Row._(e, x.sourceOf(e), OtherRowValues.of(e, me, x), x.meta(e));
 }
 
 enum OtherCol {
@@ -54,6 +58,9 @@ enum OtherCol {
   }) : minWidth = minWidth ?? width;
 }
 
+const _splitPeopleW = 340.0;
+const _splitPeopleMin = 220.0;
+
 class _Layout {
   final List<(OtherCol, double)> cells;
   final double totalWidth;
@@ -64,21 +71,26 @@ class _Layout {
 
   /// A sobra vai para a descrição; faltando espaço, descrição e pessoas
   /// encolhem até o mínimo e depois a grade rola na horizontal.
-  factory _Layout.of(double width, List<OtherCol> cols) {
+  factory _Layout.of(double width, List<OtherCol> cols, {bool split = false}) {
+    // Com compartilhadas, "Pessoas" mostra % e valor de cada um.
+    double base(OtherCol c) =>
+        split && c == OtherCol.people ? _splitPeopleW : c.width;
+    double min(OtherCol c) =>
+        split && c == OtherCol.people ? _splitPeopleMin : c.minWidth;
     var sum = stripeW + actionW;
     var slack = 0.0;
     for (final c in cols) {
-      sum += c.width;
-      if (c.flexible) slack += c.width - c.minWidth;
+      sum += base(c);
+      if (c.flexible) slack += base(c) - min(c);
     }
     final extra = width > sum ? width - sum : 0.0;
     final shrink = width < sum && slack > 0
         ? ((sum - width) / slack).clamp(0.0, 1.0)
         : 0.0;
     double sized(OtherCol c) {
-      if (c == OtherCol.description && extra > 0) return c.width + extra;
-      if (!c.flexible) return c.width;
-      return c.width - (c.width - c.minWidth) * shrink;
+      if (c == OtherCol.description && extra > 0) return base(c) + extra;
+      if (!c.flexible) return base(c);
+      return base(c) - (base(c) - min(c)) * shrink;
     }
 
     return _Layout([
@@ -184,7 +196,9 @@ class _OtherGridState extends State<OtherGrid> {
       builder: (context, box) {
         final width = box.maxWidth - 2;
         final compact = width < 760;
-        final layout = compact ? null : _Layout.of(width, _cols);
+        final layout = compact
+            ? null
+            : _Layout.of(width, _cols, split: x.shared.isNotEmpty);
         final body = <Widget>[
           for (final (i, r) in rows.indexed) ...[
             layout == null
@@ -395,6 +409,9 @@ class _GridRow extends StatelessWidget {
           style: tab,
         ),
       ),
+      OtherCol.people when r.meta != null => GridCell(
+        child: ExpenseSplitInline(expense: r.meta!.expense),
+      ),
       OtherCol.people => GridCell(
         child: Text(
           people.isEmpty ? '—' : people,
@@ -579,7 +596,12 @@ class _CompactRow extends StatelessWidget {
                     ].join(' · '),
                     style: subtle,
                   ),
-                  if (people.isNotEmpty)
+                  if (r.meta != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: ExpenseSplitInline(expense: r.meta!.expense),
+                    )
+                  else if (people.isNotEmpty)
                     Text(
                       people,
                       maxLines: 1,

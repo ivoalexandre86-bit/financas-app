@@ -68,7 +68,11 @@ enum GridColumn {
   notes('Observações', 220, 90),
   amount('Valor', 136, 96, right: true),
   status('Status', 116, 96),
-  holder('Quem usou', 120, 80);
+  holder('Quem usou', 120, 80),
+
+  /// Despesa compartilhada: % e valor de cada pessoa (só aparece com
+  /// compartilhadas).
+  split('Divisão', 330, 200);
 
   final String label;
   final double defaultWidth;
@@ -90,7 +94,8 @@ enum GridColumn {
       this == subcategory ||
       this == description ||
       this == notes ||
-      this == holder;
+      this == holder ||
+      this == split;
 }
 
 /// Preferência de uma coluna: visível ou não e largura em pixels.

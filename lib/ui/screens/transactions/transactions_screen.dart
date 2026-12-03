@@ -6,6 +6,9 @@ import '../../../core/money.dart';
 import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/engine/other_entries_engine.dart';
 import '../../../domain/engine/shared_engine.dart';
+import '../shared/invoice_split.dart'
+    show InvoiceSplitCell, hasOwnSharedExpenses;
+import '../shared/shared_widgets.dart' show watchShared;
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
@@ -845,9 +848,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                       final pad = box.maxWidth < 640 ? 8.0 : 16.0;
                       final layout = GridLayout.of(
                         box.maxWidth - 2 * pad - 2,
-                        _columns(
-                          fc,
-                        ).showingIf(GridColumn.holder, fc.data.hasDependents),
+                        _columns(fc)
+                            .showingIf(GridColumn.holder, fc.data.hasDependents)
+                            .showingIf(
+                              GridColumn.split,
+                              hasOwnSharedExpenses(watchShared(context)),
+                            ),
                       );
                       _lastLayout = layout;
                       _sortItems(items, e);
@@ -977,6 +983,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       GridColumn.status => _statusRank(e, a).compareTo(_statusRank(e, b)),
       GridColumn.kind => _originOf(a).label.compareTo(_originOf(b).label),
       GridColumn.holder => _holderOf(e, a).compareTo(_holderOf(e, b)),
+      GridColumn.split => 0,
     };
     items.sort((a, b) {
       final c = ascending ? cmp(a, b) : cmp(b, a);
@@ -1592,6 +1599,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                   style: tx.holderId == null ? subtle : context.text.bodyMedium,
                 ),
               ),
+      GridColumn.split => InvoiceSplitCell(tx: tx, offerShare: false),
     };
 
     return GridRowShell(
@@ -1798,7 +1806,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       GridColumn.kind => const GridCell(
         child: EntryOriginLabel(EntryOrigin.invoice),
       ),
-      GridColumn.holder => GridCell(child: Text('—', style: subtle)),
+      GridColumn.holder ||
+      GridColumn.split => GridCell(child: Text('—', style: subtle)),
     };
 
     return GridRowShell(

@@ -668,6 +668,18 @@ class SharedController extends ChangeNotifier {
     }),
   );
 
+  /// Mesma divisão em várias despesas de uma vez (ex.: todas as compras do
+  /// cartão do grupo no mês), com uma única atualização no fim.
+  Future<void> setSplitMany(
+    Iterable<SharedExpense> list,
+    Map<String, int> split,
+  ) => _act((a) async {
+    for (final e in list) {
+      if (e.isDeleted) continue;
+      await a.updateExpense(e.id, {'override': split});
+    }
+  });
+
   Future<void> deleteExpense(SharedExpense e) async {
     await _rememberSkip(e);
     await _act((a) => a.deleteExpense(e.id));

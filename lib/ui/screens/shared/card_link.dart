@@ -10,6 +10,7 @@ import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import 'split_inline.dart' show SplitSummary;
 
 /// Valor devolvido por [pickCardDialog] para "sem cartão".
 const noCard = '';
@@ -138,9 +139,15 @@ class GroupCardSection extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _pick(context, sc, card),
           ),
+          if (card != null) ...[
+            _CardMonthSplit(group: group, card: card),
+            const SizedBox(height: 8),
+          ],
           Text(
             'Cada compra do cartão vira uma despesa do grupo com a divisão '
-            'da categoria; ajuste o % de cada uma na fatura (coluna '
+            'da categoria. O % de cada pessoa aparece com o valor ao lado e '
+            'pode ser ajustado direto aqui (vale para as compras do mês) ou '
+            'em cada compra, na fatura e no detalhe do cartão (coluna '
             'Divisão). Para tirar uma compra do grupo, exclua a despesa '
             'compartilhada: ela não volta. Só você vê este vínculo; a compra '
             'entra uma única vez na sua fatura e os outros veem só a parte '
@@ -178,6 +185,61 @@ class GroupCardSection extends StatelessWidget {
       context,
       () => sc.setGroupCard(group.id, id == noCard ? null : id),
       success: id == noCard ? 'Cartão desvinculado' : 'Cartão vinculado',
+    );
+  }
+}
+
+/// Compras do cartão do grupo num mês: % e valor de cada pessoa, com o %
+/// editável (aplica a todas as compras do mês).
+class _CardMonthSplit extends StatefulWidget {
+  final ShareGroup group;
+  final CreditCard card;
+  const _CardMonthSplit({required this.group, required this.card});
+
+  @override
+  State<_CardMonthSplit> createState() => _CardMonthSplitState();
+}
+
+class _CardMonthSplitState extends State<_CardMonthSplit> {
+  YearMonth month = YearMonth.now();
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = context.watch<SharedController>();
+    final list = [
+      for (final e in widget.group.expenses)
+        if (!e.isDeleted &&
+            e.month == month &&
+            sc.paidWith(e)?.cardId == widget.card.id)
+          e,
+    ];
+    return Column(
+      key: const ValueKey('group-card-split'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: MonthSwitcher(
+            month: month,
+            onChanged: (m) => setState(() => month = m),
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (list.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Nenhuma compra do ${widget.card.name} no grupo neste mês.',
+              style: context.text.bodySmall,
+            ),
+          )
+        else
+          SplitSummary(
+            group: widget.group,
+            expenses: list,
+            title: '${widget.card.name} · ${list.length} '
+                '${list.length == 1 ? 'compra' : 'compras'}',
+          ),
+      ],
     );
   }
 }

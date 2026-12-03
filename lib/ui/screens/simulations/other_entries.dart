@@ -25,6 +25,7 @@ import '../shared/shared_screen.dart'
         pickTransactionToShare;
 import '../shared/shared_invites.dart';
 import '../shared/shared_budget_dialog.dart';
+import '../shared/split_inline.dart' show SplitSummaries;
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -842,6 +843,23 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
           _MonthLine(type: widget.type, month: selMonth),
         ],
         const SizedBox(height: 12),
+        if (withShared && !isIncome)
+          Builder(
+            builder: (context) {
+              final shared = [
+                for (final e in list)
+                  if (extras.meta(e) case final m? when !e.isDeleted) m.expense,
+              ];
+              if (shared.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SplitSummaries(
+                  expenses: shared,
+                  title: 'Compartilhadas ${periodOptions[period] ?? ''}'.trim(),
+                ),
+              );
+            },
+          ),
         if (list.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 24),

@@ -6,7 +6,11 @@ import '../../../core/money.dart';
 import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
+import '../../../domain/models/shared.dart' show SharedExpense;
 import '../../nav.dart';
+import '../shared/invoice_split.dart' show InvoiceSplitCell, sharedOfPurchase;
+import '../shared/shared_widgets.dart' show watchShared;
+import '../shared/split_inline.dart' show SplitInline, SplitSummaries;
 import '../../theme.dart';
 import '../../widgets/category_icons.dart';
 import '../../widgets/common.dart';
@@ -159,6 +163,14 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       bySource[x.source] = (bySource[x.source] ?? Money.zero) + _value(x);
     }
 
+    // Compras compartilhadas do recorte (ex.: cartão do grupo): % e valor
+    // de cada pessoa, com ajuste direto.
+    final sc = _isGrid ? watchShared(context) : null;
+    final shared = <String, SharedExpense>{};
+    for (final x in events) {
+      if (sharedOfPurchase(sc, x.tx) case (_, final se)) shared[se.id] = se;
+    }
+
     final summary = [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -212,6 +224,14 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
           ],
         ),
       ),
+      if (shared.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: SplitSummaries(
+            expenses: shared.values.toList(),
+            title: 'Compartilhadas · ${widget.month.longLabel}',
+          ),
+        ),
       if (bySource.length > 1 || source != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -244,7 +264,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
           children: [
             ...summary,
             Expanded(
-              child: events.isEmpty ? empty : _grid(context, fc, events),
+              child: events.isEmpty
+                  ? empty
+                  : _grid(context, fc, events, split: shared.isNotEmpty),
             ),
           ],
         ),
@@ -554,8 +576,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
   Widget _grid(
     BuildContext context,
     FinanceController fc,
-    List<RecognizedEvent> events,
-  ) {
+    List<RecognizedEvent> events, {
+    bool split = false,
+  }) {
     final e = fc.engine;
     final items = [...events];
     _sortItems(items, e);
@@ -564,7 +587,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
         final pad = box.maxWidth < 640 ? 8.0 : 16.0;
         final layout = GridLayout.of(
           box.maxWidth - 2 * pad - 2,
-          _columns(fc).showingIf(GridColumn.holder, fc.data.hasDependents),
+          _columns(fc)
+              .showingIf(GridColumn.holder, fc.data.hasDependents)
+              .showingIf(GridColumn.split, split),
         );
         _lastLayout = layout;
         final list = ListView.builder(
@@ -843,6 +868,14 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: subtle,
                     ),
+                    if (sharedOfPurchase(watchShared(context), tx) case (
+                      final g,
+                      final se,
+                    ))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: SplitInline(group: g, expense: se),
+                      ),
                   ],
                 ),
               ),
@@ -972,6 +1005,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       if (c == GridColumn.status) return GridCell(child: status);
       if (c == GridColumn.kind) {
         return GridCell(child: EntryOriginLabel(EntryOrigin.of(tx)));
+      }
+      if (c == GridColumn.split) {
+        return InvoiceSplitCell(tx: tx, offerShare: false);
       }
       if (c == GridColumn.holder) {
         return text(
