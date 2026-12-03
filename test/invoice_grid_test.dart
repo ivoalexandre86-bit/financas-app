@@ -5,6 +5,7 @@ import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/ui/screens/cards/invoice_details_screen.dart';
 import 'package:financas_app/ui/screens/cards/invoice_purchases.dart';
 import 'package:financas_app/ui/theme.dart';
+import 'package:financas_app/ui/widgets/tx_grid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -383,6 +384,107 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('invoice-head-compact')));
     await tester.pump();
     expect(find.text('Fechamento'), findsOneWidget);
+  });
+
+  testWidgets('divisão fora de 100%: linha vermelha, aviso e correção', (
+    tester,
+  ) async {
+    final (fc, month) = await setup(tester);
+    const me = 'u-ana';
+    final g = ShareGroup(
+      id: 'g1',
+      name: 'Casa',
+      ownerId: me,
+      myRole: ShareRole.owner,
+      members: const [
+        ShareMember(userId: me, name: 'Ana', role: ShareRole.owner),
+        ShareMember(userId: 'u-bia', name: 'Bia'),
+        ShareMember(userId: 'u-caio', name: 'Caio'),
+      ],
+      categories: const [
+        ShareCategory(
+          id: 'c',
+          name: 'Casa',
+          percentages: {me: 2000, 'u-bia': 4000, 'u-caio': 4000},
+        ),
+      ],
+      expenses: [
+        SharedExpense(
+          id: 'e1',
+          groupId: 'g1',
+          ownerId: me,
+          categoryId: 'c',
+          categoryName: 'Casa',
+          description: 'Mercado',
+          total: 30000,
+          date: DateTime(2026, 1, 1),
+          source: 'card',
+          sourceKey: 'big',
+          allocations: const [
+            ShareAllocation(me, 2000, 6000),
+            ShareAllocation('u-bia', 4000, 12000),
+            ShareAllocation('u-caio', 4000, 12000),
+          ],
+        ),
+      ],
+    );
+    final api = _SplitApi(SharedState(userId: me, groups: [g]));
+    final sc = SharedController(api, fc);
+    await tester.runAsync(sc.refresh);
+    await tester.binding.setSurfaceSize(const Size(2000, 3000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SharedController>.value(
+        value: sc,
+        child: app(fc, month),
+      ),
+    );
+    await tester.pump();
+    // Bia 90%: o dono não consegue absorver (soma 150%).
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('person-pct-e1-u-bia')),
+        matching: find.byType(TextField),
+      ),
+      '90',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(api.overrides, isEmpty);
+    expect(
+      find.byKey(const ValueKey('invoice-split-off-banner')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('invoice-split-imbalance-big')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('sobram 50'), findsOneWidget);
+    final shell = tester.widget<GridRowShell>(
+      find.byKey(const ValueKey('invoice-row-big')),
+    );
+    expect(shell.tint, isNotNull);
+    // "Só estas" deixa só a compra com problema.
+    await tester.tap(find.byKey(const ValueKey('invoice-only-off')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('invoice-row-small')), findsNothing);
+    // Correção rápida: manter Bia em 90% e dividir o resto.
+    await tester.tap(find.byKey(const ValueKey('invoice-split-fix-big')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ajustar Bia para 40'), findsOneWidget);
+    await tester.tap(find.textContaining('Manter Bia em 90'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(api.overrides, [
+      {
+        'e1': {me: 333, 'u-bia': 9000, 'u-caio': 667},
+      },
+    ]);
+    expect(
+      find.byKey(const ValueKey('invoice-split-off-banner')),
+      findsNothing,
+    );
+    sc.dispose();
   });
 }
 

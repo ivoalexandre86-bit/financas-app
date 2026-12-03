@@ -710,3 +710,115 @@ class PersonSplitCell extends StatelessWidget {
     );
   }
 }
+
+/// Soma do rascunho de [e] quando ela não fecha 100% (a linha fica em
+/// vermelho até ajustar); nulo quando está tudo certo.
+int? splitImbalance(
+  Map<String, Map<String, int>> drafts,
+  ShareGroup g,
+  SharedExpense e,
+) {
+  final d = drafts[e.id];
+  if (d == null) return null;
+  final sum = _sum(d, splitPeople(g, e));
+  return sum == fullBp ? null : sum;
+}
+
+/// "Soma 125% · sobram 25%" / "Soma 90% · faltam 10%".
+String imbalanceLabel(int sum) => sum > fullBp
+    ? 'Soma ${bpLabel(sum)} · sobram ${bpLabel(sum - fullBp)}'
+    : 'Soma ${bpLabel(sum)} · faltam ${bpLabel(fullBp - sum)}';
+
+/// Correções rápidas de uma divisão que não fecha 100%: pôr a diferença
+/// numa pessoa, dividir igualmente ou desfazer o que foi digitado.
+Future<void> fixSplitMenu(
+  BuildContext anchor,
+  ShareGroup g,
+  SharedExpense e,
+) async {
+  final draft = splitDrafts.value[e.id];
+  if (draft == null) return;
+  final ids = g.splitIds;
+  final diff = _sum(draft, ids) - fullBp;
+  final box = anchor.findRenderObject() as RenderBox?;
+  final overlay = Overlay.of(anchor).context.findRenderObject() as RenderBox?;
+  if (box == null || overlay == null) return;
+  final pos = RelativeRect.fromRect(
+    box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
+    Offset.zero & overlay.size,
+  );
+  // Quem foi alterado fica com o que foi digitado; o resto se divide
+  // entre os demais na proporção que já tinham.
+  final saved = splitOf(e);
+  Map<String, int>? keep(String id) {
+    final v = draft[id] ?? 0;
+    if (v > fullBp) return null;
+    final others = [
+      for (final o in ids)
+        if (o != id) o,
+    ];
+    if (others.isEmpty) return null;
+    final base = {for (final o in others) o: draft[o] ?? 0};
+    final weight = base.values.fold(0, (a, b) => a + b);
+    final rest = fullBp - v;
+    final out = <String, int>{id: v};
+    var left = rest;
+    for (final (i, o) in others.indexed) {
+      final share = i == others.length - 1
+          ? left
+          : weight == 0
+          ? rest ~/ others.length
+          : rest * base[o]! ~/ weight;
+      out[o] = share;
+      left -= share;
+    }
+    return out;
+  }
+
+  final options = <(String, Map<String, int>?)>[
+    for (final id in ids)
+      if ((draft[id] ?? 0) != (saved[id] ?? 0))
+        if (keep(id) case final k?)
+          (
+            'Manter ${_short(g.nameOf(id))} em ${bpLabel(draft[id] ?? 0)} e '
+                'dividir o resto entre os outros',
+            k,
+          ),
+    for (final id in ids)
+      if ((draft[id] ?? 0) - diff case final v when v >= 0 && v <= fullBp)
+        (
+          'Ajustar ${_short(g.nameOf(id))} para ${bpLabel(v)}',
+          {...draft, id: v},
+        ),
+    ('Dividir igualmente', ShareMath.equal(ids)),
+    ('Desfazer o que digitei', null),
+  ];
+  final picked = await showMenu<int>(
+    context: anchor,
+    position: pos,
+    items: [
+      for (final (i, (label, _)) in options.indexed)
+        PopupMenuItem(
+          key: ValueKey('split-fix-$i'),
+          value: i,
+          child: Text(label),
+        ),
+    ],
+  );
+  if (picked == null || !anchor.mounted) return;
+  final next = options[picked].$2;
+  if (next == null) {
+    splitDrafts.value = {...splitDrafts.value}..remove(e.id);
+    return;
+  }
+  splitDrafts.value = {...splitDrafts.value, e.id: next};
+  final ok = await runAction(
+    anchor,
+    () => anchor.read<SharedController>().updateExpense(
+      e,
+      override: _clean(next),
+    ),
+    success: 'Divisão ajustada',
+  );
+  if (ok) splitDrafts.value = {...splitDrafts.value}..remove(e.id);
+}
