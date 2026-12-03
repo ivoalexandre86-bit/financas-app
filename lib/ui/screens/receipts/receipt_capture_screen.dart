@@ -169,6 +169,25 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
     await _read(audio: bytes, audioType: _audioTypes[ext] ?? 'audio/mpeg');
   }
 
+  /// Pergunta de novo ao servidor se o áudio estava desligado (ex.: a tela
+  /// abriu antes do deploy) antes de gravar.
+  Future<void> _audioTap() async {
+    if (!audioOnServer) {
+      final ok = await ai?.audioEnabled() ?? false;
+      if (!mounted) return;
+      setState(() => audioOnServer = ok);
+      if (!ok) {
+        setState(
+          () => error =
+              'O áudio ainda não está ativo no servidor. Use foto ou texto '
+              'por enquanto.',
+        );
+        return;
+      }
+    }
+    await _record();
+  }
+
   Future<void> _record() async {
     if (!recorder.supported) return _pickAudioFile();
     final ok = await recorder.start();
@@ -381,7 +400,7 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
                 : recorder.supported
                 ? 'Fale o valor, a loja e onde pagou'
                 : 'Escolher um arquivo de áudio',
-            onTap: audioOnServer ? _record : null,
+            onTap: _audioTap,
           ),
         ];
         return wide
