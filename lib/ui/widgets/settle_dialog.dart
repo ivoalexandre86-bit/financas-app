@@ -105,6 +105,12 @@ class _SettleDialogState extends State<_SettleDialog> {
     super.dispose();
   }
 
+  Money get receive => widget.txs
+      .where((t) => t.type == TransactionType.income)
+      .fold(Money.zero, (s, t) => s + t.amount);
+
+  Money get pay => original - receive;
+
   Money? get paid => single ? Money.tryEval(amountCtrl.text) : null;
 
   Future<void> _save() async {
@@ -195,7 +201,11 @@ class _SettleDialogState extends State<_SettleDialog> {
                       widget.invoices.length > 6)
                     Text('…', style: subtle),
                   const Divider(),
-                  _line(context, 'Total', original, bold: true),
+                  if (receive.isPositive && pay.isPositive) ...[
+                    _line(context, 'A pagar', pay, bold: true),
+                    _line(context, 'A receber', receive, bold: true),
+                  ] else
+                    _line(context, 'Total', original, bold: true),
                 ],
                 const SizedBox(height: 16),
                 DateField(
@@ -294,7 +304,11 @@ class _SettleDialogState extends State<_SettleDialog> {
           key: const ValueKey('settle-confirm'),
           onPressed: saving ? null : _save,
           icon: const Icon(Icons.check),
-          label: Text(single ? verb : '$verb ${original.format()}'),
+          label: Text(
+            single || (receive.isPositive && pay.isPositive)
+                ? verb
+                : '$verb ${original.format()}',
+          ),
         ),
       ],
     );
