@@ -293,6 +293,7 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
   }
   const text = (body) => ({ type: 'text', text: { body } });
   const button = (id) => ({ type: 'interactive', interactive: { type: 'button_reply', button_reply: { id } } });
+  const list = (id) => ({ type: 'interactive', interactive: { type: 'list_reply', list_reply: { id } } });
   const listPick = (id) => ({ type: 'interactive', interactive: { type: 'list_reply', list_reply: { id } } });
 
   const reg = await call('POST', '/auth/register', {
@@ -522,11 +523,23 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     assert.match(sent[0].text, /Rateio em Casa › Mercado/);
     assert.match(sent[0].text, /1\. Você · 60% · R\$\s?60,00/);
     assert.match(sent[0].text, /2\. Bia · 40% · R\$\s?40,00/);
-    assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Confirmar', 'Mudar %', 'Cancelar']);
+    assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Confirmar', 'Mudar divisão', 'Cancelar']);
     // Nada gravado ainda.
     assert.ok(!(await call('GET', '/docs', { token })).body.docs.some((d) => d.data.amount === 10000));
+    // Mudar divisão: lista de opções para tocar, sem digitar.
     await deliver('5511999990000', button(`spct:${id}`));
-    assert.match(sent[0].text, /70 30/);
+    const menu = sent[0].rows;
+    assert.equal(menu[0].title, 'Meio a meio');
+    assert.ok(menu.some((r) => r.title === 'Você 70% · Bia 30%'));
+    await deliver('5511999990000', list(menu[0].id));
+    assert.match(sent[0].text, /^Atualizei ✅/);
+    assert.match(sent[0].text, /Você · 50% · R\$\s?50,00/);
+    await deliver('5511999990000', list(menu.find((r) => r.title === 'Só eu pago').id));
+    assert.match(sent[0].text, /Você · 100% · R\$\s?100,00/);
+    assert.match(sent[0].text, /Bia · 0%/);
+    await deliver('5511999990000', list(`sdef:${id}`));
+    assert.match(sent[0].text, /Você · 60%/);
+    // Escrever continua funcionando.
     // Resposta que não fecha 100%.
     await deliver('5511999990000', text('70 40'));
     assert.match(sent[0].text, /100%/);
