@@ -114,6 +114,14 @@ void main() {
     await tester.tap(find.byKey(ValueKey('invoices-expand-$key')));
     await tester.pump();
     expect(find.byKey(ValueKey('invoices-purchases-$key')), findsOneWidget);
+    // Mesma grade da fatura, com o botão de colunas.
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('invoices-purchases-$key')),
+        matching: find.byKey(const ValueKey('invoice-columns')),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Notebook'), findsOneWidget);
     expect(find.text('Parcela 1/12'), findsOneWidget);
 

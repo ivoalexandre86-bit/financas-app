@@ -35,6 +35,19 @@ class InvoiceDetailsScreen extends StatefulWidget {
 class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
   late YearMonth month = widget.month;
 
+  /// Cabeçalho (resumo e indicadores) minimizado; lembrado entre as faturas.
+  late bool collapsed =
+      context.read<FinanceController>().gridFilter(_headKey)?['collapsed'] ==
+      true;
+  static const _headKey = 'invoice-head';
+
+  void _toggleHead() {
+    setState(() => collapsed = !collapsed);
+    context.read<FinanceController>().saveGridFilter(_headKey, {
+      'collapsed': collapsed,
+    });
+  }
+
   void _goTo(YearMonth m) => setState(() => month = m);
 
   Future<void> _pay(
@@ -174,6 +187,12 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
         title: Text('Fatura ${card.name}'),
         actions: [
           IconButton(
+            key: const ValueKey('invoice-collapse-head'),
+            tooltip: collapsed ? 'Mostrar o resumo' : 'Minimizar o resumo',
+            icon: Icon(collapsed ? Icons.unfold_more : Icons.unfold_less),
+            onPressed: _toggleHead,
+          ),
+          IconButton(
             tooltip: 'Adicionar recorrência (assinatura) no cartão',
             icon: const Icon(Icons.autorenew),
             onPressed: () => _addPurchase(inv, e.today, recurring: true),
@@ -213,133 +232,199 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SectionCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: Color(card.color)
-                            .withValues(alpha: 0.14),
-                        child: Icon(
-                          Icons.credit_card,
-                          color: Color(card.color),
+          if (collapsed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Card(
+                key: const ValueKey('invoice-head-compact'),
+                margin: EdgeInsets.zero,
+                child: InkWell(
+                  onTap: _toggleHead,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        Icon(Icons.credit_card, color: Color(card.color)),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            card.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.labelLarge,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(card.name, style: context.text.labelLarge),
-                            MoneyText(
-                              inv.isCredit ? -inv.total : inv.total,
-                              style: context.text.headlineMedium,
-                              color: inv.isCredit ? context.fin.positive : null,
+                        const SizedBox(width: 10),
+                        MoneyText(
+                          inv.isCredit ? -inv.total : inv.total,
+                          style: context.text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          color: inv.isCredit ? context.fin.positive : null,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'vence ${Dates.format(inv.dueDate)}'
+                            '${inv.paid.isPositive ? ' · restante ${inv.remaining.format()}' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.bodySmall?.copyWith(
+                              color: context.fin.subtle,
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                      Pill(
-                        inv.isCredit ? 'Saldo credor' : inv.status.label,
-                        color: inv.isCredit
-                            ? context.fin.positive
-                            : invoiceStatusColor(context, inv.status),
+                        Pill(
+                          inv.isCredit ? 'Saldo credor' : inv.status.label,
+                          color: inv.isCredit
+                              ? context.fin.positive
+                              : invoiceStatusColor(context, inv.status),
+                        ),
+                        if (canPay)
+                          IconButton(
+                            key: const ValueKey('invoice-pay-compact'),
+                            tooltip: 'Marcar como paga',
+                            icon: const Icon(Icons.check_circle_outline),
+                            onPressed: () => _pay(fc, inv, partial: false),
+                          ),
+                        const Icon(Icons.expand_more),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SectionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: Color(card.color)
+                              .withValues(alpha: 0.14),
+                          child: Icon(
+                            Icons.credit_card,
+                            color: Color(card.color),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(card.name, style: context.text.labelLarge),
+                              MoneyText(
+                                inv.isCredit ? -inv.total : inv.total,
+                                style: context.text.headlineMedium,
+                                color: inv.isCredit
+                                    ? context.fin.positive
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Pill(
+                          inv.isCredit ? 'Saldo credor' : inv.status.label,
+                          color: inv.isCredit
+                              ? context.fin.positive
+                              : invoiceStatusColor(context, inv.status),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    InfoRow.text('Fechamento', Dates.format(inv.closingDate)),
+                    InfoRow.text('Vencimento', Dates.format(inv.dueDate)),
+                    InfoRow.text(
+                      'Compras de',
+                      '${Dates.format(BillingCycle.cycleStart(card, inv.month))} a ${Dates.format(BillingCycle.lastPurchaseDay(card, inv.month))}',
+                    ),
+                    if (card.dependents.isNotEmpty &&
+                        inv.transactions.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text('Por pessoa', style: context.text.labelLarge),
+                      for (final h in inv.byHolder)
+                        InfoRow(
+                          '${h.holder?.label ?? FinanceData.holderTitular} (${h.count})',
+                          MoneyText(h.total),
+                        ),
+                    ],
+                    if (inv.paid.isPositive) ...[
+                      InfoRow('Pago', MoneyText(inv.paid)),
+                      InfoRow(
+                        'Restante',
+                        MoneyText(
+                          inv.remaining,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  InfoRow.text('Fechamento', Dates.format(inv.closingDate)),
-                  InfoRow.text('Vencimento', Dates.format(inv.dueDate)),
-                  InfoRow.text(
-                    'Compras de',
-                    '${Dates.format(BillingCycle.cycleStart(card, inv.month))} a ${Dates.format(BillingCycle.lastPurchaseDay(card, inv.month))}',
-                  ),
-                  if (card.dependents.isNotEmpty &&
-                      inv.transactions.isNotEmpty) ...[
+                    if (!inv.isEmpty)
+                      InfoRow.text(
+                        'Conta em',
+                        [
+                          for (final s in inv.slices)
+                            '${s.month.longLabel}${s.settled ? '' : ' (previsto)'}',
+                        ].join(' + '),
+                      ),
+                    if (inv.status == InvoiceStatus.future)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Fatura planejada: inclui parcelas já contratadas e recorrências previstas no cartão.',
+                          style: context.text.bodySmall?.copyWith(
+                            color: context.fin.subtle,
+                          ),
+                        ),
+                      ),
+                    if (canPay) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            key: const ValueKey('invoice-pay'),
+                            icon: const Icon(Icons.check_circle_outline),
+                            label: const Text('Marcar como paga'),
+                            onPressed: () => _pay(fc, inv, partial: false),
+                          ),
+                          OutlinedButton.icon(
+                            key: const ValueKey('invoice-pay-partial'),
+                            icon: const Icon(Icons.payments_outlined),
+                            label: const Text('Pagamento parcial'),
+                            onPressed: () => _pay(fc, inv, partial: true),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
-                    Text('Por pessoa', style: context.text.labelLarge),
-                    for (final h in inv.byHolder)
-                      InfoRow(
-                        '${h.holder?.label ?? FinanceData.holderTitular} (${h.count})',
-                        MoneyText(h.total),
-                      ),
-                  ],
-                  if (inv.paid.isPositive) ...[
-                    InfoRow('Pago', MoneyText(inv.paid)),
-                    InfoRow(
-                      'Restante',
-                      MoneyText(
-                        inv.remaining,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                  if (!inv.isEmpty)
-                    InfoRow.text(
-                      'Conta em',
-                      [
-                        for (final s in inv.slices)
-                          '${s.month.longLabel}${s.settled ? '' : ' (previsto)'}',
-                      ].join(' + '),
-                    ),
-                  if (inv.status == InvoiceStatus.future)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Fatura planejada: inclui parcelas já contratadas e recorrências previstas no cartão.',
-                        style: context.text.bodySmall?.copyWith(
-                          color: context.fin.subtle,
-                        ),
-                      ),
-                    ),
-                  if (canPay) ...[
-                    const SizedBox(height: 12),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: 4,
                       children: [
-                        FilledButton.icon(
-                          key: const ValueKey('invoice-pay'),
-                          icon: const Icon(Icons.check_circle_outline),
-                          label: const Text('Marcar como paga'),
-                          onPressed: () => _pay(fc, inv, partial: false),
+                        TextButton.icon(
+                          key: const ValueKey('invoice-add-purchase'),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Adicionar compra'),
+                          onPressed: () => _addPurchase(inv, e.today),
                         ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('invoice-pay-partial'),
-                          icon: const Icon(Icons.payments_outlined),
-                          label: const Text('Pagamento parcial'),
-                          onPressed: () => _pay(fc, inv, partial: true),
+                        TextButton.icon(
+                          key: const ValueKey('invoice-add-recurring'),
+                          icon: const Icon(Icons.autorenew),
+                          label: const Text('Adicionar recorrência'),
+                          onPressed: () =>
+                              _addPurchase(inv, e.today, recurring: true),
                         ),
                       ],
                     ),
                   ],
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 4,
-                    children: [
-                      TextButton.icon(
-                        key: const ValueKey('invoice-add-purchase'),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Adicionar compra'),
-                        onPressed: () => _addPurchase(inv, e.today),
-                      ),
-                      TextButton.icon(
-                        key: const ValueKey('invoice-add-recurring'),
-                        icon: const Icon(Icons.autorenew),
-                        label: const Text('Adicionar recorrência'),
-                        onPressed: () =>
-                            _addPurchase(inv, e.today, recurring: true),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
           if (inv.payments.isNotEmpty) ...[
             _title(context, 'Pagamentos'),
             for (final p in inv.payments)
@@ -370,7 +455,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                 ),
               ),
           ],
-          if (inv.transactions.isNotEmpty)
+          if (inv.transactions.isNotEmpty && !collapsed)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: InvoiceKpis(invoice: inv, engine: e),

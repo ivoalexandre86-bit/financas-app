@@ -3,6 +3,7 @@ import 'package:financas_app/core/money.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/ui/screens/cards/invoice_details_screen.dart';
+import 'package:financas_app/ui/screens/cards/invoice_purchases.dart';
 import 'package:financas_app/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -273,9 +274,91 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
     expect(api.overrides, [
-      {'e1': {me: 7000, 'u-bia': 3000}},
+      {
+        'e1': {me: 7000, 'u-bia': 3000},
+      },
     ]);
     sc.dispose();
+  });
+
+  testWidgets('colunas: ocultar, reordenar e largura ficam salvas', (
+    tester,
+  ) async {
+    final (fc, month) = await setup(tester);
+    await tester.binding.setSurfaceSize(const Size(1800, 3000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(app(fc, month));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('invoice-sort-notes')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('invoice-columns')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('invoice-col-visible-notes')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('invoice-columns-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('invoice-sort-notes')), findsNothing);
+    var cfg = InvoiceColumnsConfig.of(fc);
+    expect(
+      cfg.columns.firstWhere((c) => c.column == InvoiceColumn.notes).visible,
+      isFalse,
+    );
+    // Arrastar a borda muda a largura da coluna.
+    final before = tester
+        .getSize(find.byKey(const ValueKey('invoice-sort-category')))
+        .width;
+    await tester.drag(
+      find.byKey(const ValueKey('invoice-resize-category')),
+      const Offset(60, 0),
+    );
+    await tester.pumpAndSettle();
+    final after = tester
+        .getSize(find.byKey(const ValueKey('invoice-sort-category')))
+        .width;
+    expect(after, greaterThan(before + 30));
+    cfg = InvoiceColumnsConfig.of(fc);
+    expect(
+      cfg.columns.firstWhere((c) => c.column == InvoiceColumn.category).width,
+      greaterThan(InvoiceColumn.category.width + 30),
+    );
+    // Ordem: JSON tolerante e mover coluna.
+    final moved = InvoiceColumnsConfig.standard.moved(0, 3);
+    final back = InvoiceColumnsConfig.fromJson(moved.toJson());
+    expect(back.columns[3].column, InvoiceColumn.date);
+    final tolerant = InvoiceColumnsConfig.fromJson([
+      {'id': 'xyz'},
+      {'id': 'amount', 'visible': true, 'width': 200},
+    ]);
+    expect(tolerant.columns, hasLength(InvoiceColumn.values.length));
+    expect(
+      tolerant.columns
+          .firstWhere((c) => c.column == InvoiceColumn.amount)
+          .width,
+      200,
+    );
+  });
+
+  testWidgets('resumo da fatura pode ser minimizado e fica lembrado', (
+    tester,
+  ) async {
+    final (fc, month) = await setup(tester);
+    await tester.binding.setSurfaceSize(const Size(1600, 3000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(app(fc, month));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('invoice-kpi-count')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('invoice-collapse-head')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('invoice-head-compact')), findsOneWidget);
+    expect(find.byKey(const ValueKey('invoice-kpi-count')), findsNothing);
+    expect(find.text('Fechamento'), findsNothing);
+    // Reabrir a tela mantém minimizado.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app(fc, month));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('invoice-head-compact')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('invoice-head-compact')));
+    await tester.pump();
+    expect(find.text('Fechamento'), findsOneWidget);
   });
 }
 
