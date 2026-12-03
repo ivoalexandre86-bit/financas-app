@@ -15,7 +15,6 @@ import '../../widgets/filters_panel.dart';
 import '../../widgets/remembered_filters.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
-import '../transactions/transaction_details_screen.dart';
 import 'card_details_screen.dart';
 import 'cards_screen.dart';
 import 'invoice_details_screen.dart';
@@ -1087,14 +1086,12 @@ class _Purchases extends StatelessWidget {
   final VoidCallback onOpen;
   const _Purchases({required this.s, required this.onOpen});
 
+  /// Mesma grade da tela da fatura (colunas configuráveis, edição direta,
+  /// divisão das compartilhadas).
   @override
   Widget build(BuildContext context) {
-    final fc = context.read<FinanceController>();
-    final e = fc.engine;
+    final fc = context.watch<FinanceController>();
     final p = GridPalette.of(context);
-    final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
-    final txs = [...s.inv.transactions]
-      ..sort((a, b) => b.date.compareTo(a.date));
     return Container(
       key: ValueKey('invoices-purchases-${s.key}'),
       decoration: BoxDecoration(
@@ -1104,112 +1101,27 @@ class _Purchases extends StatelessWidget {
           bottom: BorderSide(color: p.line),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final narrow = box.maxWidth < 600;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (txs.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text('Nenhuma compra nesta fatura.', style: subtle),
-                ),
-              for (final t in txs)
-                InkWell(
-                  onTap: () => push(context, TransactionDetailsScreen(tx: t)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 46,
-                          child: Text(
-                            Dates.formatShort(t.date),
-                            style: subtle?.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            t.description,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.text.bodyMedium,
-                          ),
-                        ),
-                        if (!narrow) ...[
-                          const SizedBox(width: 8),
-                          GlowDot(
-                            Color(
-                              e
-                                      .data
-                                      .categoryById[e.rootCategoryId(
-                                        t.categoryId,
-                                      )]
-                                      ?.color ??
-                                  0xFF94A3B8,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            flex: 2,
-                            child: Text(
-                              e.categoryLabel(t.categoryId),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: subtle,
-                            ),
-                          ),
-                          SizedBox(
-                            width: 120,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: () {
-                                final (label, color) = purchaseKind(context, t);
-                                return NeonStatus(label: label, color: color);
-                              }(),
-                            ),
-                          ),
-                        ],
-                        SizedBox(
-                          width: 112,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: MoneyText(
-                              t.type == TransactionType.income
-                                  ? t.amount
-                                  : -t.amount,
-                              showPlus: t.type == TransactionType.income,
-                              color: t.type == TransactionType.income
-                                  ? context.fin.positive
-                                  : null,
-                              style: context.text.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: onOpen,
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('Abrir fatura completa'),
-                ),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InvoicePurchases(
+            key: ValueKey('invoices-grid-${s.key}'),
+            invoice: fc.engine.invoice(s.inv.card, s.inv.month),
+            engine: fc.engine,
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: TextButton.icon(
+                onPressed: onOpen,
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('Abrir fatura completa'),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
     );
   }
