@@ -17,7 +17,8 @@ import '../shared/invoice_split.dart';
 import '../shared/share_dialog.dart';
 import '../shared/shared_expense_screen.dart';
 import '../shared/shared_widgets.dart' show watchShared;
-import '../shared/split_inline.dart' show PersonSplitCell;
+import '../shared/split_inline.dart'
+    show PersonSplitCell, splitDrafts, splitImbalance;
 import '../recurring/recurring_form_screen.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
@@ -486,8 +487,22 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
     await _saveCols();
   }
 
+  /// Só as compras com a divisão fora de 100%.
+  bool onlyOff = false;
+
+  void _draftsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    splitDrafts.addListener(_draftsChanged);
+  }
+
   @override
   void dispose() {
+    splitDrafts.removeListener(_draftsChanged);
     _hScroll.dispose();
     super.dispose();
   }
@@ -602,6 +617,16 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
           r.sub.toLowerCase().contains(q) ||
           r.tx.amount.formatPlain().contains(q);
     }).toList()..sort(_cmp);
+    // Compras com a divisão digitada fora de 100% (ainda não gravadas).
+    bool isOff(_Row r) {
+      final sh = sharedOfPurchase(_sc, r.tx);
+      return sh != null &&
+          splitImbalance(splitDrafts.value, sh.$1, sh.$2) != null;
+    }
+
+    final offCount = all.where(isOff).length;
+    if (offCount == 0) onlyOff = false;
+    if (onlyOff) rows.retainWhere(isOff);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -710,6 +735,48 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
             ),
           ),
         const SizedBox(height: 8),
+        if (offCount > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Container(
+              key: const ValueKey('invoice-split-off-banner'),
+              padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+              decoration: BoxDecoration(
+                color: context.fin.negative.withValues(alpha: 0.10),
+                border: Border.all(
+                  color: context.fin.negative.withValues(alpha: 0.5),
+                ),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline, color: context.fin.negative),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      offCount == 1
+                          ? '1 compra com a divisão fora de 100%. Ela fica em '
+                                'vermelho e só é gravada quando somar 100%: '
+                                'ajuste os % ou toque na coluna Grupo para '
+                                'corrigir.'
+                          : '$offCount compras com a divisão fora de 100%. '
+                                'Elas ficam em vermelho e só são gravadas '
+                                'quando somarem 100%: ajuste os % ou toque '
+                                'na coluna Grupo para corrigir.',
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    key: const ValueKey('invoice-only-off'),
+                    label: const Text('Só estas'),
+                    selected: onlyOff,
+                    onSelected: (v) => setState(() => onlyOff = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (inv.transactions.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
@@ -1323,20 +1390,35 @@ class _GridRow extends StatelessWidget {
             ),
           };
 
-    return GridRowShell(
-      accent: credit ? context.fin.positive : row.color,
-      zebra: index.isOdd,
-      height: GridLayout.rowH,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (c, w) in layout.cells) SizedBox(width: w, child: cell(c)),
-          SizedBox(
-            width: _Layout.actionW,
-            child: Center(child: InvoicePurchaseMenu(tx: tx)),
+    return ValueListenableBuilder(
+      valueListenable: splitDrafts,
+      builder: (context, drafts, _) {
+        final off =
+            shared != null &&
+            splitImbalance(drafts, shared.$1, shared.$2) != null;
+        return GridRowShell(
+          key: ValueKey('invoice-row-${tx.id}'),
+          tint: off ? context.fin.negative : null,
+          accent: off
+              ? context.fin.negative
+              : credit
+              ? context.fin.positive
+              : row.color,
+          zebra: index.isOdd,
+          height: GridLayout.rowH,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (c, w) in layout.cells)
+                SizedBox(width: w, child: cell(c)),
+              SizedBox(
+                width: _Layout.actionW,
+                child: Center(child: InvoicePurchaseMenu(tx: tx)),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1358,8 +1440,17 @@ class _CompactRow extends StatelessWidget {
     final (kind, kindColor) = purchaseKind(context, tx);
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     final credit = tx.type == TransactionType.income;
+    final shared = sharedOfPurchase(watchShared(context), tx);
+    final off =
+        shared != null &&
+        splitImbalance(splitDrafts.value, shared.$1, shared.$2) != null;
     return GridRowShell(
-      accent: credit ? context.fin.positive : row.color,
+      tint: off ? context.fin.negative : null,
+      accent: off
+          ? context.fin.negative
+          : credit
+          ? context.fin.positive
+          : row.color,
       zebra: index.isOdd,
       onTap: () => push(context, TransactionDetailsScreen(tx: tx)),
       child: Padding(

@@ -75,44 +75,88 @@ class InvoiceSplitCell extends StatelessWidget {
     this.groupOnly = false,
   });
 
+  Widget _groupLabel(BuildContext context, ShareGroup g, SharedExpense e) {
+    return Tooltip(
+      message: '${splitTooltip(g, e)}\nToque para ajustar',
+      child: InkWell(
+        key: ValueKey('invoice-split-${tx.id}'),
+        onTap: g.myRole.canManage
+            ? () => adjustSharedSplit(context, g, e)
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            children: [
+              Icon(
+                e.overridden ? Icons.tune : Icons.group_outlined,
+                size: 14,
+                color: context.colors.primary,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  splitLabel(g, e),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodySmall?.copyWith(
+                    color: context.colors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sc = watchShared(context);
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     final shared = sharedOfPurchase(sc, tx);
     if (shared case (final g, final e) when groupOnly) {
-      return Tooltip(
-        message: '${splitTooltip(g, e)}\nToque para ajustar',
-        child: InkWell(
-          key: ValueKey('invoice-split-${tx.id}'),
-          onTap: g.myRole.canManage
-              ? () => adjustSharedSplit(context, g, e)
-              : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              children: [
-                Icon(
-                  e.overridden ? Icons.tune : Icons.group_outlined,
-                  size: 14,
-                  color: context.colors.primary,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    splitLabel(g, e),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall?.copyWith(
-                      color: context.colors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
+      return ValueListenableBuilder(
+        valueListenable: splitDrafts,
+        builder: (context, drafts, normal) {
+          final sum = splitImbalance(drafts, g, e);
+          if (sum == null) return normal!;
+          final red = context.fin.negative;
+          return Tooltip(
+            message:
+                'A divisão não soma 100% e ainda não foi gravada. '
+                'Toque para corrigir.',
+            child: Builder(
+              builder: (cell) => InkWell(
+                key: ValueKey('invoice-split-fix-${tx.id}'),
+                onTap: () => fixSplitMenu(cell, g, e),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, size: 15, color: red),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          imbalanceLabel(sum),
+                          key: ValueKey('invoice-split-imbalance-${tx.id}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.bodySmall?.copyWith(
+                            color: red,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
+        child: _groupLabel(context, g, e),
       );
     }
     if (shared case (final g, final e)) {
