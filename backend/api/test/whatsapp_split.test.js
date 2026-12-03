@@ -50,3 +50,42 @@ test('texto que não é rateio segue o fluxo normal', () => {
   assert.equal(parseSplit('uber ontem', two), null);
   assert.equal(parseSplit('cancelar', two), null);
 });
+
+test('menu de toque: opções prontas para 2 pessoas', () => {
+  const { splitMenu } = require('../whatsapp/split');
+  const rows = splitMenu('d1', 10000, two);
+  assert.ok(rows.length <= 10);
+  assert.deepEqual(rows.map((r) => r.title), [
+    'Meio a meio', 'Padrão do grupo', 'Você 70% · Ana 30%', 'Você 60% · Ana 40%',
+    'Você 40% · Ana 60%', 'Você 30% · Ana 70%', 'Só eu pago', 'Só Ana paga',
+  ]);
+  assert.ok(rows.every((r) => r.title.length <= 24 && (r.description ?? '').length <= 72));
+  assert.match(rows[0].description, /Você R\$\s?50,00 · Ana R\$\s?50,00/);
+  assert.equal(rows[2].id, 'sv:d1:0:7000');
+});
+
+test('menu de toque: várias pessoas e % de uma pessoa', () => {
+  const { splitMenu, percentMenu, setPerson } = require('../whatsapp/split');
+  const rows = splitMenu('d1', 9000, three);
+  assert.deepEqual(rows.map((r) => r.title), [
+    'Dividir igual', 'Padrão do grupo', 'Só eu pago',
+    'Mudar a minha parte', 'Mudar a parte de Ana', 'Mudar a parte de Bia',
+  ]);
+  assert.match(rows[0].description, /3 pessoas/);
+  assert.equal(rows[5].id, 'sp:d1:2');
+  const pcts = percentMenu('d1', 9000, three, 2);
+  assert.equal(pcts.length, 10);
+  assert.equal(pcts[0].title, '0% · fica de fora');
+  assert.ok(pcts.some((r) => r.id === 'sv:d1:2:2000'));
+  // Bia 20%: Você e Ana (50/50 antes) dividem os 80% restantes.
+  assert.deepEqual(bps(setPerson(three, 2, 2000)), [4000, 4000, 2000]);
+  // Só eu pago.
+  assert.deepEqual(bps(setPerson(three, 0, 10000)), [10000, 0, 0]);
+  assert.ok(setPerson(three, 7, 1000).error);
+});
+
+test('menu de toque: nome longo cabe no título', () => {
+  const { splitMenu } = require('../whatsapp/split');
+  const long = participants('me', [{ userId: 'me', bp: 5000 }, { userId: 'x', bp: 5000 }], { me: 'Eu', x: 'Maximiliano Silva' });
+  assert.ok(splitMenu('d', 100, long).every((r) => r.title.length <= 24));
+});

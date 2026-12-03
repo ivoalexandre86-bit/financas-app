@@ -34,26 +34,110 @@ const pct = (bp) =>
 
 /// "1. Você · 60% · R$ 60,00" para cada participante.
 function formatSplit(total, people) {
-  const amounts = Object.fromEntries(
-    allocate(total, people).map((a) => [a.userId, a.amount]),
-  );
+  const amounts = amountsOf(total, people);
   return people
     .map((p, i) => `${i + 1}. ${p.name} · ${pct(p.bp)} · ${brl(amounts[p.userId] ?? 0)}`)
     .join('\n');
 }
 
-/// Exemplo de resposta para mudar o rateio, com os números do grupo.
+/// Como mudar o rateio quando a pessoa escreveu algo que não fechou: o
+/// caminho principal é tocar em "Mudar divisão" (sem digitar nada).
 function splitHint(people) {
   if (people.length < 2) return 'Só você está neste grupo por enquanto: convide alguém pelo app para dividir.';
-  if (people.length === 2) {
-    const other = people[1].name;
-    return `Para mudar, responda com os percentuais na ordem, ex.: *70 30*, ou *${other} 30*, ou *igual*.`;
-  }
-  const eq = equalSplit(people.length).map((bp) => Math.round(bp / 100));
   return (
-    `Para mudar, responda com os percentuais na ordem, ex.: *${eq.join(' ')}*, ` +
-    `ou só quem muda, ex.: *${people[1].name} 30* (os outros dividem o resto), ou *igual*.`
+    'Para mudar, toque em *Mudar divisão* e escolha uma opção, sem precisar digitar. ' +
+    `Se preferir escrever: *igual*, *${people[1].name} 30* ou os percentuais na ordem, ex.: *${typedExample(people)}*.`
   );
+}
+
+function typedExample(people) {
+  if (people.length === 2) return '70 30';
+  return equalSplit(people.length).map((bp) => Math.round(bp / 100)).join(' ');
+}
+
+/// Valor de cada um, em centavos, por userId.
+function amountsOf(total, people) {
+  return Object.fromEntries(allocate(total, people).map((a) => [a.userId, a.amount]));
+}
+
+/// Nome curto para caber nos títulos de 24 caracteres da lista.
+const short = (name, max) => (name.length > max ? `${name.slice(0, max - 1)}.` : name);
+
+/// Opções de toque do botão "Mudar divisão" (lista do WhatsApp, até 10
+/// linhas). Ids: `seq:` igual, `sdef:` padrão da categoria,
+/// `sv:<draft>:<i>:<bp>` define o % da pessoa i (os outros dividem o resto)
+/// e `sp:<draft>:<i>` abre a escolha de % da pessoa i.
+function splitMenu(draftId, total, people) {
+  const n = people.length;
+  const rows = [];
+  const eq = equalSplit(n);
+  const eqAmounts = amountsOf(total, people.map((p, i) => ({ ...p, bp: eq[i] })));
+  if (n === 2) {
+    const [me, other] = people;
+    const o = short(other.name, 9);
+    rows.push({
+      id: `seq:${draftId}`,
+      title: 'Meio a meio',
+      description: `Você ${brl(eqAmounts[me.userId])} · ${other.name} ${brl(eqAmounts[other.userId])}`,
+    });
+    rows.push({ id: `sdef:${draftId}`, title: 'Padrão do grupo', description: 'Volta ao rateio padrão da categoria' });
+    for (const bp of [7000, 6000, 4000, 3000]) {
+      const mine = Math.round((total * bp) / FULL);
+      rows.push({
+        id: `sv:${draftId}:0:${bp}`,
+        title: `Você ${bp / 100}% · ${o} ${(FULL - bp) / 100}%`,
+        description: `Você ${brl(mine)} · ${other.name} ${brl(total - mine)}`,
+      });
+    }
+    rows.push({ id: `sv:${draftId}:0:${FULL}`, title: 'Só eu pago', description: `${other.name} fica de fora desta despesa` });
+    rows.push({
+      id: `sv:${draftId}:1:${FULL}`,
+      title: short(`Só ${other.name} paga`, 24),
+      description: 'Você fica de fora desta despesa',
+    });
+    return rows;
+  }
+  rows.push({
+    id: `seq:${draftId}`,
+    title: 'Dividir igual',
+    description: `${n} pessoas · ${pct(eq[0])} cada (${brl(eqAmounts[people[0].userId])})`,
+  });
+  rows.push({ id: `sdef:${draftId}`, title: 'Padrão do grupo', description: 'Volta ao rateio padrão da categoria' });
+  rows.push({ id: `sv:${draftId}:0:${FULL}`, title: 'Só eu pago', description: 'Os outros ficam de fora desta despesa' });
+  const amounts = amountsOf(total, people);
+  people.slice(0, 10 - rows.length).forEach((p, i) => {
+    rows.push({
+      id: `sp:${draftId}:${i}`,
+      title: p.me ? 'Mudar a minha parte' : short(`Mudar a parte de ${p.name}`, 24),
+      description: `Hoje ${pct(p.bp)} · ${brl(amounts[p.userId] ?? 0)}`,
+    });
+  });
+  return rows;
+}
+
+const PRESETS = [0, 1000, 2000, 2500, 3000, 4000, 5000, 6000, 7500, FULL];
+
+/// Opções de percentual para uma pessoa (com o valor em reais).
+function percentMenu(draftId, total, people, index) {
+  const who = people[index];
+  return PRESETS.map((bp) => ({
+    id: `sv:${draftId}:${index}:${bp}`,
+    title: bp === 0 ? '0% · fica de fora' : `${pct(bp)} · ${brl(Math.round((total * bp) / FULL))}`,
+    description:
+      bp === FULL
+        ? `Só ${who.me ? 'você paga' : `${who.name} paga`}`
+        : bp === who.bp
+          ? 'Como está hoje'
+          : 'Os outros dividem o resto',
+  }));
+}
+
+/// Define o percentual de uma pessoa; quem não foi citado divide o resto
+/// na proporção que já tinha (ou igual, se ninguém tinha nada).
+function setPerson(people, index, bp) {
+  const who = people[index];
+  if (!who || !(bp >= 0 && bp <= FULL)) return { error: 'Opção inválida. Toque em Mudar divisão de novo.' };
+  return withFixed(people, { [who.userId]: bp });
 }
 
 /// Divisão igual sem perder pontos-base (o resto vai para os primeiros).
@@ -131,11 +215,17 @@ function parseSplit(text, people) {
   }
   if (Object.values(set).some((b) => b > FULL)) return { error: 'Cada percentual vai de 0 a 100.' };
   const fixed = Object.values(set).reduce((a, b) => a + b, 0);
+  if (fixed > FULL) return { error: `A soma passou de 100% (deu ${pct(fixed)}).` };
+  return withFixed(people, set);
+}
+
+/// Fixa os percentuais de `set` ({userId: bp}) e reparte o resto entre os
+/// demais na proporção que já tinham.
+function withFixed(people, set) {
+  const fixed = Object.values(set).reduce((a, b) => a + b, 0);
   const rest = FULL - fixed;
-  if (rest < 0) return { error: `A soma passou de 100% (deu ${pct(fixed)}).` };
   const others = people.filter((p) => !(p.userId in set));
   if (!others.length) return finish(people, people.map((p) => set[p.userId]));
-  // Quem não foi citado divide o resto na proporção que já tinha.
   const base = others.reduce((a, p) => a + p.bp, 0);
   const weights = others.map((p) => (base > 0 ? p.bp : 1));
   const wsum = weights.reduce((a, b) => a + b, 0);
@@ -173,4 +263,7 @@ function finish(people, bps) {
   return { shares: people.map((p, i) => ({ userId: p.userId, bp: bps[i] })) };
 }
 
-module.exports = { participants, formatSplit, splitHint, parseSplit, equalSplit, pct };
+module.exports = {
+  participants, formatSplit, splitHint, parseSplit, equalSplit, pct,
+  splitMenu, percentMenu, setPerson,
+};

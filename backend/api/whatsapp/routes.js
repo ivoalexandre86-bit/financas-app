@@ -30,7 +30,9 @@ const {
   analyzePurchase,
   formatAnalysis,
 } = require('./affordability');
-const { participants, formatSplit, splitHint, parseSplit } = require('./split');
+const {
+  participants, formatSplit, splitHint, parseSplit, splitMenu, percentMenu, setPerson, equalSplit, pct,
+} = require('./split');
 const { accessOf } = require('../billing');
 const { attachAccount } = require('../account');
 const { createReminderJob } = require('./reminders');
@@ -768,19 +770,77 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
     return participants(userId, share.shares, names);
   }
 
-  /// Mostra o rateio (percentual e valor de cada um) antes de gravar.
+  /// Mostra o rateio (percentual e valor de cada um) antes de gravar. Para
+  /// mudar, basta tocar: "Mudar divisão" abre uma lista de opções prontas.
   async function sendSplit(from, user, id, draft, option, share, note = '') {
     const people = await sharePeople(user.id, share);
+    const alone = people.length < 2;
     return meta.sendButtons(
       from,
       `${note}Rateio em ${option.groupName} › ${option.categoryName} ` +
-        `(${brl(draft.amount)}):\n${formatSplit(draft.amount, people)}\n\n${splitHint(people)}`,
+        `(${brl(draft.amount)}):\n${formatSplit(draft.amount, people)}\n\n` +
+        (alone
+          ? splitHint(people)
+          : 'Está certo? Toque em *Confirmar*. Para mudar, toque em *Mudar divisão* e escolha uma opção.'),
       [
         { id: `sok:${id}`, title: 'Confirmar' },
-        { id: `spct:${id}`, title: 'Mudar %' },
+        ...(alone ? [] : [{ id: `spct:${id}`, title: 'Mudar divisão' }]),
         { id: `no:${id}`, title: 'Cancelar' },
       ],
     );
+  }
+
+  /// Toques da lista "Mudar divisão": `spct` abre a lista, `sp` abre os
+  /// percentuais de uma pessoa, `seq`/`sdef`/`sv` aplicam e mostram de novo.
+  async function onSplitTap(from, user, action, payload, id, draft) {
+    if (!draft.share) return meta.sendText(from, 'Escolha primeiro o grupo da divisão.');
+    const share = draft.share;
+    const people = await sharePeople(user.id, share);
+    if (people.length < 2) return meta.sendText(from, splitHint(people));
+    const total = draft.amount;
+    const parts = payload.split(':');
+    if (action === 'spct') {
+      return meta.sendList(
+        from,
+        `Como dividir ${brl(total)}? Toque em *Escolher* e depois na opção.\n\n` +
+          `Hoje: ${people.map((p) => `${p.name} ${pct(p.bp)}`).join(' · ')}`,
+        'Escolher',
+        splitMenu(id, total, people),
+      );
+    }
+    if (action === 'sp') {
+      const i = Number(parts[2]);
+      const who = people[i];
+      if (!who) return meta.sendText(from, 'Não achei essa pessoa no grupo. Toque em Mudar divisão de novo.');
+      return meta.sendList(
+        from,
+        `Quanto ${who.me ? 'você paga' : `${who.name} paga`} de ${brl(total)}? ` +
+          'Os outros dividem o resto.',
+        'Escolher',
+        percentMenu(id, total, people, i),
+      );
+    }
+    const option = (await shareChoices(user.id, draft)).find((o) => o.categoryId === share.categoryId);
+    if (!option) {
+      return meta.sendText(from, 'Essa categoria não está mais disponível para dividir. Mande a despesa de novo.');
+    }
+    let r;
+    if (action === 'seq') {
+      const eq = equalSplit(people.length);
+      r = { shares: people.map((p, i) => ({ userId: p.userId, bp: eq[i] })) };
+    } else if (action === 'sdef') {
+      r = { shares: participants(user.id, option.shares, await shared.memberNames(share.groupId))
+        .map((p) => ({ userId: p.userId, bp: p.bp })) };
+    } else {
+      r = setPerson(people, Number(parts[2]), Number(parts[3]));
+    }
+    if (r.error) return meta.sendText(from, r.error);
+    const next = { ...share, shares: r.shares };
+    await pool.query(
+      `update whatsapp_drafts set draft = $2, state = 'pending', updated_at = now() where id = $1`,
+      [id, { ...draft, share: next }],
+    );
+    return sendSplit(from, user, id, draft, option, next, 'Atualizei ✅\n');
   }
 
   /// Resposta em texto com novos percentuais para o rateio em espera.
@@ -874,11 +934,9 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
           })),
         );
       }
-      if (action === 'spct') {
+      if (['spct', 'sp', 'seq', 'sdef', 'sv'].includes(action)) {
         await client.query('rollback');
-        if (!d.draft.share) return meta.sendText(from, 'Escolha primeiro o grupo da divisão.');
-        const people = await sharePeople(user.id, d.draft.share);
-        return meta.sendText(from, splitHint(people).replace(/^Para mudar, r/, 'R'));
+        return onSplitTap(from, user, action, payload, id, d.draft);
       }
       let option = null;
       if (action === 'sc' || action === 'sok') {
