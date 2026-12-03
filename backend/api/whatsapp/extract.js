@@ -76,7 +76,14 @@ function contextText(ctx) {
     list(ctx.accounts, (a) => `- ${a.id}: ${a.name}${a.institution ? ` (${a.institution})` : ''}`),
     '',
     'Cartões de crédito:',
-    list(ctx.cards, (c) => `- ${c.id}: ${c.name}${c.bank ? ` (${c.bank})` : ''}`),
+    list(
+      ctx.cards,
+      (c) =>
+        `- ${c.id}: ${c.name}${c.bank ? ` (${c.bank})` : ''}` +
+        (c.waCategories?.length
+          ? ` — neste cartão use só estas categorias: ${c.waCategories.map((w) => w.categoryId).join(', ')}`
+          : ''),
+    ),
     '',
     'Categorias de despesa:',
     list(ctx.categories.filter((c) => c.kind === 'expense'), (c) => `- ${c.id}: ${c.name}`),

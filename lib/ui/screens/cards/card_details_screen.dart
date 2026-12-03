@@ -9,6 +9,7 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dependents_editor.dart';
+import 'card_whatsapp_categories.dart';
 import 'cards_screen.dart';
 import 'invoice_details_screen.dart';
 
@@ -135,6 +136,8 @@ class CardDetailsScreen extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          CardWhatsappSection(card: card),
           if (current.isNotEmpty) ...[
             _title(context, 'Fatura atual'),
             Card(child: Column(children: current.map(tile).toList())),

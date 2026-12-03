@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { Pool } = require('pg');
 const { createApp, migrate } = require('../app');
 const { validSignature } = require('../whatsapp/meta');
+const { contextText } = require('../whatsapp/extract');
 const {
   addMonths,
   splitCents,
@@ -165,6 +166,42 @@ test('buildContext ignora contas e cartões inativos', () => {
   assert.deepEqual(c.accounts.map((a) => a.id), ['a1']);
   assert.equal(c.cards.length, 0);
   assert.equal(c.categories[0].kind, 'income');
+});
+
+test('cartão com categorias do WhatsApp: só elas valem', () => {
+  const ctx = buildContext([
+    { coll: 'categories', data: { id: 'c_a', name: 'Mercado', kind: 'expense' } },
+    { coll: 'categories', data: { id: 'c_b', name: 'Lazer', kind: 'expense' } },
+    { coll: 'categories', data: { id: 'c_in', name: 'Salário', kind: 'income' } },
+    {
+      coll: 'cards',
+      data: {
+        id: 'k1', name: 'Casa',
+        whatsappCategories: [
+          { categoryId: 'c_a', groupId: 'g', shareCategoryId: 's', percentages: { u: 10000 } },
+          { categoryId: 'c_a' }, // repetida
+          { categoryId: 'c_in' }, // receita não vale
+          { categoryId: 'nao_existe' },
+          { categoryId: 'c_b', groupId: 'g' }, // sem categoria do grupo: só minha
+        ],
+      },
+    },
+    { coll: 'cards', data: { id: 'k2', name: 'Uma', whatsappCategories: [{ categoryId: 'c_b' }] } },
+  ]);
+  assert.deepEqual(ctx.cards[0].waCategories, [
+    { categoryId: 'c_a', share: { groupId: 'g', categoryId: 's', percentages: { u: 10000 } } },
+    { categoryId: 'c_b', share: null },
+  ]);
+  // Fora da lista: fica sem categoria (o bot pergunta).
+  assert.equal(normalizeDraft(raw({ card_id: 'k1', category_id: 'c_x' }), ctx).draft.categoryId, null);
+  assert.equal(normalizeDraft(raw({ card_id: 'k1', category_id: 'c_b' }), ctx).draft.categoryId, 'c_b');
+  // Uma só categoria: já vai nela.
+  assert.equal(normalizeDraft(raw({ card_id: 'k2', category_id: 'c_a' }), ctx).draft.categoryId, 'c_b');
+  // Sem cartão: qualquer categoria.
+  assert.equal(
+    normalizeDraft(raw({ category_id: 'c_a' }), { ...ctx, accounts: [{ id: 'a', name: 'A' }] }).draft.categoryId,
+    'c_a',
+  );
 });
 
 test('telefone do dependente: com/sem DDI e 9º dígito', () => {
@@ -708,6 +745,105 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     // Botões de outras ações não valem para o dependente.
     await deliver('554788881234', button(`bpay:${tx.id}`));
     assert.match(sent[0].text, /fica com o titular/);
+  });
+
+  await t.test('cartão com categorias escolhidas no app e a divisão de cada uma', async () => {
+    const st = (await call('GET', '/shared/state', { token })).body;
+    const casa = st.groups.find((g) => g.name === 'Casa');
+    const mercado = casa.categories[0];
+    const me = reg.body.user.id;
+    const biaId = casa.members.find((m) => m.userId !== me).userId;
+    await call('POST', '/docs/batch', {
+      token,
+      body: {
+        docs: [
+          { coll: 'categories', id: 'cat_lazer', data: { id: 'cat_lazer', name: 'Lazer', kind: 'expense' } },
+          { coll: 'categories', id: 'cat_farm', data: { id: 'cat_farm', name: 'Farmácia', kind: 'expense', parentId: 'cat_food' } },
+          {
+            coll: 'cards',
+            id: 'card_casa',
+            data: {
+              id: 'card_casa', name: 'Cartão casa', closingDay: 1, dueDay: 8,
+              dependents: [{ id: 'dep_vo', name: 'Maria Vó', phone: '47977776666' }],
+              whatsappCategories: [
+                { categoryId: 'cat_food', groupId: casa.id, shareCategoryId: mercado.id, percentages: { [me]: 5000, [biaId]: 5000 } },
+                { categoryId: 'cat_farm', groupId: casa.id, shareCategoryId: mercado.id },
+                { categoryId: 'cat_lazer' },
+                { categoryId: 'cat_sumiu' },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    // A IA recebe as categorias do cartão.
+    nextRaw = raw({ description: 'Padaria', amount: 80, card_id: 'card_casa', category_id: null });
+    await deliver('5511999990000', text('padaria 80 no cartão casa'));
+    const card = extracted.at(-1).ctx.cards.find((c) => c.id === 'card_casa');
+    assert.deepEqual(card.waCategories.map((c) => c.categoryId), ['cat_food', 'cat_farm', 'cat_lazer']);
+    assert.match(contextText(extracted.at(-1).ctx), /neste cartão use só estas categorias: cat_food, cat_farm, cat_lazer/);
+    // Categoria fora da lista: escolhe tocando.
+    assert.match(sent[0].text, /Qual a categoria no Cartão casa\?/);
+    assert.deepEqual(sent[0].rows.map((r) => r.title), ['Alimentação', 'Alimentação › Farmácia', 'Lazer']);
+    assert.equal(sent[0].rows[0].description, 'Dividida: Casa › Mercado');
+    assert.equal(sent[0].rows[2].description, 'Só sua');
+    const id = sent[0].rows[0].id.split(':')[1];
+
+    // Toca em Alimentação: já vem com a divisão do cartão (50/50, não 60/40).
+    await deliver('5511999990000', list(sent[0].rows[0].id));
+    assert.match(sent[0].text, /🏷️ Alimentação/);
+    assert.match(sent[0].text, /Rateio em Casa › Mercado/);
+    assert.match(sent[0].text, /Você · 50% · R\$\s?40,00/);
+    assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Confirmar', 'Mudar divisão', 'Cancelar']);
+    await deliver('5511999990000', button(`spct:${id}`));
+    assert.ok(sent[0].rows.some((r) => r.title === 'Padrão do cartão'));
+    await deliver('5511999990000', list(sent[0].rows.find((r) => r.title === 'Só eu pago').id));
+    assert.match(sent[0].text, /Você · 100%/);
+    await deliver('5511999990000', list(`sdef:${id}`));
+    assert.match(sent[0].text, /Você · 50%/);
+    await deliver('5511999990000', button(`sok:${id}`));
+    assert.match(sent[0].text, /compartilhado ✅ em Casa › Mercado/);
+    assert.match(sent[0].text, /divisão configurada no cartão/);
+    const docs = (await call('GET', '/docs', { token })).body.docs;
+    const tx = docs.find((d) => d.coll === 'transactions' && d.data.cardId === 'card_casa');
+    assert.equal(tx.data.categoryId, 'cat_food');
+    const after = (await call('GET', '/shared/state', { token })).body;
+    const e = after.groups.find((g) => g.id === casa.id).expenses.find((x) => x.sourceKey === tx.id);
+    assert.deepEqual(e.allocations.map((a) => a.amount), [4000, 4000]);
+
+    // Subcategoria sem percentuais próprios: os da categoria do grupo.
+    nextRaw = raw({ description: 'Remédio', amount: 10, card_id: 'card_casa', category_id: 'cat_farm' });
+    await deliver('5511999990000', text('remédio 10 no cartão casa'));
+    assert.match(sent[0].text, /🏷️ Alimentação › Farmácia/);
+    assert.match(sent[0].text, /Você · 60%/);
+    await deliver('5511999990000', text('cancelar'));
+
+    // Categoria "só minha": confirma direto, sem perguntar se é compartilhada.
+    nextRaw = raw({ description: 'Cinema', amount: 30, card_id: 'card_casa', category_id: 'cat_lazer' });
+    await deliver('5511999990000', text('cinema 30 no cartão casa'));
+    assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Confirmar', 'Corrigir', 'Cancelar']);
+    await deliver('5511999990000', text('cancelar'));
+
+    // Parcelado: fica só no orçamento, com aviso.
+    nextRaw = raw({ description: 'Sofá', amount: 900, card_id: 'card_casa', category_id: 'cat_food', installments: 3 });
+    await deliver('5511999990000', text('sofá 900 em 3x no cartão casa'));
+    assert.match(sent[0].text, /parcelada fica só no seu orçamento/);
+    await deliver('5511999990000', text('cancelar'));
+
+    // Dependente do cartão: escolhe a categoria e confirma, sem mudar a divisão.
+    nextRaw = raw({ description: 'Feira', amount: 20, category_id: null });
+    await deliver('5547977776666', text('feira 20'));
+    assert.deepEqual(sent[0].rows.map((r) => r.title), ['Alimentação', 'Alimentação › Farmácia', 'Lazer']);
+    const dep = sent[0].rows[0].id;
+    await deliver('5547977776666', list(dep));
+    assert.match(sent[0].text, /👤 Quem usou: Maria Vó/);
+    assert.deepEqual(sent[0].buttons.map((b) => b.title), ['Confirmar', 'Cancelar']);
+    await deliver('5547977776666', button(sent[0].buttons[0].id));
+    assert.match(sent[0].text, /compartilhado ✅ em Casa › Mercado/);
+    const vo = (await call('GET', '/docs', { token })).body.docs.find(
+      (d) => d.coll === 'transactions' && d.data.holderId === 'dep_vo',
+    );
+    assert.equal(vo.data.categoryId, 'cat_food');
   });
 
   await t.test('desvincular', async () => {

@@ -16,6 +16,8 @@ const {
   formatSummary,
   formatBatch,
   todayIso,
+  cardCategoriesOf,
+  categoryLabel,
 } = require('./ledger');
 const {
   computeSummary,
@@ -405,6 +407,9 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
     if (m.type === 'interactive' && m.interactive?.type === 'button_reply') {
       return onButton(from, owner, String(m.interactive.button_reply?.id ?? ''), ctx);
     }
+    if (m.type === 'interactive' && m.interactive?.type === 'list_reply') {
+      return onButton(from, owner, String(m.interactive.list_reply?.id ?? ''), ctx);
+    }
     if (m.type === 'button' || m.type === 'interactive') return reply(help);
     if (/^cancelar$/i.test(text)) return cancelLatest(from, owner);
     if (/^(ajuda|menu|help|oi|olá|ola)$/i.test(text)) return reply(help);
@@ -651,6 +656,10 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
         ],
       );
     }
+    // Cartão com categorias escolhidas no app: só elas, já com a divisão.
+    if (cardCategoriesOf(ctx, draft).length) {
+      return cardFlow(from, user, id, draft, ctx, !!depCtx);
+    }
     // Despesa à vista de quem administra um grupo: pode ir só para o
     // orçamento dele ou ser dividida no grupo.
     if (!depCtx && (await shareChoices(user.id, draft)).length) {
@@ -691,6 +700,69 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
           : `${data.purchaseDate}|${data.totalAmount}`,
       ),
     );
+  }
+
+  /// Lançamento num cartão com categorias configuradas no app (Cartões ›
+  /// cartão › Categorias no WhatsApp): sem categoria válida, mostra a lista
+  /// para tocar; com ela, já aplica a divisão escolhida para o cartão e só
+  /// pede para confirmar. `dep`: quem manda é dependente (não muda a divisão).
+  async function cardFlow(from, user, id, draft, ctx, dep) {
+    const allowed = cardCategoriesOf(ctx, draft);
+    const card = ctx.cards.find((c) => c.id === draft.cardId);
+    const options = await shareChoices(user.id, draft);
+    const optionOf = (a) => a.share && options.find((o) => o.categoryId === a.share.categoryId);
+    const entry = allowed.find((a) => a.categoryId === draft.categoryId);
+    if (!entry) {
+      return meta.sendList(
+        from,
+        `${formatSummary(draft, ctx)}\n\nQual a categoria no ${card?.name ?? 'cartão'}? ` +
+          'Toque em *Escolher* e depois na categoria. Para desistir, responda *cancelar*.',
+        'Escolher',
+        allowed.map((a, i) => {
+          const o = optionOf(a);
+          const label = categoryLabel(ctx, a.categoryId) ?? '';
+          const leaf = ctx.categories.find((c) => c.id === a.categoryId)?.name ?? label;
+          return {
+            id: `wc:${id}:${i}`,
+            title: label.length > 24 ? leaf : label,
+            description: o ? `Dividida: ${o.groupName} › ${o.categoryName}` : 'Só sua',
+          };
+        }),
+      );
+    }
+    const option = optionOf(entry);
+    if (!option) {
+      const why = !entry.share
+        ? ''
+        : draft.installments > 1
+          ? '\n\nCompra parcelada fica só no seu orçamento; para dividir, use o app.'
+          : '\n\nA divisão configurada no cartão não existe mais: vai só para o seu orçamento. Ajuste no app.';
+      return meta.sendButtons(from, `${formatSummary(draft, ctx)}${why}`, [
+        { id: `ok:${id}`, title: 'Confirmar' },
+        { id: `edit:${id}`, title: 'Corrigir' },
+        { id: `no:${id}`, title: 'Cancelar' },
+      ]);
+    }
+    const names = await shared.memberNames(option.groupId);
+    const preset = presetShares(entry.share.percentages, option, names);
+    const share = { groupId: option.groupId, categoryId: option.categoryId, shares: preset, preset };
+    await pool.query(
+      `update whatsapp_drafts set draft = $2, state = 'pending', updated_at = now() where id = $1`,
+      [id, { ...draft, share }],
+    );
+    return sendSplit(from, user, id, draft, option, share, `${formatSummary(draft, ctx)}\n\n`, {
+      canChange: !dep,
+    });
+  }
+
+  /// Percentuais do cartão para a categoria, se ainda fecham 100% com quem
+  /// está no grupo; senão, os da categoria do grupo.
+  function presetShares(percentages, option, names) {
+    if (!percentages) return option.shares;
+    const list = Object.entries(percentages)
+      .map(([userId, bp]) => ({ userId, bp: Number(bp) }))
+      .filter((s) => Number.isInteger(s.bp) && s.bp > 0 && s.userId in names);
+    return list.reduce((a, s) => a + s.bp, 0) === 10000 ? list : option.shares;
   }
 
   /// Grupos/categorias onde o rascunho pode ser compartilhado.
@@ -746,9 +818,11 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
       from,
       `Lançado e compartilhado ✅ em ${option.groupName} › ${option.categoryName}\n` +
         `${formatSplit(tx.amount, people)}\n\n` +
-        (custom(option)
-          ? 'Esse rateio vale só para esta despesa; o padrão da categoria continua o mesmo. '
-          : '') +
+        (!custom(option)
+          ? ''
+          : sameShares(option.override, option.preset)
+            ? 'Usei a divisão configurada no cartão; o padrão da categoria continua o mesmo. '
+            : 'Esse rateio vale só para esta despesa; o padrão da categoria continua o mesmo. ') +
         'Cada um já vê a sua parte no app.',
     );
   }
@@ -758,6 +832,15 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
     if (!option.override) return false;
     const def = Object.fromEntries(option.shares.map((s) => [s.userId, s.bp]));
     return option.override.some((s) => (def[s.userId] ?? 0) !== s.bp);
+  }
+
+  /// Mesmos percentuais (ignorando quem tem 0%)?
+  function sameShares(a, b) {
+    if (!a || !b) return false;
+    const x = toPercentages(a);
+    const y = toPercentages(b);
+    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+    return [...keys].every((k) => x[k] === y[k]);
   }
 
   const toPercentages = (shares) =>
@@ -772,14 +855,16 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
 
   /// Mostra o rateio (percentual e valor de cada um) antes de gravar. Para
   /// mudar, basta tocar: "Mudar divisão" abre uma lista de opções prontas.
-  async function sendSplit(from, user, id, draft, option, share, note = '') {
+  async function sendSplit(from, user, id, draft, option, share, note = '', { canChange = true } = {}) {
     const people = await sharePeople(user.id, share);
-    const alone = people.length < 2;
+    const alone = people.length < 2 || !canChange;
     return meta.sendButtons(
       from,
       `${note}Rateio em ${option.groupName} › ${option.categoryName} ` +
         `(${brl(draft.amount)}):\n${formatSplit(draft.amount, people)}\n\n` +
-        (alone
+        (!canChange
+          ? 'Está certo? Toque em *Confirmar*.'
+          : alone
           ? splitHint(people)
           : 'Está certo? Toque em *Confirmar*. Para mudar, toque em *Mudar divisão* e escolha uma opção.'),
       [
@@ -805,7 +890,7 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
         `Como dividir ${brl(total)}? Toque em *Escolher* e depois na opção.\n\n` +
           `Hoje: ${people.map((p) => `${p.name} ${pct(p.bp)}`).join(' · ')}`,
         'Escolher',
-        splitMenu(id, total, people),
+        splitMenu(id, total, people, { preset: !!share.preset }),
       );
     }
     if (action === 'sp') {
@@ -828,6 +913,8 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
     if (action === 'seq') {
       const eq = equalSplit(people.length);
       r = { shares: people.map((p, i) => ({ userId: p.userId, bp: eq[i] })) };
+    } else if (action === 'sdef' && share.preset) {
+      r = { shares: share.preset };
     } else if (action === 'sdef') {
       r = { shares: participants(user.id, option.shares, await shared.memberNames(share.groupId))
         .map((p) => ({ userId: p.userId, bp: p.bp })) };
@@ -895,7 +982,7 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
   /// `depCtx`: botão tocado por um dependente (só os do rascunho dele).
   async function onButton(from, user, payload, depCtx = null) {
     const [action, id] = payload.split(':');
-    if (depCtx && !['ok', 'edit', 'no'].includes(action)) {
+    if (depCtx && !['ok', 'edit', 'no', 'wc', 'sok'].includes(action)) {
       return meta.sendText(from, 'Essa opção fica com o titular.');
     }
     if (action === 'bpay') return boletos.pay(from, user, id);
@@ -934,6 +1021,20 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
           })),
         );
       }
+      if (action === 'wc') {
+        // Categoria tocada na lista do cartão.
+        await client.query('rollback');
+        const ctx = depCtx ?? (await loadContext(user.id));
+        const entry = cardCategoriesOf(ctx, d.draft)[Number(payload.split(':')[2])];
+        if (!entry) return meta.sendText(from, 'Essa categoria não está mais no cartão. Mande o gasto de novo.');
+        const draft = { ...d.draft, categoryId: entry.categoryId };
+        delete draft.share;
+        await pool.query(
+          `update whatsapp_drafts set draft = $2, state = 'pending', updated_at = now() where id = $1`,
+          [id, draft],
+        );
+        return cardFlow(from, user, id, draft, ctx, !!depCtx);
+      }
       if (['spct', 'sp', 'seq', 'sdef', 'sv'].includes(action)) {
         await client.query('rollback');
         return onSplitTap(from, user, action, payload, id, d.draft);
@@ -958,7 +1059,7 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
         return sendSplit(from, user, id, d.draft, option, share);
       }
       if (option && d.draft.share?.shares) {
-        option = { ...option, override: d.draft.share.shares };
+        option = { ...option, override: d.draft.share.shares, preset: d.draft.share.preset };
       }
       if (action === 'ok' || option) {
         const ctx = await loadContext(user.id);
