@@ -138,13 +138,13 @@ void main() {
     tester,
   ) async {
     final fc = await pumpEditor(tester);
-    await tester.tap(find.byKey(const ValueKey('menu-item-up-recurring')));
+    await tester.tap(find.byKey(const ValueKey('menu-item-up-receipt-capture')));
     await tester.pumpAndSettle();
-    expect(saved(fc)[0].items.take(2), ['recurring', 'transactions']);
+    expect(saved(fc)[0].items.take(2), ['receipt-capture', 'transactions']);
 
     // Primeira tela da primeira seção não sobe.
     final up = tester.widget<IconButton>(
-      find.byKey(const ValueKey('menu-item-up-recurring')),
+      find.byKey(const ValueKey('menu-item-up-receipt-capture')),
     );
     expect(up.onPressed, isNull);
 

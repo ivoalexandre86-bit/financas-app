@@ -28,7 +28,7 @@
 </head>
 <body>
   <h1>Manual do Usuário</h1>
-  <p class="muted">App Finanças · atualizado em 29 de novembro de 2026</p>
+  <p class="muted">App Finanças · atualizado em 3 de dezembro de 2026</p>
 
   <p>Este manual mostra, passo a passo, como fazer cada coisa no app. Use o índice para ir direto ao que precisa. O app abre em <a href="https://ivoalexandre86-bit.github.io/financas-app/">ivoalexandre86-bit.github.io/financas-app</a>, no computador ou no celular.</p>
 
@@ -45,7 +45,7 @@
       <li><a href="#menu">Conhecendo o menu e a tela Início</a> (e <a href="#grades">como usar as grades</a>)</li>
       <li><a href="#contas">Contas bancárias</a></li>
       <li><a href="#cartoes">Cartões de crédito</a></li>
-      <li><a href="#lancamentos">Lançar despesas, receitas e transferências</a></li>
+      <li><a href="#lancamentos">Lançar despesas, receitas e transferências</a> (e <a href="#foto-audio">por foto da nota ou áudio</a>, <a href="#estabelecimentos">estabelecimentos</a>)</li>
       <li><a href="#movimentacoes">Movimentações: ver, filtrar e editar</a></li>
       <li><a href="#dar-baixa">Dar baixa em títulos pagos</a></li>
       <li><a href="#faturas">Faturas do cartão</a> (e <a href="#lembrete-email">lembretes por e-mail</a>)</li>
@@ -339,6 +339,32 @@
   </ol>
   <p class="muted">No mesmo formulário você pode ligar <strong>Compra parcelada</strong> ou <strong>Tornar recorrente</strong> (veja as seções 12 e 13).</p>
 
+  <h3 id="foto-audio">Lançar por foto da nota fiscal, cupom ou áudio</h3>
+  <p>Em <span class="path">Lançamentos › Lançar por foto ou áudio</span> (ou no botão pequeno com o ícone de leitor, acima de <strong>Nova transação</strong> no Início) há três jeitos de lançar sem digitar:</p>
+  <ul>
+    <li><strong>Foto da nota:</strong> no celular, abre a câmera ou a galeria; também aceita PDF. O app reduz a foto antes de enviar e a IA lê o total pago, a data, a loja, o CNPJ, a chave de acesso da NFC-e e os itens do cupom.</li>
+    <li><strong>Gravar áudio:</strong> fale o valor, a loja e onde pagou, ex.: “almoço 38 reais no restaurante Sabor da Terra no cartão Itaú”. Na primeira vez o navegador pede o microfone. Até 90 segundos. O app mostra o que entendeu.</li>
+    <li><strong>Link ou chave da NFC-e, ou texto:</strong> cole o link do QR Code do cupom, a chave de 44 dígitos ou escreva “padaria 23,50 no débito”. A chave dá o CNPJ da loja na hora.</li>
+  </ul>
+  <ol>
+    <li>Confira o quadro <strong>O que eu li</strong>: valor, data, loja (com o selo <em>No cadastro</em> ou <em>Novo: entra no cadastro</em>), categoria, conta ou cartão e os itens do cupom (o app avisa se a soma dos itens não bate com o total, por desconto ou taxa).</li>
+    <li>Se a mesma nota já foi lançada, ou se há uma despesa com o mesmo valor em até 3 dias, aparece o aviso <strong>Esta nota já foi lançada</strong> / <strong>Pode ser repetido</strong>, com o lançamento para abrir.</li>
+    <li>Deixe ligado <strong>Guardar a foto como comprovante</strong> se quiser a foto junto do lançamento (abre em <strong>Ver comprovante</strong>, nos detalhes).</li>
+    <li>Toque em <strong>Conferir e salvar</strong>: o formulário abre preenchido. Ajuste o que quiser (inclusive parcelas) e salve.</li>
+    <li>Depois de salvar, <strong>Dividir com grupo</strong> manda a despesa para um grupo de despesas compartilhadas. Se o cartão tem a divisão configurada para aquela categoria (veja <a href="#whatsapp-categorias-cartao">categorias do cartão</a>), o grupo e os percentuais já vêm preenchidos.</li>
+  </ol>
+  <div class="tip">Precisa da conta na nuvem (a leitura usa a IA do servidor). Cada leitura conta no limite mensal da IA. O áudio só aparece quando o servidor tem a transcrição ativada.</div>
+
+  <h3 id="estabelecimentos">Cadastro de estabelecimentos</h3>
+  <p>Toda loja lida de uma nota, cupom, áudio ou do <a href="#whatsapp">WhatsApp</a> entra em <span class="path">Configurações › Estabelecimentos</span> com a categoria que você confirmou. Na próxima compra nela, a categoria e o nome já vêm certos.</p>
+  <ul>
+    <li><strong>Como o app reconhece a loja:</strong> primeiro pelo CNPJ; depois por outra filial da mesma empresa (os 8 primeiros dígitos do CNPJ, dá para desligar em <em>Valer para outras filiais</em>); por último pelo nome ou por um dos <strong>outros nomes</strong> cadastrados.</li>
+    <li><strong>Trocou a categoria ao salvar?</strong> O cadastro passa a usar a nova. Um nome diferente na nota vira um “outro nome” da mesma loja.</li>
+    <li><strong>Editar:</strong> toque na loja para mudar nome, CNPJ, categoria e outros nomes, e ver as últimas compras. Ao trocar a categoria, o app oferece passar a nova para as compras já lançadas nela.</li>
+    <li><strong>Juntar com…</strong> une duas lojas que são a mesma; <strong>Excluir</strong> tira do cadastro (os lançamentos ficam).</li>
+    <li>A grade mostra quantas compras, o total e a data da última em cada loja. Ao digitar a descrição de um lançamento com o nome de uma loja cadastrada, a categoria também é sugerida.</li>
+  </ul>
+
   <!-- ================================================================ -->
   <h2 id="movimentacoes">10. Movimentações: ver, filtrar e editar</h2>
   <p><span class="path">Lançamentos › Movimentações</span> reúne tudo. Os botões no topo trocam a visão: <strong>Todos</strong>, <strong>Transações</strong>, <strong>Outras despesas</strong> (que inclui as despesas compartilhadas) e <strong>Outras receitas</strong>.</p>
@@ -627,6 +653,7 @@
     <li>Compra parcelada fica só no seu orçamento; divida pelo app se quiser.</li>
   </ul>
   <p>Sem nenhuma categoria escolhida, o cartão continua como antes: todas as categorias valem.</p>
+  <p><strong>Lojas conhecidas:</strong> o bot usa o mesmo <a href="#estabelecimentos">cadastro de estabelecimentos</a> do app. Foto de cupom ou áudio com uma loja cadastrada já chega com a categoria dela (o resumo diz <em>do cadastro de estabelecimentos</em> e mostra o CNPJ). Loja nova entra no cadastro quando você confirma o lançamento.</p>
   <p>Na mesma tela você liga os avisos: <strong>Lembrete de contas a vencer</strong> (todo dia às 8h) e <strong>Aviso de orçamento no limite</strong>. Para parar, use <strong>Desvincular</strong>.</p>
   <p>Dependentes também podem lançar os gastos deles pelo próprio WhatsApp: cadastre o número no dependente (veja <a href="#dependente-whatsapp">O dependente lança pelo WhatsApp</a>).</p>
   <p class="muted">Plano Grátis: 5 lançamentos por mês, só por texto.</p>
@@ -689,6 +716,7 @@
     <li><strong>Nova categoria:</strong> <span class="path">Configurações › Categorias › Nova categoria</span>. Escolha nome, tipo (Despesa ou Receita), ícone e, para subcategoria, a <strong>categoria pai</strong>.</li>
     <li><strong>Excluir:</strong> os lançamentos de uma subcategoria passam para a categoria principal.</li>
     <li><strong>Regras de categoria:</strong> em <span class="path">Configurações › Regras de categoria</span>, diga que uma palavra na descrição (ex.: “uber”) sempre vai para uma categoria. O app sugere a categoria ao lançar.</li>
+    <li><strong>Estabelecimentos:</strong> lojas aprendidas das notas fiscais e do WhatsApp, cada uma com a sua categoria (veja <a href="#estabelecimentos">Cadastro de estabelecimentos</a>). As regras de categoria valem antes do cadastro.</li>
   </ul>
 
   <!-- ================================================================ -->

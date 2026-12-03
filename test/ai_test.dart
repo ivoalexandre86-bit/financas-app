@@ -30,12 +30,38 @@ class FakeAi implements AiService {
     return 'Seu mês está no azul.';
   }
 
+  /// Leitura devolvida por [readReceipt] (nula = não implementado).
+  AiReceipt? receipt;
+  Uint8List? lastAudio;
+  String? lastText;
+  final files = <String, (Uint8List, String)>{};
+  bool audio = true;
+
   @override
   Future<AiReceipt> readReceipt({
     Uint8List? bytes,
     String? mimeType,
     String? text,
-  }) async => throw UnimplementedError();
+    Uint8List? audio,
+    String? audioType,
+  }) async {
+    lastAudio = audio;
+    lastText = text;
+    return receipt ?? (throw UnimplementedError());
+  }
+
+  @override
+  Future<bool> audioEnabled() async => audio;
+
+  @override
+  Future<void> saveReceiptFile(
+    String id,
+    Uint8List bytes,
+    String mimeType,
+  ) async => files[id] = (bytes, mimeType);
+
+  @override
+  Future<(Uint8List, String)> receiptFile(String id) async => files[id]!;
 
   Map<String, Object?>? contract;
 

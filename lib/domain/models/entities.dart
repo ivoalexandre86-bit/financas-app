@@ -563,6 +563,16 @@ class FinTransaction {
   /// Pix copia e cola da conta a pagar (pode coexistir com o boleto).
   final String? pixCode;
 
+  /// Estabelecimento do cadastro (lido da nota fiscal, cupom ou áudio).
+  final String? establishmentId;
+
+  /// Chave de acesso da NFC-e (44 dígitos): evita lançar a mesma nota duas
+  /// vezes.
+  final String? receiptKey;
+
+  /// Foto/PDF do comprovante guardado no servidor ("Ver comprovante").
+  final String? receiptFileId;
+
   /// Marcadores livres ("Viagem", "Reforma") que atravessam categorias.
   final List<String> tags;
 
@@ -599,6 +609,9 @@ class FinTransaction {
     this.dueDate,
     this.boletoCode,
     this.pixCode,
+    this.establishmentId,
+    this.receiptKey,
+    this.receiptFileId,
     this.tags = const [],
     this.settlement,
     this.isVirtual = false,
@@ -650,6 +663,9 @@ class FinTransaction {
     Object? dueDate = _unset,
     Object? boletoCode = _unset,
     Object? pixCode = _unset,
+    Object? establishmentId = _unset,
+    Object? receiptKey = _unset,
+    Object? receiptFileId = _unset,
     List<String>? tags,
     Object? settlement = _unset,
     bool? isVirtual,
@@ -698,6 +714,15 @@ class FinTransaction {
         ? this.boletoCode
         : boletoCode as String?,
     pixCode: identical(pixCode, _unset) ? this.pixCode : pixCode as String?,
+    establishmentId: identical(establishmentId, _unset)
+        ? this.establishmentId
+        : establishmentId as String?,
+    receiptKey: identical(receiptKey, _unset)
+        ? this.receiptKey
+        : receiptKey as String?,
+    receiptFileId: identical(receiptFileId, _unset)
+        ? this.receiptFileId
+        : receiptFileId as String?,
     tags: tags ?? this.tags,
     settlement: identical(settlement, _unset)
         ? this.settlement
@@ -730,6 +755,9 @@ class FinTransaction {
     'dueDate': _d(dueDate),
     if (boletoCode != null) 'boletoCode': boletoCode,
     if (pixCode != null) 'pixCode': pixCode,
+    if (establishmentId != null) 'establishmentId': establishmentId,
+    if (receiptKey != null) 'receiptKey': receiptKey,
+    if (receiptFileId != null) 'receiptFileId': receiptFileId,
     if (tags.isNotEmpty) 'tags': tags,
     if (settlement != null) 'settlement': settlement!.toJson(),
     'createdAt': createdAt.toIso8601String(),
@@ -767,6 +795,9 @@ class FinTransaction {
     dueDate: _pd(j['dueDate']),
     boletoCode: j['boletoCode'] as String?,
     pixCode: j['pixCode'] as String?,
+    establishmentId: j['establishmentId'] as String?,
+    receiptKey: j['receiptKey'] as String?,
+    receiptFileId: j['receiptFileId'] as String?,
     tags: [
       for (final t in (j['tags'] as List?) ?? const [])
         if (t is String && t.trim().isNotEmpty) t,

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../domain/models/enums.dart';
+import '../../domain/models/establishment.dart';
 import 'api_client.dart';
 
 /// Lançamento lido de um cupom, nota ou comprovante pela IA.
@@ -17,6 +18,23 @@ class AiReceipt {
   final String? cardId;
   final int installments;
   final String notes;
+
+  /// Estabelecimento lido (nome e CNPJ) e, se já está no cadastro, o id e
+  /// como foi achado ('cnpj', 'root' ou 'name').
+  final String? merchantName;
+  final String? merchantCnpj;
+  final String? establishmentId;
+  final String? matchedBy;
+
+  /// Chave de acesso da NFC-e (44 dígitos) e itens do cupom.
+  final String? receiptKey;
+  final List<ReceiptLine> lines;
+
+  /// O que foi entendido do áudio.
+  final String? transcript;
+
+  /// Lançamento já gravado com a mesma nota (chave de acesso).
+  final Map<String, Object?>? duplicate;
   const AiReceipt({
     required this.type,
     required this.amount,
@@ -27,7 +45,52 @@ class AiReceipt {
     this.cardId,
     this.installments = 1,
     this.notes = '',
+    this.merchantName,
+    this.merchantCnpj,
+    this.establishmentId,
+    this.matchedBy,
+    this.receiptKey,
+    this.lines = const [],
+    this.transcript,
+    this.duplicate,
   });
+
+  /// Rascunho do servidor mais o que vem junto na resposta.
+  factory AiReceipt.fromResponse(Map<String, Object?> r) {
+    final d = Map<String, Object?>.from(r['draft'] as Map);
+    final m = d['merchant'] is Map
+        ? Map<String, Object?>.from(d['merchant'] as Map)
+        : const <String, Object?>{};
+    return AiReceipt(
+      type: d['type'] == 'income'
+          ? TransactionType.income
+          : TransactionType.expense,
+      amount: Money((d['amount'] as num).toInt()),
+      description: (d['description'] as String?) ?? '',
+      date: _date(d['date']),
+      categoryId: d['categoryId'] as String?,
+      accountId: d['accountId'] as String?,
+      cardId: d['cardId'] as String?,
+      installments: (d['installments'] as num?)?.toInt() ?? 1,
+      notes: (d['notes'] as String?) ?? '',
+      merchantName: m['name'] as String?,
+      merchantCnpj: m['cnpj'] as String?,
+      establishmentId: m['establishmentId'] as String?,
+      matchedBy: m['matchedBy'] as String?,
+      receiptKey: d['receiptKey'] as String?,
+      lines: [
+        for (final l in (d['lineItems'] as List?) ?? const [])
+          if (l is Map) ReceiptLine.fromJson(Map<String, Object?>.from(l)),
+      ],
+      transcript: r['transcript'] as String?,
+      duplicate: r['duplicate'] is Map
+          ? Map<String, Object?>.from(r['duplicate'] as Map)
+          : null,
+    );
+  }
+
+  bool get hasMerchant =>
+      (merchantName?.trim().isNotEmpty ?? false) || merchantCnpj != null;
 
   factory AiReceipt.fromJson(Map<String, Object?> j) => AiReceipt(
     type: j['type'] == 'income'
@@ -69,7 +132,18 @@ abstract class AiService {
     Uint8List? bytes,
     String? mimeType,
     String? text,
+    Uint8List? audio,
+    String? audioType,
   });
+
+  /// O servidor transcreve áudio (precisa da chave da OpenAI).
+  Future<bool> audioEnabled();
+
+  /// Guarda a foto/PDF do comprovante (id escolhido pelo app).
+  Future<void> saveReceiptFile(String id, Uint8List bytes, String mimeType);
+
+  /// Foto/PDF do comprovante: (bytes, tipo).
+  Future<(Uint8List, String)> receiptFile(String id);
   Future<String> ask(String question, String snapshot, List<AiTurn> history);
 
   /// Lê um contrato/extrato de empréstimo e devolve os campos encontrados
@@ -92,13 +166,51 @@ class HttpAiService implements AiService {
     Uint8List? bytes,
     String? mimeType,
     String? text,
+    Uint8List? audio,
+    String? audioType,
   }) async {
     final r = await api.post('ai/receipt', {
       if (bytes != null) 'media': base64Encode(bytes),
       if (bytes != null) 'mimeType': mimeType,
+      if (audio != null) 'audio': base64Encode(audio),
+      if (audio != null) 'audioType': audioType,
       if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
     }, _slow);
-    return AiReceipt.fromJson(Map<String, Object?>.from(r['draft'] as Map));
+    return AiReceipt.fromResponse(Map<String, Object?>.from(r));
+  }
+
+  bool? _audio;
+
+  @override
+  Future<bool> audioEnabled() async {
+    if (_audio != null) return _audio!;
+    try {
+      final r = await api.get('ai/status');
+      return _audio = r['audio'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> saveReceiptFile(
+    String id,
+    Uint8List bytes,
+    String mimeType,
+  ) async {
+    await api.put('receipt-files/$id', {
+      'media': base64Encode(bytes),
+      'mimeType': mimeType,
+    }, _slow);
+  }
+
+  @override
+  Future<(Uint8List, String)> receiptFile(String id) async {
+    final r = await api.get('receipt-files/$id');
+    return (
+      base64Decode(r['media'] as String),
+      (r['mimeType'] as String?) ?? 'image/jpeg',
+    );
   }
 
   @override

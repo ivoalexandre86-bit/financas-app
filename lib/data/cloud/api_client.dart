@@ -37,6 +37,11 @@ class ApiClient {
   ]) => _send('POST', path, body, timeout);
   Future<Map<String, Object?>> patch(String path, Object? body) =>
       _send('PATCH', path, body);
+  Future<Map<String, Object?>> put(
+    String path, [
+    Object? body,
+    Duration timeout = const Duration(seconds: 30),
+  ]) => _send('PUT', path, body, timeout);
   Future<Map<String, Object?>> delete(String path) => _send('DELETE', path);
 
   Future<Map<String, Object?>> _send(

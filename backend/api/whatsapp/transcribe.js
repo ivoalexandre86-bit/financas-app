@@ -7,7 +7,15 @@
 function createTranscriber({ apiKey, model = 'gpt-4o-mini-transcribe' }) {
   return async function transcribe({ data, mimeType }) {
     const form = new FormData();
-    const ext = mimeType.includes('mpeg') ? 'mp3' : mimeType.includes('mp4') ? 'm4a' : 'ogg';
+    const ext = mimeType.includes('mpeg') || mimeType.includes('mp3')
+      ? 'mp3'
+      : mimeType.includes('mp4') || mimeType.includes('m4a') || mimeType.includes('aac')
+        ? 'm4a'
+        : mimeType.includes('webm')
+          ? 'webm'
+          : mimeType.includes('wav')
+            ? 'wav'
+            : 'ogg';
     form.append('file', new Blob([data], { type: mimeType }), `audio.${ext}`);
     form.append('model', model);
     form.append('language', 'pt');

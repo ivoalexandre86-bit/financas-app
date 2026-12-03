@@ -47,6 +47,8 @@ import 'screens/users/users_screen.dart';
 import 'screens/account/account_members_screen.dart';
 import 'screens/cards/invoice_details_screen.dart';
 import 'widgets/common.dart';
+import 'screens/receipts/establishments_screen.dart';
+import 'screens/receipts/receipt_capture_screen.dart';
 
 /// Estrutura principal com o menu lateral recolhível, em seções.
 class AppShell extends StatefulWidget {
@@ -300,6 +302,13 @@ const menuGroups = <MenuGroup>[
       'Movimentações',
       EntriesScreen(),
     ),
+    // Foto da nota fiscal/cupom, áudio ou link da NFC-e, lidos pela IA.
+    MenuDest(
+      'receipt-capture',
+      Icons.document_scanner_outlined,
+      'Lançar por foto ou áudio',
+      ReceiptCaptureScreen(),
+    ),
     MenuDest('recurring', Icons.autorenew, 'Recorrências', RecurringScreen()),
     MenuDest(
       'installments',
@@ -428,6 +437,12 @@ const menuGroups = <MenuGroup>[
       Icons.rule_outlined,
       'Regras de categoria',
       CategoryRulesScreen(),
+    ),
+    MenuDest(
+      'establishments',
+      Icons.storefront_outlined,
+      'Estabelecimentos',
+      EstablishmentsScreen(),
     ),
     MenuDest(
       'users',

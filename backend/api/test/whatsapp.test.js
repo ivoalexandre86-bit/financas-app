@@ -846,6 +846,35 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     assert.equal(vo.data.categoryId, 'cat_food');
   });
 
+  await t.test('loja nova entra no cadastro ao confirmar; na próxima a categoria vem dele', async () => {
+    nextRaw = raw({
+      amount: 52.3,
+      description: 'Padaria Pão Quente',
+      category_id: 'cat_food',
+      merchant_name: 'PADARIA PÃO QUENTE',
+      merchant_cnpj: '11444777000161',
+    });
+    await deliver('5511999990000', text('padaria 52,30'));
+    assert.match(sent[0].text, /CNPJ 11\.444\.777\/0001-61/);
+    const id = sent[0].buttons[0].id.split(':')[1];
+    await deliver('5511999990000', button(`ok:${id}`));
+    assert.match(sent[0].text, /Lançado/);
+    const docs = (await call('GET', '/docs', { token })).body.docs;
+    const est = docs.filter((d) => d.coll === 'establishments');
+    assert.equal(est.length, 1);
+    assert.equal(est[0].data.name, 'Padaria Pão Quente');
+    assert.equal(est[0].data.cnpj, '11444777000161');
+    assert.equal(est[0].data.categoryId, 'cat_food');
+    const tx = docs.find((d) => d.coll === 'transactions' && d.data.amount === 5230);
+    assert.equal(tx.data.establishmentId, est[0].id);
+
+    nextRaw = raw({ amount: 10, description: 'Padaria', category_id: null, merchant_name: 'Outro nome', merchant_cnpj: '11444777000161' });
+    await deliver('5511999990000', text('padaria 10'));
+    assert.match(sent[0].text, /Alimentação \(do cadastro de estabelecimentos\)/);
+    assert.match(sent[0].text, /Padaria Pão Quente/);
+    await deliver('5511999990000', text('cancelar'));
+  });
+
   await t.test('desvincular', async () => {
     assert.equal((await call('DELETE', '/whatsapp/link', { token })).status, 204);
     const before = extracted.length;

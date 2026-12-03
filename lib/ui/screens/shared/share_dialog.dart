@@ -20,6 +20,10 @@ Future<bool> showShareDialog(
   BuildContext context, {
   FinTransaction? tx,
   RecurringRule? rule,
+
+  /// Divisão configurada no cartão para a categoria (Categorias no
+  /// WhatsApp): já abre com o grupo, a categoria e os percentuais dela.
+  CardWhatsCategory? preset,
 }) async {
   final sc = context.read<SharedController>();
   if (!sc.available) {
@@ -46,7 +50,7 @@ Future<bool> showShareDialog(
   }
   return await showDialog<bool>(
         context: context,
-        builder: (_) => _ShareDialog(tx: tx, rule: rule),
+        builder: (_) => _ShareDialog(tx: tx, rule: rule, preset: preset),
       ) ??
       false;
 }
@@ -54,7 +58,8 @@ Future<bool> showShareDialog(
 class _ShareDialog extends StatefulWidget {
   final FinTransaction? tx;
   final RecurringRule? rule;
-  const _ShareDialog({this.tx, this.rule});
+  final CardWhatsCategory? preset;
+  const _ShareDialog({this.tx, this.rule, this.preset});
 
   @override
   State<_ShareDialog> createState() => _ShareDialogState();
@@ -82,6 +87,21 @@ class _ShareDialogState extends State<_ShareDialog> {
   void initState() {
     super.initState();
     category = sc.suggestCategory(group, budgetCategoryId);
+    final p = widget.preset;
+    if (p != null && p.isShared) {
+      final g = sc.managedGroups.where((x) => x.id == p.groupId).firstOrNull;
+      final c = g?.categories
+          .where((x) => x.id == p.shareCategoryId)
+          .firstOrNull;
+      if (g != null && c != null) {
+        group = g;
+        category = c;
+        if (p.percentages != null) {
+          custom = true;
+          customShares = Map.of(p.percentages!);
+        }
+      }
+    }
     _syncGroupCard();
   }
 

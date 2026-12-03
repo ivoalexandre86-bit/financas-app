@@ -8,6 +8,7 @@ import '../../../core/ids.dart';
 import '../../../core/money.dart';
 import '../../../data/cloud/ai_api.dart';
 import '../../../domain/models/entities.dart';
+import '../../../domain/models/establishment.dart';
 import '../../../domain/engine/recurrence.dart';
 import '../../../domain/models/pay_code.dart';
 import '../../../state/finance_controller.dart';
@@ -37,6 +38,13 @@ class TransactionFormScreen extends StatefulWidget {
   /// Nova despesa que será compartilhada em seguida: só despesa, sem
   /// parcelamento, e a tela devolve o lançamento (ou a regra) salvo.
   final bool sharing;
+
+  /// Leitura de nota/cupom/áudio para conferir (tela "Lançar por foto ou
+  /// áudio"). A tela devolve o que foi salvo.
+  final AiReceipt? receipt;
+
+  /// Comprovante já guardado no servidor para ligar ao lançamento.
+  final String? receiptFileId;
   const TransactionFormScreen({
     super.key,
     this.tx,
@@ -47,6 +55,8 @@ class TransactionFormScreen extends StatefulWidget {
     this.initialRecurring = false,
     this.initialInstallment = false,
     this.sharing = false,
+    this.receipt,
+    this.receiptFileId,
   });
 
   /// Lançamento à vista já salvo: pode virar parcelado ou recorrente.
@@ -107,6 +117,10 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   /// Lendo um comprovante com a IA.
   bool reading = false;
 
+  /// Nota/cupom lido (pela tela de captura ou pelo botão de leitura): o
+  /// estabelecimento entra no cadastro ao salvar.
+  AiReceipt? _receipt;
+
   /// O que foi salvo (lançamento ou regra), devolvido no modo [sharing].
   Object? saved;
 
@@ -159,6 +173,11 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           !recurring &&
           widget.initialInstallment &&
           type != TransactionType.transfer;
+    }
+    if (widget.receipt case final r?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyReceipt(r, fc);
+      });
     }
     if (t != null) {
       if (t.isTransfer) {
@@ -240,14 +259,23 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   }
 
   void _applyReceipt(AiReceipt r, FinanceController fc) {
+    // Cadastro local (ex.: loja cadastrada agora há pouco): vale mais que o
+    // palpite da IA.
+    final local = r.establishmentId == null && r.type == TransactionType.expense
+        ? fc.matchEstablishment(cnpj: r.merchantCnpj, name: r.merchantName)
+        : null;
+    final localCat = local?.establishment.categoryId;
     setState(() {
+      _receipt = r;
       type = r.type;
       amount.text = r.amount.formatPlain();
       description.text = r.description;
       notes.text = r.notes;
-      final cat = r.categoryId == null
-          ? null
-          : fc.data.categoryById[r.categoryId];
+      if (local != null) description.text = local.establishment.name;
+      final pick = localCat != null && fc.data.categoryById[localCat] != null
+          ? localCat
+          : r.categoryId;
+      final cat = pick == null ? null : fc.data.categoryById[pick];
       categoryId = cat != null && cat.kind.name == r.type.name
           ? cat.id
           : fc.ruleCategoryFor(
@@ -292,6 +320,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     final ok = await runAction(
       context,
       () async {
+        // Nota/cupom lido: a loja entra (ou é atualizada) no cadastro de
+        // estabelecimentos com a categoria confirmada.
+        Establishment? est;
+        final r = _receipt;
+        if (r != null && r.hasMerchant && type == TransactionType.expense) {
+          est = await fc.learnEstablishment(
+            name: r.merchantName ?? description.text,
+            cnpj: r.merchantCnpj,
+            categoryId: categoryId,
+            establishmentId: r.establishmentId,
+          );
+        }
         if (installment && type != TransactionType.transfer) {
           final n = int.parse(installmentsCtrl.text);
           final group = InstallmentGroup(
@@ -317,6 +357,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           } else {
             await fc.createInstallmentPurchase(group, firstStatus: status);
           }
+          saved = group;
           return;
         }
         if (recurring && !isTransfer) {
@@ -419,6 +460,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           pixCode: codes.$2,
           // Com código o vencimento fica gravado (o lembrete usa ele).
           dueDate: codes.$1 != null || codes.$2 != null ? _due : tx.dueDate,
+          establishmentId: est?.id ?? base.establishmentId,
+          receiptKey: r?.receiptKey ?? base.receiptKey,
+          receiptFileId: widget.receiptFileId ?? base.receiptFileId,
         );
         await fc.saveTransaction(withCodes);
         saved = withCodes;
@@ -448,7 +492,12 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       if (!mounted) return;
     }
     setState(() => saving = false);
-    if (ok) Navigator.pop(context, widget.sharing ? saved : true);
+    if (ok) {
+      Navigator.pop(
+        context,
+        widget.sharing || widget.receipt != null ? saved : true,
+      );
+    }
   }
 
   SharedController? _sharedController() {
@@ -582,6 +631,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                 'Alterações aqui valem somente para esta ocorrência. '
                 'Para alterar a regra, edite a recorrência.',
               ),
+            if (_receipt case final r? when r.hasMerchant)
+              _Notice(_merchantText(r, fc), key: const ValueKey('merchant')),
             if (!widget.sharing)
               SegmentedButton<TransactionType>(
                 segments: const [
@@ -1044,9 +1095,24 @@ extension on _TransactionFormScreenState {
   }
 }
 
+/// O que acontece com o estabelecimento lido ao salvar.
+String _merchantText(AiReceipt r, FinanceController fc) {
+  final known =
+      fc.establishmentById[r.establishmentId] ??
+      fc.matchEstablishment(cnpj: r.merchantCnpj, name: r.merchantName)
+          ?.establishment;
+  final cnpj = r.merchantCnpj == null ? '' : ' · CNPJ ${Cnpj.format(r.merchantCnpj)}';
+  final name = known?.name ?? r.merchantName ?? 'Estabelecimento';
+  return known != null
+      ? '$name$cnpj. Já está no cadastro de estabelecimentos: a categoria veio '
+            'de lá. Se trocar, o cadastro passa a usar a nova.'
+      : '$name$cnpj. Estabelecimento novo: ao salvar, entra no cadastro com a '
+            'categoria escolhida e as próximas compras nele já vêm classificadas.';
+}
+
 class _Notice extends StatelessWidget {
   final String text;
-  const _Notice(this.text);
+  const _Notice(this.text, {super.key});
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 16),

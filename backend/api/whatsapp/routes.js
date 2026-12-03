@@ -38,6 +38,7 @@ const {
 const { accessOf } = require('../billing');
 const { attachAccount } = require('../account');
 const { createReminderJob } = require('./reminders');
+const { learnedEstablishment, establishmentsOf } = require('./establishments');
 const { mountBoletoPayments } = require('./payments');
 const { isPayable } = require('./ledger');
 const { mountInvites } = require('./invites');
@@ -548,7 +549,7 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
     const { rows } = await pool.query(
       `select coll, data from app_docs
        where user_id = data_owner($1) and not deleted and doc_visible($1, coll, id, data)
-         and coll in ('accounts', 'cards', 'categories')`,
+         and coll in ('accounts', 'cards', 'categories', 'establishments')`,
       [userId],
     );
     const ctx = buildContext(rows);
@@ -1064,6 +1065,20 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
       if (action === 'ok' || option) {
         const ctx = await loadContext(user.id);
         const items = d.draft.items ?? [d.draft];
+        // Lojas novas (nota/cupom com CNPJ ou nome) entram no cadastro de
+        // estabelecimentos com a categoria escolhida.
+        const learned = [];
+        for (const item of items) {
+          const doc = learnedEstablishment(
+            [...ctx.establishments, ...learned.map((l) => establishmentsOf([l])[0])],
+            item.merchant,
+            item.categoryId,
+          );
+          if (doc) {
+            learned.push(doc);
+            item.merchant = { ...item.merchant, establishmentId: doc.id };
+          }
+        }
         const docs = items.flatMap((item) => buildDocs(item, ctx.today));
         for (const doc of docs) {
           // Acesso limitado: só grava nos cartões e contas liberados.
@@ -1086,6 +1101,16 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
                 : 'Você ainda não tem cartão ou conta liberado para lançar. Peça a quem convidou você.',
             );
           }
+        }
+        for (const doc of learned) {
+          // Sem permissão para o cadastro (acesso limitado): só não aprende.
+          await client.query(
+            `insert into app_docs (user_id, coll, id, data)
+             select data_owner($1), $2, $3, $4::jsonb
+              where doc_writable($1, $2, $3, $4::jsonb)
+             on conflict do nothing`,
+            [user.id, doc.coll, doc.id, JSON.stringify(doc.data)],
+          );
         }
         await client.query(
           `update whatsapp_drafts set state = 'saved', updated_at = now() where id = $1`,

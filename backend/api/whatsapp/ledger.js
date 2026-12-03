@@ -4,6 +4,14 @@
 
 const crypto = require('crypto');
 const { parseBoleto, parsePix, formatBoleto } = require('./boleto');
+const {
+  establishmentsOf,
+  matchEstablishment,
+  parseAccessKey,
+  validCnpj,
+  titleCase,
+  formatCnpj,
+} = require('./establishments');
 
 const TIME_ZONE = 'America/Sao_Paulo';
 const MAX_INSTALLMENTS = 48;
@@ -85,6 +93,7 @@ function buildContext(docs, now = new Date()) {
         waCategories: cardCategories(c.whatsappCategories, categories),
       })),
     categories,
+    establishments: establishmentsOf(docs),
   };
 }
 
@@ -233,9 +242,21 @@ function normalizeItem(raw, ctx) {
   if (!card && !account) {
     return { error: 'Cadastre uma conta no app antes de lançar pelo WhatsApp.' };
   }
+  // Estabelecimento: CNPJ lido (ou tirado da chave de acesso da NFC-e) e
+  // nome. Se está no cadastro, a categoria e o nome de lá valem mais que o
+  // palpite da IA.
+  const key = type === 'expense' ? parseAccessKey(raw.access_key) : null;
+  const cnpj = validCnpj(raw.merchant_cnpj) ?? key?.cnpj ?? null;
+  const merchantName = String(raw.merchant_name ?? '').trim().slice(0, 80);
+  const found =
+    type === 'expense' ? matchEstablishment(ctx.establishments ?? [], { cnpj, name: merchantName }) : null;
+  const estCategory = found?.est.categoryId
+    ? ctx.categories.find((c) => c.id === found.est.categoryId && c.kind === 'expense')
+    : null;
+  let categoryId = estCategory?.id ?? category?.id ?? null;
+  const finalDescription = found?.est.name || description;
   // Cartão com categorias escolhidas no app: só elas valem (com uma só, já
   // vai nela; senão a pessoa escolhe numa lista).
-  let categoryId = category?.id ?? null;
   const allowed = card?.waCategories ?? [];
   if (allowed.length && !allowed.some((a) => a.categoryId === categoryId)) {
     categoryId = allowed.length === 1 ? allowed[0].categoryId : null;
@@ -280,7 +301,7 @@ function normalizeItem(raw, ctx) {
     draft: {
       type,
       amount: finalAmount,
-      description,
+      description: finalDescription,
       date: finalDate,
       categoryId,
       accountId: account?.id ?? null,
@@ -291,8 +312,34 @@ function normalizeItem(raw, ctx) {
       ...(boletoCode ? { boletoCode } : {}),
       ...(pixCode ? { pixCode } : {}),
       ...(badCode ? { badCode: true } : {}),
+      ...(cnpj || merchantName || found
+        ? {
+            merchant: {
+              name: found?.est.name || titleCase(merchantName) || null,
+              cnpj: cnpj ?? found?.est.cnpj ?? null,
+              establishmentId: found?.est.id ?? null,
+              matchedBy: found?.by ?? null,
+            },
+          }
+        : {}),
+      ...(key ? { receiptKey: key.key } : {}),
+      ...(lineItems(raw.line_items).length ? { lineItems: lineItems(raw.line_items) } : {}),
     },
   };
+}
+
+/// Itens do cupom (valores em centavos), no máximo 60.
+function lineItems(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const it of raw.slice(0, 60)) {
+    const total = Math.round(Number(it?.total) * 100);
+    const description = String(it?.description ?? '').trim().slice(0, 80);
+    if (!description || !Number.isFinite(total) || total <= 0) continue;
+    const q = Number(it?.quantity);
+    out.push({ description, quantity: Number.isFinite(q) && q > 0 ? Math.round(q * 1000) / 1000 : 1, total });
+  }
+  return out;
 }
 
 /// Lançamento com código para pagar (boleto ou Pix copia e cola).
@@ -317,6 +364,8 @@ function baseTx(draft, now) {
     installmentCount: null,
     externalId: null,
     ...(draft.holderId ? { holderId: draft.holderId } : {}),
+    ...(draft.merchant?.establishmentId ? { establishmentId: draft.merchant.establishmentId } : {}),
+    ...(draft.receiptKey ? { receiptKey: draft.receiptKey } : {}),
     ...(isPayable(draft)
       ? { dueDate: draft.date, boletoCode: draft.boletoCode ?? null, pixCode: draft.pixCode ?? null }
       : {}),
@@ -443,7 +492,11 @@ function formatSummary(draft, ctx) {
     `${draft.type === 'income' ? '💰 Receita' : '💸 Despesa'}: *${brl(draft.amount)}*`,
     `📝 ${draft.description}`,
   ];
-  lines.push(`🏷️ ${categoryLabel(ctx, draft.categoryId) ?? 'Sem categoria'}`);
+  lines.push(
+    `🏷️ ${categoryLabel(ctx, draft.categoryId) ?? 'Sem categoria'}` +
+      (draft.merchant?.establishmentId && draft.categoryId ? ' (do cadastro de estabelecimentos)' : ''),
+  );
+  if (draft.merchant?.cnpj) lines.push(`🏪 CNPJ ${formatCnpj(draft.merchant.cnpj)}`);
   if (draft.cardId) {
     const c = ctx.cards.find((x) => x.id === draft.cardId);
     lines.push(`💳 Cartão ${c?.name ?? ''}`.trim());
