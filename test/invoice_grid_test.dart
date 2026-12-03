@@ -248,16 +248,27 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('invoice-sort-split')), findsOneWidget);
     expect(find.byKey(const ValueKey('invoice-split-big')), findsOneWidget);
-    // % e valor de cada pessoa ao lado, na própria linha.
+    expect(find.text('Casa 60/40'), findsOneWidget);
+    // Uma coluna para cada pessoa do grupo, com % e valor.
+    expect(find.byKey(const ValueKey('invoice-sort-p:u-ana')), findsOneWidget);
+    expect(find.byKey(const ValueKey('invoice-sort-p:u-bia')), findsOneWidget);
     expect(
       tester
-          .widget<Text>(find.byKey(const ValueKey('split-amt-e1-u-ana')))
+          .widget<Text>(
+            find.byKey(const ValueKey('invoice-footer-person-u-bia')),
+          )
+          .data,
+      Money(12000).format(),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('person-amt-e1-u-ana')))
           .data,
       Money(18000).format(),
     );
     expect(
       tester
-          .widget<Text>(find.byKey(const ValueKey('split-amt-e1-u-bia')))
+          .widget<Text>(find.byKey(const ValueKey('person-amt-e1-u-bia')))
           .data,
       Money(12000).format(),
     );
@@ -265,7 +276,7 @@ void main() {
     // O % é editado direto na célula: a outra pessoa fica com o resto.
     await tester.enterText(
       find.descendant(
-        of: find.byKey(const ValueKey('split-pct-e1-u-ana')),
+        of: find.byKey(const ValueKey('person-pct-e1-u-ana')),
         matching: find.byType(TextField),
       ),
       '70',
@@ -278,6 +289,17 @@ void main() {
         'e1': {me: 7000, 'u-bia': 3000},
       },
     ]);
+    // A coluna de uma pessoa pode ser ocultada na janela de colunas.
+    await tester.tap(find.byKey(const ValueKey('invoice-columns')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('invoice-col-p:u-bia')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('invoice-col-visible-p:u-bia')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('invoice-columns-save')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('invoice-sort-p:u-bia')), findsNothing);
+    expect(find.byKey(const ValueKey('invoice-sort-p:u-ana')), findsOneWidget);
+    expect(InvoiceColumnsConfig.of(fc).setting('p:u-bia')!.visible, isFalse);
     sc.dispose();
   });
 
@@ -298,10 +320,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('invoice-sort-notes')), findsNothing);
     var cfg = InvoiceColumnsConfig.of(fc);
-    expect(
-      cfg.columns.firstWhere((c) => c.column == InvoiceColumn.notes).visible,
-      isFalse,
-    );
+    expect(cfg.columns.firstWhere((c) => c.id == 'notes').visible, isFalse);
     // Arrastar a borda muda a largura da coluna.
     final before = tester
         .getSize(find.byKey(const ValueKey('invoice-sort-category')))
@@ -317,24 +336,29 @@ void main() {
     expect(after, greaterThan(before + 30));
     cfg = InvoiceColumnsConfig.of(fc);
     expect(
-      cfg.columns.firstWhere((c) => c.column == InvoiceColumn.category).width,
+      cfg.columns.firstWhere((c) => c.id == 'category').width,
       greaterThan(InvoiceColumn.category.width + 30),
     );
-    // Ordem: JSON tolerante e mover coluna.
-    final moved = InvoiceColumnsConfig.standard.moved(0, 3);
+    // Ordem e JSON tolerante; "Divisão" antiga (larga) volta ao padrão.
+    final moved = InvoiceColumnsConfig([
+      ...InvoiceColumnsConfig.standard.columns.skip(1),
+      InvoiceColumnsConfig.standard.columns.first,
+    ]);
     final back = InvoiceColumnsConfig.fromJson(moved.toJson());
-    expect(back.columns[3].column, InvoiceColumn.date);
+    expect(back.columns.last.id, 'date');
+    expect(
+      InvoiceColumnsConfig.fromJson([
+        {'id': 'split', 'width': 340},
+        {'id': 'p:u-x', 'width': 180, 'visible': false},
+      ]).setting('split')!.width,
+      InvoiceColumn.split.width,
+    );
     final tolerant = InvoiceColumnsConfig.fromJson([
       {'id': 'xyz'},
       {'id': 'amount', 'visible': true, 'width': 200},
     ]);
     expect(tolerant.columns, hasLength(InvoiceColumn.values.length));
-    expect(
-      tolerant.columns
-          .firstWhere((c) => c.column == InvoiceColumn.amount)
-          .width,
-      200,
-    );
+    expect(tolerant.columns.firstWhere((c) => c.id == 'amount').width, 200);
   });
 
   testWidgets('resumo da fatura pode ser minimizado e fica lembrado', (

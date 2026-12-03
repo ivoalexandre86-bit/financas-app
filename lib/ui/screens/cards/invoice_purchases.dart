@@ -6,6 +6,7 @@ import '../../../core/money.dart';
 import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
+import '../../../state/shared_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -16,6 +17,7 @@ import '../shared/invoice_split.dart';
 import '../shared/share_dialog.dart';
 import '../shared/shared_expense_screen.dart';
 import '../shared/shared_widgets.dart' show watchShared;
+import '../shared/split_inline.dart' show PersonSplitCell;
 import '../recurring/recurring_form_screen.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
@@ -208,11 +210,12 @@ enum InvoiceColumn {
   amount('Valor', 124, 104, right: true),
   share('% fatura', 96, 88, right: true),
   split(
-    'Divisão',
-    340,
-    260,
-    flexible: true,
-    tooltip: 'Despesa compartilhada: % e valor de cada pessoa (edite o %)',
+    'Grupo',
+    150,
+    110,
+    tooltip:
+        'Despesa compartilhada: grupo e % (toque para ajustar) ou '
+        'Compartilhar',
   );
 
   final String label;
@@ -231,25 +234,51 @@ enum InvoiceColumn {
   });
 }
 
-/// Preferência de uma coluna da grade da fatura.
+/// Coluna da grade da fatura: uma das fixas ou uma pessoa dos grupos
+/// compartilhados (% e valor dela em cada compra).
+class ICol {
+  final InvoiceColumn? base;
+  final String? person;
+  final String personName;
+  const ICol.base(InvoiceColumn this.base) : person = null, personName = '';
+  const ICol.person(String this.person, this.personName) : base = null;
+
+  static const personPrefix = 'p:';
+  String get id => base?.name ?? '$personPrefix$person';
+  String get label => base?.label ?? personName;
+  double get width => base?.width ?? 150;
+  double get minWidth => base?.minWidth ?? 110;
+  bool get right => base?.right ?? true;
+  bool get flexible => base?.flexible ?? false;
+  String? get tooltip =>
+      base?.tooltip ??
+      '% e valor de $personName nas compras compartilhadas (digite o %)';
+
+  @override
+  bool operator ==(Object other) => other is ICol && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// Preferência de uma coluna da grade da fatura (pelo id da coluna).
 class InvoiceColSetting {
-  final InvoiceColumn column;
+  final String id;
   final bool visible;
   final double width;
-  InvoiceColSetting(this.column, {this.visible = true, double? width})
-    : width = width ?? column.width;
+  const InvoiceColSetting(this.id, {this.visible = true, required this.width});
 
   InvoiceColSetting copyWith({bool? visible, double? width}) =>
       InvoiceColSetting(
-        column,
+        id,
         visible: visible ?? this.visible,
         width: width ?? this.width,
       );
 }
 
 /// Ordem, visibilidade e largura das colunas da grade da fatura (a mesma
-/// na tela da fatura e nas compras abertas na lista de Faturas). Fica nas
-/// preferências do usuário (filtro de grade [key]).
+/// na tela da fatura e nas compras abertas na lista de Faturas), inclusive
+/// as colunas de cada pessoa dos grupos. Fica nas preferências do usuário
+/// (filtro de grade [key]).
 class InvoiceColumnsConfig {
   final List<InvoiceColSetting> columns;
   const InvoiceColumnsConfig(this.columns);
@@ -258,36 +287,80 @@ class InvoiceColumnsConfig {
   static const maxWidth = 640.0;
 
   static final standard = InvoiceColumnsConfig([
-    for (final c in InvoiceColumn.values) InvoiceColSetting(c),
+    for (final c in InvoiceColumn.values)
+      InvoiceColSetting(c.name, width: c.width),
   ]);
 
-  int get visibleCount => columns.where((c) => c.visible).length;
+  InvoiceColSetting? setting(String id) =>
+      columns.where((s) => s.id == id).firstOrNull;
 
   InvoiceColumnsConfig _map(
-    InvoiceColumn c,
+    String id,
     InvoiceColSetting Function(InvoiceColSetting) f,
-  ) =>
-      InvoiceColumnsConfig([for (final s in columns) s.column == c ? f(s) : s]);
+  ) => InvoiceColumnsConfig([for (final s in columns) s.id == id ? f(s) : s]);
 
-  InvoiceColumnsConfig withWidth(InvoiceColumn c, double w) =>
-      _map(c, (s) => s.copyWith(width: w.clamp(c.minWidth, maxWidth)));
+  InvoiceColumnsConfig withWidth(ICol c, double w) =>
+      _map(c.id, (s) => s.copyWith(width: w.clamp(c.minWidth, maxWidth)));
 
-  /// Ao menos uma coluna continua visível.
-  InvoiceColumnsConfig withVisible(InvoiceColumn c, bool v) {
-    if (!v && visibleCount <= 1) return this;
-    return _map(c, (s) => s.copyWith(visible: v));
+  /// Ao menos uma coluna fixa continua visível.
+  InvoiceColumnsConfig withVisible(ICol c, bool v) {
+    final fixed = columns.where(
+      (s) => s.visible && !s.id.startsWith(ICol.personPrefix),
+    );
+    if (!v && c.base != null && fixed.length <= 1) return this;
+    return _map(c.id, (s) => s.copyWith(visible: v));
   }
 
-  InvoiceColumnsConfig moved(int from, int to) {
+  /// Garante uma preferência para cada pessoa (logo depois de "Grupo", na
+  /// ordem dos grupos), visível e com a largura padrão.
+  InvoiceColumnsConfig withPeople(Map<String, String> people) {
+    final missing = [
+      for (final id in people.keys)
+        if (setting('${ICol.personPrefix}$id') == null)
+          InvoiceColSetting('${ICol.personPrefix}$id', width: 150),
+    ];
+    if (missing.isEmpty) return this;
     final list = [...columns];
-    final item = list.removeAt(from);
-    list.insert(to.clamp(0, list.length), item);
+    var at = list.lastIndexWhere(
+      (s) =>
+          s.id == InvoiceColumn.split.name ||
+          s.id.startsWith(ICol.personPrefix),
+    );
+    at = at < 0 ? list.length : at + 1;
+    list.insertAll(at, missing);
     return InvoiceColumnsConfig(list);
+  }
+
+  /// Colunas que existem agora (pessoas de [people]), na ordem salva.
+  List<(ICol, InvoiceColSetting)> available(Map<String, String> people) => [
+    for (final s in withPeople(people).columns)
+      if (_resolve(s.id, people) case final c?) (c, s),
+  ];
+
+  static ICol? _resolve(String id, Map<String, String> people) {
+    if (id.startsWith(ICol.personPrefix)) {
+      final u = id.substring(ICol.personPrefix.length);
+      final name = people[u];
+      return name == null ? null : ICol.person(u, name);
+    }
+    final b = InvoiceColumn.values.where((c) => c.name == id).firstOrNull;
+    return b == null ? null : ICol.base(b);
+  }
+
+  /// Aplica a nova ordem/visibilidade das colunas disponíveis, mantendo as
+  /// preferências das pessoas que não aparecem agora.
+  InvoiceColumnsConfig merged(List<InvoiceColSetting> shown) {
+    final ids = {for (final s in shown) s.id};
+    return InvoiceColumnsConfig([
+      ...shown,
+      for (final s in columns)
+        if (!ids.contains(s.id)) s,
+    ]);
   }
 
   List<Map<String, Object?>> toJson() => [
     for (final s in columns)
-      {'id': s.column.name, 'visible': s.visible, 'width': s.width},
+      {'id': s.id, 'visible': s.visible, 'width': s.width},
   ];
 
   /// Tolerante: ignora colunas desconhecidas e acrescenta as novas na
@@ -297,22 +370,28 @@ class InvoiceColumnsConfig {
     final out = <InvoiceColSetting>[];
     for (final j in json) {
       if (j is! Map) continue;
-      final c = InvoiceColumn.values
-          .where((c) => c.name == j['id'])
-          .firstOrNull;
-      if (c == null || out.any((s) => s.column == c)) continue;
-      final w = (j['width'] as num?)?.toDouble();
+      final id = j['id'];
+      if (id is! String || out.any((s) => s.id == id)) continue;
+      final base = InvoiceColumn.values.where((c) => c.name == id).firstOrNull;
+      if (base == null && !id.startsWith(ICol.personPrefix)) continue;
+      final min = base?.minWidth ?? 110;
+      var w = (j['width'] as num?)?.toDouble() ?? base?.width ?? 150;
+      // "Divisão" antiga (todas as pessoas numa coluna) virou "Grupo".
+      if (base == InvoiceColumn.split && w >= 300) w = base!.width;
       out.add(
         InvoiceColSetting(
-          c,
+          id,
           visible: j['visible'] as bool? ?? true,
-          width: w?.clamp(c.minWidth, maxWidth),
+          width: w.clamp(min, maxWidth),
         ),
       );
     }
     for (final c in InvoiceColumn.values) {
-      if (out.any((s) => s.column == c)) continue;
-      out.insert(c.index.clamp(0, out.length), InvoiceColSetting(c));
+      if (out.any((s) => s.id == c.name)) continue;
+      out.insert(
+        c.index.clamp(0, out.length),
+        InvoiceColSetting(c.name, width: c.width),
+      );
     }
     if (!out.any((s) => s.visible)) return standard;
     return InvoiceColumnsConfig(out);
@@ -324,6 +403,19 @@ class InvoiceColumnsConfig {
 
   Future<void> save(FinanceController fc) =>
       fc.saveGridFilter(key, {'cols': toJson()});
+}
+
+/// Pessoas dos grupos compartilhados que eu gerencio (colunas próprias na
+/// grade da fatura): userId → nome.
+Map<String, String> invoicePeople(SharedController? sc) {
+  if (!showsInvoiceSplit(sc)) return const {};
+  final out = <String, String>{};
+  for (final g in sc!.managedGroups) {
+    for (final id in g.splitIds) {
+      out[id] ??= g.nameOf(id);
+    }
+  }
+  return out;
 }
 
 /// Compras da fatura: distribuição e filtro por categoria, busca e uma
@@ -355,8 +447,10 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
   bool byCategory = false;
   String? categoryFilter; // categoria raiz
   String query = '';
-  InvoiceColumn sort = InvoiceColumn.date;
+  ICol sort = const ICol.base(InvoiceColumn.date);
   bool ascending = false;
+  SharedController? _sc;
+  Map<String, String> _people = const {};
   final _hScroll = ScrollController();
 
   /// Colunas (lidas das preferências ao abrir; mudam na hora ao arrastar).
@@ -365,13 +459,13 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
   );
   _Layout? _lastLayout;
 
-  void _onResize(InvoiceColumn c, double delta) {
+  void _onResize(ICol c, double delta) {
     final shown = _lastLayout?.cells
         .where((x) => x.$1 == c)
         .map((x) => x.$2)
         .firstOrNull;
-    final base = shown ?? cols.columns.firstWhere((s) => s.column == c).width;
-    setState(() => cols = cols.withWidth(c, base + delta));
+    final base = shown ?? cols.setting(c.id)?.width ?? c.width;
+    setState(() => cols = cols.withPeople(_people).withWidth(c, base + delta));
   }
 
   Future<void> _saveCols() async {
@@ -385,7 +479,7 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => InvoiceColumnsSheet(initial: cols),
+      builder: (_) => InvoiceColumnsSheet(initial: cols, people: _people),
     );
     if (cfg == null || !mounted) return;
     setState(() => cols = cfg);
@@ -426,33 +520,54 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
 
   int _cmp(_Row a, _Row b) {
     int text(String x, String y) => x.toLowerCase().compareTo(y.toLowerCase());
-    final c = switch (sort) {
-      InvoiceColumn.date => a.tx.date.compareTo(b.tx.date),
-      InvoiceColumn.category => text(a.category, b.category),
-      InvoiceColumn.subcategory => text(a.sub, b.sub),
-      InvoiceColumn.description => text(a.tx.description, b.tx.description),
-      InvoiceColumn.kind => _kindRank(a.tx).compareTo(_kindRank(b.tx)),
-      InvoiceColumn.notes => text(a.tx.notes, b.tx.notes),
-      InvoiceColumn.future => a.future.cents.compareTo(b.future.cents),
-      InvoiceColumn.amount ||
-      InvoiceColumn.share => a.signed.cents.compareTo(b.signed.cents),
-      InvoiceColumn.split => 0,
-    };
+    final c = sort.person != null
+        ? _personAmount(
+            a.tx,
+            sort.person!,
+          ).compareTo(_personAmount(b.tx, sort.person!))
+        : switch (sort.base!) {
+            InvoiceColumn.date => a.tx.date.compareTo(b.tx.date),
+            InvoiceColumn.category => text(a.category, b.category),
+            InvoiceColumn.subcategory => text(a.sub, b.sub),
+            InvoiceColumn.description => text(
+              a.tx.description,
+              b.tx.description,
+            ),
+            InvoiceColumn.kind => _kindRank(a.tx).compareTo(_kindRank(b.tx)),
+            InvoiceColumn.notes => text(a.tx.notes, b.tx.notes),
+            InvoiceColumn.future => a.future.cents.compareTo(b.future.cents),
+            InvoiceColumn.amount ||
+            InvoiceColumn.share => a.signed.cents.compareTo(b.signed.cents),
+            InvoiceColumn.split => 0,
+          };
     final r = ascending ? c : -c;
     return r != 0 ? r : b.tx.date.compareTo(a.tx.date);
   }
 
-  void _onSort(InvoiceColumn c) => setState(() {
+  /// Quanto cabe a [userId] na compra compartilhada [t] (0 se não está).
+  int _personAmount(FinTransaction t, String userId) {
+    final shared = sharedOfPurchase(_sc, t);
+    if (shared == null) return 0;
+    return shared.$2.allocations
+            .where((a) => a.userId == userId)
+            .firstOrNull
+            ?.amount ??
+        0;
+  }
+
+  void _onSort(ICol c) => setState(() {
     if (c == sort) {
       ascending = !ascending;
     } else {
       sort = c;
       // Datas e valores começam do maior; textos, de A a Z.
+      final b = c.base;
       ascending =
-          !(c == InvoiceColumn.date ||
-              c == InvoiceColumn.amount ||
-              c == InvoiceColumn.share ||
-              c == InvoiceColumn.future);
+          !(b == null ||
+              b == InvoiceColumn.date ||
+              b == InvoiceColumn.amount ||
+              b == InvoiceColumn.share ||
+              b == InvoiceColumn.future);
     }
   });
 
@@ -460,6 +575,8 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
   Widget build(BuildContext context) {
     final inv = widget.invoice;
     final e = widget.engine;
+    _sc = watchShared(context);
+    _people = invoicePeople(_sc);
     final all = [for (final t in inv.transactions) _row(t)];
     final byRoot = <String, List<_Row>>{};
     for (final r in all) {
@@ -611,13 +728,7 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
                     ]
                   : [(null, rows)];
               final compact = width < 640;
-              final layout = compact
-                  ? null
-                  : _Layout.of(
-                      width,
-                      cols,
-                      split: showsInvoiceSplit(watchShared(context)),
-                    );
+              final layout = compact ? null : _Layout.of(width, cols, _people);
               _lastLayout = layout;
               var index = 0;
               final body = <Widget>[];
@@ -660,6 +771,10 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
               }
               body.add(
                 _Footer(
+                  personTotals: {
+                    for (final id in _people.keys)
+                      id: rows.fold(0, (a, r) => a + _personAmount(r.tx, id)),
+                  },
                   layout: layout,
                   count: rows.length,
                   total: subtotal(rows),
@@ -710,54 +825,61 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
 /// espaço, as colunas de texto encolhem até o mínimo e depois a grade
 /// rola na horizontal.
 class _Layout {
-  final List<(InvoiceColumn, double)> cells;
+  final List<(ICol, double)> cells;
   final double totalWidth;
   const _Layout(this.cells, this.totalWidth);
 
   static const stripeW = GridLayout.stripeW;
   static const actionW = 44.0;
 
+  /// A sobra vai para Descrição; faltando espaço, as colunas de texto
+  /// encolhem até o mínimo e depois a grade rola na horizontal. "Grupo" e
+  /// as pessoas só aparecem com grupos que eu gerencio ([people]).
   factory _Layout.of(
     double width,
-    InvoiceColumnsConfig cfg, {
-    bool split = false,
-  }) {
+    InvoiceColumnsConfig cfg,
+    Map<String, String> people,
+  ) {
     final cols = [
-      for (final st in cfg.columns)
-        if (st.visible && (st.column != InvoiceColumn.split || split)) st,
+      for (final (c, st) in cfg.available(people))
+        if (st.visible && (people.isNotEmpty || c.base != InvoiceColumn.split))
+          (c, st.width),
     ];
-    if (cols.isEmpty) cols.add(InvoiceColSetting(InvoiceColumn.description));
+    if (cols.isEmpty) {
+      cols.add((
+        const ICol.base(InvoiceColumn.description),
+        InvoiceColumn.description.width,
+      ));
+    }
     var sum = stripeW + actionW;
     var slack = 0.0;
-    for (final st in cols) {
-      sum += st.width;
-      if (st.column.flexible) slack += st.width - st.column.minWidth;
+    for (final (c, w) in cols) {
+      sum += w;
+      if (c.flexible) slack += w - c.minWidth;
     }
-    final grow = cols.any((st) => st.column == InvoiceColumn.description)
-        ? InvoiceColumn.description
-        : cols.last.column;
+    const desc = ICol.base(InvoiceColumn.description);
+    final grow = cols.any((x) => x.$1 == desc) ? desc : cols.last.$1;
     final extra = width > sum ? width - sum : 0.0;
     final deficit = width < sum ? sum - width : 0.0;
     final shrink = slack <= 0 ? 0.0 : (deficit / slack).clamp(0.0, 1.0);
-    double sized(InvoiceColSetting st) {
-      final c = st.column;
-      if (c == grow && extra > 0) return st.width + extra;
-      if (!c.flexible) return st.width;
-      return st.width - (st.width - c.minWidth) * shrink;
+    double sized(ICol c, double w) {
+      if (c == grow && extra > 0) return w + extra;
+      if (!c.flexible) return w;
+      return w - (w - c.minWidth) * shrink;
     }
 
     return _Layout([
-      for (final st in cols) (st.column, sized(st)),
+      for (final (c, w) in cols) (c, sized(c, w)),
     ], sum + extra - slack * shrink);
   }
 }
 
 class _Header extends StatelessWidget {
   final _Layout layout;
-  final InvoiceColumn sort;
+  final ICol sort;
   final bool ascending;
-  final ValueChanged<InvoiceColumn> onSort;
-  final void Function(InvoiceColumn column, double delta) onResize;
+  final ValueChanged<ICol> onSort;
+  final void Function(ICol column, double delta) onResize;
   final VoidCallback onResizeEnd;
   final VoidCallback onConfigure;
   const _Header({
@@ -773,10 +895,10 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = GridPalette.of(context);
-    Widget cell(InvoiceColumn c) {
+    Widget cell(ICol c) {
       final active = c == sort;
       final label = InkWell(
-        key: ValueKey('invoice-sort-${c.name}'),
+        key: ValueKey('invoice-sort-${c.id}'),
         onTap: () => onSort(c),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -824,7 +946,7 @@ class _Header extends StatelessWidget {
             child: MouseRegion(
               cursor: SystemMouseCursors.resizeColumn,
               child: GestureDetector(
-                key: ValueKey('invoice-resize-${c.name}'),
+                key: ValueKey('invoice-resize-${c.id}'),
                 behavior: HitTestBehavior.opaque,
                 onHorizontalDragUpdate: (d) => onResize(c, d.delta.dx),
                 onHorizontalDragEnd: (_) => onResizeEnd(),
@@ -870,21 +992,49 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Folha para escolher, ordenar e dimensionar as colunas da fatura.
+/// Folha para escolher, ordenar e dimensionar as colunas da fatura,
+/// inclusive uma coluna para cada pessoa dos grupos compartilhados.
 class InvoiceColumnsSheet extends StatefulWidget {
   final InvoiceColumnsConfig initial;
-  const InvoiceColumnsSheet({super.key, required this.initial});
+  final Map<String, String> people;
+  const InvoiceColumnsSheet({
+    super.key,
+    required this.initial,
+    this.people = const {},
+  });
 
   @override
   State<InvoiceColumnsSheet> createState() => _InvoiceColumnsSheetState();
 }
 
 class _InvoiceColumnsSheetState extends State<InvoiceColumnsSheet> {
-  late InvoiceColumnsConfig cfg = widget.initial;
+  late InvoiceColumnsConfig base = widget.initial.withPeople(widget.people);
+
+  /// Colunas disponíveis agora, na ordem da folha.
+  late List<(ICol, InvoiceColSetting)> cols = _available(base);
+
+  List<(ICol, InvoiceColSetting)> _available(InvoiceColumnsConfig c) => [
+    for (final x in c.available(widget.people))
+      if (widget.people.isNotEmpty || x.$1.base != InvoiceColumn.split) x,
+  ];
+
+  void _update(ICol c, InvoiceColSetting Function(InvoiceColSetting) f) =>
+      setState(() {
+        cols = [for (final x in cols) x.$1 == c ? (x.$1, f(x.$2)) : x];
+      });
+
+  void _visible(ICol c, bool v) {
+    final fixed = cols.where((x) => x.$1.base != null && x.$2.visible);
+    if (!v && c.base != null && fixed.length <= 1) return;
+    _update(c, (s) => s.copyWith(visible: v));
+  }
+
+  InvoiceColumnsConfig get _result =>
+      base.merged([for (final (_, st) in cols) st]);
 
   @override
   Widget build(BuildContext context) {
-    final cols = cfg.columns;
+    final hasPeople = widget.people.isNotEmpty;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -897,7 +1047,9 @@ class _InvoiceColumnsSheetState extends State<InvoiceColumnsSheet> {
             Text(
               'Marque as colunas que quer ver, arraste para mudar a ordem e '
               'ajuste a largura. Na grade, você também pode arrastar a borda '
-              'do cabeçalho. Vale para todas as faturas.',
+              'do cabeçalho. Vale para todas as faturas.'
+              '${hasPeople ? ' Cada pessoa do grupo tem a própria coluna, '
+                        'com o % (editável na grade) e o valor.' : ''}',
               style: context.text.bodySmall?.copyWith(
                 color: context.fin.subtle,
               ),
@@ -908,12 +1060,16 @@ class _InvoiceColumnsSheetState extends State<InvoiceColumnsSheet> {
                 shrinkWrap: true,
                 buildDefaultDragHandles: false,
                 itemCount: cols.length,
-                onReorderItem: (a, b) => setState(() => cfg = cfg.moved(a, b)),
+                onReorderItem: (a, b) => setState(() {
+                  final list = [...cols];
+                  final item = list.removeAt(a);
+                  list.insert(b.clamp(0, list.length), item);
+                  cols = list;
+                }),
                 itemBuilder: (context, i) {
-                  final s = cols[i];
-                  final c = s.column;
+                  final (c, s) = cols[i];
                   return Row(
-                    key: ValueKey('invoice-col-${c.name}'),
+                    key: ValueKey('invoice-col-${c.id}'),
                     children: [
                       ReorderableDragStartListener(
                         index: i,
@@ -923,14 +1079,20 @@ class _InvoiceColumnsSheetState extends State<InvoiceColumnsSheet> {
                         ),
                       ),
                       Checkbox(
-                        key: ValueKey('invoice-col-visible-${c.name}'),
+                        key: ValueKey('invoice-col-visible-${c.id}'),
                         value: s.visible,
-                        onChanged: (v) => setState(
-                          () => cfg = cfg.withVisible(c, v ?? false),
-                        ),
+                        onChanged: (v) => _visible(c, v ?? false),
                       ),
+                      if (c.person != null) ...[
+                        Icon(
+                          Icons.person_outline,
+                          size: 16,
+                          color: context.colors.primary,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       SizedBox(
-                        width: 110,
+                        width: c.person != null ? 90 : 110,
                         child: Text(c.label, overflow: TextOverflow.ellipsis),
                       ),
                       Expanded(
@@ -942,7 +1104,7 @@ class _InvoiceColumnsSheetState extends State<InvoiceColumnsSheet> {
                           min: c.minWidth,
                           max: InvoiceColumnsConfig.maxWidth,
                           onChanged: s.visible
-                              ? (v) => setState(() => cfg = cfg.withWidth(c, v))
+                              ? (v) => _update(c, (x) => x.copyWith(width: v))
                               : null,
                         ),
                       ),
@@ -963,14 +1125,18 @@ class _InvoiceColumnsSheetState extends State<InvoiceColumnsSheet> {
             Row(
               children: [
                 TextButton(
-                  onPressed: () =>
-                      setState(() => cfg = InvoiceColumnsConfig.standard),
+                  onPressed: () => setState(() {
+                    base = InvoiceColumnsConfig.standard.withPeople(
+                      widget.people,
+                    );
+                    cols = _available(base);
+                  }),
                   child: const Text('Restaurar padrão'),
                 ),
                 const Spacer(),
                 FilledButton(
                   key: const ValueKey('invoice-columns-save'),
-                  onPressed: () => Navigator.pop(context, cfg),
+                  onPressed: () => Navigator.pop(context, _result),
                   child: const Text('Aplicar'),
                 ),
               ],
@@ -1034,108 +1200,128 @@ class _GridRow extends StatelessWidget {
     final credit = tx.type == TransactionType.income;
     final cat = fc.data.categoryById[tx.categoryId];
 
-    Widget cell(InvoiceColumn c) => switch (c) {
-      InvoiceColumn.date => InlinePickerCell(
-        key: ValueKey('invoice-edit-date-$key'),
-        tooltip: 'Alterar data da compra',
-        onPick: (_) => pickTxDate(context, fc, tx),
-        display: Text(Dates.format(tx.date), style: tab),
-      ),
-      InvoiceColumn.category => InlinePickerCell(
-        key: ValueKey('invoice-edit-category-$key'),
-        tooltip: 'Alterar categoria',
-        onPick: (cell) => pickTxCategory(cell, fc, tx, onlyRoots: true),
-        display: Row(
-          children: [
-            GlowDot(row.color),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                row.category,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.bodyMedium,
+    final shared = sharedOfPurchase(watchShared(context), tx);
+    Widget person(String userId) {
+      if (shared case (final g, final e)
+          when g.splitIds.contains(userId) ||
+              e.allocations.any((a) => a.userId == userId)) {
+        return PersonSplitCell(group: g, expense: e, userId: userId);
+      }
+      return GridCell(right: true, child: Text('—', style: subtle));
+    }
+
+    Widget cell(ICol col) => col.person != null
+        ? person(col.person!)
+        : switch (col.base!) {
+            InvoiceColumn.date => InlinePickerCell(
+              key: ValueKey('invoice-edit-date-$key'),
+              tooltip: 'Alterar data da compra',
+              onPick: (_) => pickTxDate(context, fc, tx),
+              display: Text(Dates.format(tx.date), style: tab),
+            ),
+            InvoiceColumn.category => InlinePickerCell(
+              key: ValueKey('invoice-edit-category-$key'),
+              tooltip: 'Alterar categoria',
+              onPick: (cell) => pickTxCategory(cell, fc, tx, onlyRoots: true),
+              display: Row(
+                children: [
+                  GlowDot(row.color),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      row.category,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.bodyMedium,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
-      InvoiceColumn.subcategory =>
-        cat == null
-            ? GridCell(child: Text('—', style: subtle))
-            : InlinePickerCell(
-                key: ValueKey('invoice-edit-subcategory-$key'),
-                tooltip: 'Alterar subcategoria',
-                onPick: (cell) => pickTxSubcategory(cell, fc, tx),
-                display: Text(
-                  row.sub.isEmpty ? '—' : row.sub,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: row.sub.isEmpty ? subtle : context.text.bodyMedium,
+            InvoiceColumn.subcategory =>
+              cat == null
+                  ? GridCell(child: Text('—', style: subtle))
+                  : InlinePickerCell(
+                      key: ValueKey('invoice-edit-subcategory-$key'),
+                      tooltip: 'Alterar subcategoria',
+                      onPick: (cell) => pickTxSubcategory(cell, fc, tx),
+                      display: Text(
+                        row.sub.isEmpty ? '—' : row.sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: row.sub.isEmpty
+                            ? subtle
+                            : context.text.bodyMedium,
+                      ),
+                    ),
+            InvoiceColumn.description => InlineTextCell(
+              key: ValueKey('invoice-edit-description-$key'),
+              value: tx.description,
+              hint: 'Descrição',
+              validate: (v) => v.isEmpty ? 'Informe uma descrição' : null,
+              onSubmit: (v) => save(tx.copyWith(description: v)),
+              display: Text(
+                tx.description,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-      InvoiceColumn.description => InlineTextCell(
-        key: ValueKey('invoice-edit-description-$key'),
-        value: tx.description,
-        hint: 'Descrição',
-        validate: (v) => v.isEmpty ? 'Informe uma descrição' : null,
-        onSubmit: (v) => save(tx.copyWith(description: v)),
-        display: Text(
-          tx.description,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-        ),
-      ),
-      InvoiceColumn.kind => GridCell(
-        child: NeonStatus(label: kind, color: kindColor, done: false),
-      ),
-      InvoiceColumn.notes => InlineTextCell(
-        key: ValueKey('invoice-edit-notes-$key'),
-        value: tx.notes,
-        hint: 'Observações',
-        onSubmit: (v) => save(tx.copyWith(notes: v)),
-        display: Text(
-          tx.notes.trim().isEmpty ? '—' : tx.notes.trim(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: tx.notes.trim().isEmpty
-              ? subtle
-              : context.text.bodySmall?.copyWith(fontStyle: FontStyle.italic),
-        ),
-      ),
-      InvoiceColumn.future => GridCell(
-        right: true,
-        child: row.future.isPositive
-            ? Tooltip(
-                message:
-                    'Faltam ${(tx.installmentCount ?? 0) - (tx.installmentNumber ?? 0)} parcelas',
-                child: MoneyText(row.future, style: subtle),
-              )
-            : Text('—', style: subtle),
-      ),
-      InvoiceColumn.amount => InlineTextCell(
-        key: ValueKey('invoice-edit-amount-$key'),
-        value: tx.amount.formatPlain(),
-        right: true,
-        hint: '0,00',
-        background: p.valueBg,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        validate: validateInlineAmount,
-        onSubmit: (v) => save(tx.copyWith(amount: Money.tryEval(v))),
-        display: _money(context, tx),
-      ),
-      InvoiceColumn.split => InvoiceSplitCell(tx: tx),
-      InvoiceColumn.share => GridCell(
-        right: true,
-        child: Text(
-          credit ? '—' : share,
-          style: subtle?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
-    };
+            ),
+            InvoiceColumn.kind => GridCell(
+              child: NeonStatus(label: kind, color: kindColor, done: false),
+            ),
+            InvoiceColumn.notes => InlineTextCell(
+              key: ValueKey('invoice-edit-notes-$key'),
+              value: tx.notes,
+              hint: 'Observações',
+              onSubmit: (v) => save(tx.copyWith(notes: v)),
+              display: Text(
+                tx.notes.trim().isEmpty ? '—' : tx.notes.trim(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tx.notes.trim().isEmpty
+                    ? subtle
+                    : context.text.bodySmall?.copyWith(
+                        fontStyle: FontStyle.italic,
+                      ),
+              ),
+            ),
+            InvoiceColumn.future => GridCell(
+              right: true,
+              child: row.future.isPositive
+                  ? Tooltip(
+                      message:
+                          'Faltam ${(tx.installmentCount ?? 0) - (tx.installmentNumber ?? 0)} parcelas',
+                      child: MoneyText(row.future, style: subtle),
+                    )
+                  : Text('—', style: subtle),
+            ),
+            InvoiceColumn.amount => InlineTextCell(
+              key: ValueKey('invoice-edit-amount-$key'),
+              value: tx.amount.formatPlain(),
+              right: true,
+              hint: '0,00',
+              background: p.valueBg,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validate: validateInlineAmount,
+              onSubmit: (v) => save(tx.copyWith(amount: Money.tryEval(v))),
+              display: _money(context, tx),
+            ),
+            InvoiceColumn.split => InvoiceSplitCell(tx: tx, groupOnly: true),
+            InvoiceColumn.share => GridCell(
+              right: true,
+              child: Text(
+                credit ? '—' : share,
+                style: subtle?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          };
 
     return GridRowShell(
       accent: credit ? context.fin.positive : row.color,
@@ -1315,12 +1501,14 @@ class _GroupHeader extends StatelessWidget {
 
 /// Rodapé com o total das compras exibidas (com filtro/busca aplicados).
 class _Footer extends StatelessWidget {
+  final Map<String, int> personTotals;
   final _Layout? layout;
   final int count;
   final Money total;
   final Money future;
   final String share;
   const _Footer({
+    required this.personTotals,
     required this.layout,
     required this.count,
     required this.total,
@@ -1360,8 +1548,7 @@ class _Footer extends StatelessWidget {
       );
     }
     final first = l.cells.first.$1;
-    Widget cell(InvoiceColumn c) => switch (c) {
-      _ when c == first => GridCell(child: label),
+    Widget cell2(InvoiceColumn c) => switch (c) {
       InvoiceColumn.future => GridCell(
         right: true,
         child: future.isPositive
@@ -1379,6 +1566,26 @@ class _Footer extends StatelessWidget {
       ),
       _ => const SizedBox.shrink(),
     };
+    Widget cell(ICol col) {
+      if (col == first) return GridCell(child: label);
+      if (col.person case final u?) {
+        final v = personTotals[u] ?? 0;
+        return GridCell(
+          right: true,
+          child: v == 0
+              ? const SizedBox.shrink()
+              : Text(
+                  Money(v).format(),
+                  key: ValueKey('invoice-footer-person-$u'),
+                  style: context.text.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+        );
+      }
+      return cell2(col.base!);
+    }
+
     return Container(
       key: const ValueKey('invoice-footer'),
       height: 40,

@@ -619,3 +619,94 @@ class ExpenseSplitInline extends StatelessWidget {
     return SplitInline(group: g, expense: expense);
   }
 }
+
+/// Percentuais digitados nas colunas por pessoa que ainda não somam 100%
+/// (por despesa). Compartilhado entre as células da mesma linha.
+final splitDrafts = ValueNotifier<Map<String, Map<String, int>>>({});
+
+/// Célula de uma pessoa do grupo (coluna própria na grade da fatura): % da
+/// pessoa (editável) e o valor ao lado.
+class PersonSplitCell extends StatelessWidget {
+  final ShareGroup group;
+  final SharedExpense expense;
+  final String userId;
+  const PersonSplitCell({
+    super.key,
+    required this.group,
+    required this.expense,
+    required this.userId,
+  });
+
+  Future<void> _commit(BuildContext context, String text) async {
+    final e = expense;
+    final bp = parsePercentBp(text);
+    if (bp == null) {
+      showMessage(context, 'Percentual inválido (use 0 a 100)', error: true);
+      return;
+    }
+    final ids = group.splitIds;
+    final drafts = splitDrafts.value;
+    final cur = drafts[e.id] ?? splitOf(e);
+    if ((cur[userId] ?? 0) == bp) return;
+    final next = rebalancePercentages(cur, ids, userId, bp);
+    splitDrafts.value = {...drafts, e.id: next};
+    if (_sum(next, ids) != fullBp) return;
+    final sc = context.read<SharedController>();
+    final ok = await runAction(
+      context,
+      () => sc.updateExpense(e, override: _clean(next)),
+    );
+    if (ok) splitDrafts.value = {...splitDrafts.value}..remove(e.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = expense;
+    return ValueListenableBuilder(
+      valueListenable: splitDrafts,
+      builder: (context, drafts, _) {
+        final draft = drafts[e.id];
+        final ids = splitPeople(group, e);
+        final split = draft ?? splitOf(e);
+        final amount = splitAmounts(e.total, split, ids)[userId] ?? 0;
+        final open = draft != null && _sum(draft, ids) != fullBp;
+        final editable = group.myRole.canManage && !e.isDeleted;
+        final tab = context.text.bodySmall?.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+          fontWeight: FontWeight.w700,
+          color: open ? context.fin.negative : null,
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Tooltip(
+            message: open
+                ? 'A divisão soma ${bpLabel(_sum(draft, ids))}: ajuste outra '
+                      'pessoa para fechar 100%'
+                : '${group.splitLabel(userId)} · ${group.name}',
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                PercentField(
+                  key: ValueKey('person-pct-${e.id}-$userId'),
+                  value: split[userId] ?? 0,
+                  enabled: editable,
+                  onCommit: (t) => _commit(context, t),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    Money(amount).format(),
+                    key: ValueKey('person-amt-${e.id}-$userId'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tab,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
