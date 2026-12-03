@@ -186,7 +186,11 @@ class HttpAiService implements AiService {
     if (_audio != null) return _audio!;
     try {
       final r = await api.get('ai/status');
-      return _audio = r['audio'] == true;
+      // Só guarda o "sim": se o servidor ainda não tinha áudio (antes do
+      // deploy), pergunta de novo na próxima vez que a tela abrir.
+      final ok = r['audio'] == true;
+      if (ok) _audio = true;
+      return ok;
     } catch (_) {
       return false;
     }
