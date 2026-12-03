@@ -6,7 +6,7 @@ import '../../../domain/models/shared.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import 'share_dialog.dart';
-import 'shared_expense_screen.dart';
+import 'split_inline.dart';
 import 'shared_widgets.dart';
 
 /// Despesa compartilhada (e o grupo) de uma compra da fatura, se houver.
@@ -25,6 +25,14 @@ import 'shared_widgets.dart';
 /// gerencio.
 bool showsInvoiceSplit(SharedController? sc) =>
     sc != null && sc.available && sc.loaded && sc.managedGroups.isNotEmpty;
+
+/// Há despesas compartilhadas lançadas por mim (coluna "Divisão" nas
+/// grades de lançamentos).
+bool hasOwnSharedExpenses(SharedController? sc) =>
+    sc != null &&
+    sc.available &&
+    sc.loaded &&
+    sc.state.allExpenses.any((e) => !e.isDeleted && e.ownerId == sc.me);
 
 /// Pode compartilhar esta compra agora (despesa já gravada).
 bool canSharePurchase(SharedController? sc, FinTransaction tx) =>
@@ -52,7 +60,10 @@ String splitTooltip(ShareGroup g, SharedExpense e) => [
 /// o ajuste dos percentuais; compra fora do grupo ganha "Compartilhar".
 class InvoiceSplitCell extends StatelessWidget {
   final FinTransaction tx;
-  const InvoiceSplitCell({super.key, required this.tx});
+
+  /// Mostra "Compartilhar" nas compras fora do grupo (fatura).
+  final bool offerShare;
+  const InvoiceSplitCell({super.key, required this.tx, this.offerShare = true});
 
   @override
   Widget build(BuildContext context) {
@@ -60,41 +71,16 @@ class InvoiceSplitCell extends StatelessWidget {
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     final shared = sharedOfPurchase(sc, tx);
     if (shared case (final g, final e)) {
-      return Tooltip(
-        message: '${splitTooltip(g, e)}\nToque para ajustar',
-        child: InkWell(
-          key: ValueKey('invoice-split-${tx.id}'),
-          onTap: g.myRole.canManage
-              ? () => adjustSharedSplit(context, g, e)
-              : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              children: [
-                Icon(
-                  e.overridden ? Icons.tune : Icons.group_outlined,
-                  size: 14,
-                  color: context.colors.primary,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    splitLabel(g, e),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall?.copyWith(
-                      color: context.colors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      return Padding(
+        key: ValueKey('invoice-split-${tx.id}'),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: SplitInline(group: g, expense: e),
         ),
       );
     }
-    if (canSharePurchase(sc, tx)) {
+    if (offerShare && canSharePurchase(sc, tx)) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Align(

@@ -233,10 +233,8 @@ void main() {
         ),
       ],
     );
-    final sc = SharedController(
-      FakeSharedApi(SharedState(userId: me, groups: [g])),
-      fc,
-    );
+    final api = _SplitApi(SharedState(userId: me, groups: [g]));
+    final sc = SharedController(api, fc);
     await tester.runAsync(sc.refresh);
     await tester.binding.setSurfaceSize(const Size(1800, 3000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -249,12 +247,44 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('invoice-sort-split')), findsOneWidget);
     expect(find.byKey(const ValueKey('invoice-split-big')), findsOneWidget);
-    expect(find.text('Casa 60/40'), findsOneWidget);
+    // % e valor de cada pessoa ao lado, na própria linha.
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('split-amt-e1-u-ana')))
+          .data,
+      Money(18000).format(),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('split-amt-e1-u-bia')))
+          .data,
+      Money(12000).format(),
+    );
     expect(find.byKey(const ValueKey('invoice-share-small')), findsOneWidget);
-    // Tocar abre o ajuste dos percentuais desta compra.
-    await tester.tap(find.byKey(const ValueKey('invoice-split-big')));
-    await tester.pumpAndSettle();
-    expect(find.text('Divisão desta despesa'), findsOneWidget);
+    // O % é editado direto na célula: a outra pessoa fica com o resto.
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('split-pct-e1-u-ana')),
+        matching: find.byType(TextField),
+      ),
+      '70',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    expect(api.overrides, [
+      {'e1': {me: 7000, 'u-bia': 3000}},
+    ]);
     sc.dispose();
   });
+}
+
+class _SplitApi extends FakeSharedApi {
+  final overrides = <Map<String, Object?>>[];
+  _SplitApi(super.current);
+
+  @override
+  Future<void> updateExpense(String id, Map<String, Object?> body) async {
+    overrides.add({id: body['override']});
+  }
 }

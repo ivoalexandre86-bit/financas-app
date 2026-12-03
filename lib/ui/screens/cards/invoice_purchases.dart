@@ -209,9 +209,10 @@ enum InvoiceColumn {
   share('% fatura', 96, 88, right: true),
   split(
     'Divisão',
-    130,
-    104,
-    tooltip: 'Despesa compartilhada: grupo e % de cada pessoa',
+    330,
+    200,
+    flexible: true,
+    tooltip: 'Despesa compartilhada: % e valor de cada pessoa (edite o %)',
   );
 
   final String label;
