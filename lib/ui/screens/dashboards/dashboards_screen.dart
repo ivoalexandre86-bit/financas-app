@@ -6,6 +6,8 @@ import '../../../domain/models/dashboard.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import 'dashboard_view.dart';
+import '../../app_shell.dart';
+import '../../widgets/common.dart';
 
 /// Painéis personalizados: escolher, criar, editar, duplicar, renomear,
 /// definir padrão e excluir; no modo "Personalizar", adicionar, remover,
@@ -80,6 +82,7 @@ class _DashboardsScreenState extends State<DashboardsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: PopupMenuButton<String>(
           tooltip: 'Trocar de painel',
           onSelected: (id) => setState(() => currentId = id),
@@ -199,6 +202,7 @@ class _DashboardsScreenState extends State<DashboardsScreen> {
       ),
       floatingActionButton: editing
           ? FloatingActionButton.extended(
+              isExtended: !isPhone(context),
               heroTag: 'fab-add-chart',
               icon: const Icon(Icons.add_chart),
               label: const Text('Adicionar gráfico'),

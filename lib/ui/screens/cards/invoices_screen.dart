@@ -19,6 +19,7 @@ import 'card_details_screen.dart';
 import 'cards_screen.dart';
 import 'invoice_details_screen.dart';
 import 'invoice_purchases.dart';
+import '../../app_shell.dart';
 
 /// Visão consolidada das faturas de todos os cartões: indicadores no topo e
 /// uma grade por cartão com o resumo de cada fatura (compras à vista,
@@ -194,7 +195,10 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     // Só cartões inativos: a tela abre vazia, com a opção de mostrá-los.
     if (cards.isEmpty && fc.data.cards.every((c) => c.active)) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Faturas')),
+        appBar: AppBar(
+          leading: ShellMenuButton.maybe(context),
+          title: const Text('Faturas'),
+        ),
         body: EmptyState(
           icon: Icons.receipt_outlined,
           title: 'Nenhum cartão ativo',
@@ -229,6 +233,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Faturas'),
         actions: [
           ViewModeToggle(

@@ -118,7 +118,10 @@ void main() {
     expect(e!.name, 'Supermercado Boa Vista');
     expect(fc.establishments, hasLength(1));
     // Sem categoria ou sem nome útil: não cadastra.
-    expect(await fc.learnEstablishment(name: 'X', categoryId: 'cat_food'), isNull);
+    expect(
+      await fc.learnEstablishment(name: 'X', categoryId: 'cat_food'),
+      isNull,
+    );
     expect(await fc.learnEstablishment(name: 'Padaria Sol'), isNull);
 
     // Outra filial com outro nome: vira apelido e a categoria nova vale.
@@ -137,8 +140,10 @@ void main() {
       fc.ruleCategoryFor('Supermercado Boa Vista', CategoryKind.expense),
       'cat_food',
     );
-    expect(fc.ruleCategoryFor('Supermercado Boa Vista', CategoryKind.income),
-        isNull);
+    expect(
+      fc.ruleCategoryFor('Supermercado Boa Vista', CategoryKind.income),
+      isNull,
+    );
 
     // Compras antigas com o mesmo nome passam para a categoria e ficam
     // ligadas ao estabelecimento.
@@ -163,16 +168,26 @@ void main() {
 
     // Repetido: mesmo valor em até 3 dias.
     expect(
-      fc.possibleDuplicates(amount: const Money(1000), date: DateTime(2026, 11, 3)),
+      fc.possibleDuplicates(
+        amount: const Money(1000),
+        date: DateTime(2026, 11, 3),
+      ),
       hasLength(1),
     );
     expect(
-      fc.possibleDuplicates(amount: const Money(1000), date: DateTime(2026, 11, 9)),
+      fc.possibleDuplicates(
+        amount: const Money(1000),
+        date: DateTime(2026, 11, 9),
+      ),
       isEmpty,
     );
 
     // Juntar e excluir.
-    final other = Establishment(id: 'e2', name: 'BV Express', categoryId: 'cat_food');
+    final other = Establishment(
+      id: 'e2',
+      name: 'BV Express',
+      categoryId: 'cat_food',
+    );
     await fc.saveEstablishment(other);
     await fc.mergeEstablishments(other, est);
     expect(fc.establishments.single.aliases, contains('BV Express'));
@@ -332,6 +347,9 @@ void main() {
     final e = fc.establishments.single;
     expect(e.name, 'Boa Vista');
     expect(e.aliases, ['BV SUPERMERCADOS', 'BOA VISTA LTDA']);
-    expect(fc.matchEstablishment(name: 'bv supermercados')?.establishment.id, 'e1');
+    expect(
+      fc.matchEstablishment(name: 'bv supermercados')?.establishment.id,
+      'e1',
+    );
   });
 }

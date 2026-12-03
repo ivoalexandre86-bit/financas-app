@@ -15,6 +15,7 @@ import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
+import '../../app_shell.dart';
 
 /// Conexões Open Finance: consentimento, sincronização, importação,
 /// detecção de duplicidade e conciliação.
@@ -304,6 +305,7 @@ class OpenFinanceScreen extends StatelessWidget {
           ..sort((a, b) => b.date.compareTo(a.date));
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Open Finance'),
         actions: [
           if (fc.connections.length > 1)
@@ -315,6 +317,7 @@ class OpenFinanceScreen extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-of',
         onPressed: () => _connect(context, fc),
         icon: const Icon(Icons.add_link),
@@ -1046,7 +1049,10 @@ class _OpenFinanceDemoState extends State<OpenFinanceDemo> {
     final today = DateTime.now();
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     return Scaffold(
-      appBar: AppBar(title: const Text('Open Finance')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Open Finance'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [

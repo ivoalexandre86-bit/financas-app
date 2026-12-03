@@ -18,6 +18,7 @@ import '../../widgets/view_mode.dart';
 import '../simulations/sim_common.dart' show SimKpi;
 import '../transactions/transaction_form_screen.dart';
 import 'installment_details_screen.dart';
+import '../../app_shell.dart';
 
 /// Quantas parcelas já foram faturadas/vencidas (para "3/12").
 int installmentsElapsed(FinanceController fc, List<FinTransaction> parts) {
@@ -229,6 +230,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Parcelamentos'),
         actions: [
           ViewModeToggle(
@@ -284,6 +286,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-inst',
         onPressed: () => push(context, const TransactionFormScreen()),
         icon: const Icon(Icons.add),

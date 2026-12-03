@@ -15,6 +15,7 @@ import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import '../recurring/recurring_form_screen.dart';
+import '../../app_shell.dart';
 
 /// Assinaturas: recorrências de despesa e gastos que se repetem todo mês,
 /// com o custo mensal/anual e os aumentos de preço.
@@ -46,6 +47,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen>
     final increases = subs.where((s) => s.priceIncreased).length;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Assinaturas'),
         actions: [
           ViewModeToggle(

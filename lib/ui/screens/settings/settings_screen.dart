@@ -18,6 +18,7 @@ import 'menu_editor_screen.dart';
 import '../subscription/subscription_screen.dart';
 import 'email_reminders_screen.dart';
 import 'whatsapp_screen.dart';
+import '../../app_shell.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -28,7 +29,10 @@ class SettingsScreen extends StatelessWidget {
     final auth = context.watch<AuthController>();
     final s = fc.data.settings;
     return Scaffold(
-      appBar: AppBar(title: const Text('Configurações')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Configurações'),
+      ),
       body: ListView(
         children: [
           _h(context, 'Aparência'),

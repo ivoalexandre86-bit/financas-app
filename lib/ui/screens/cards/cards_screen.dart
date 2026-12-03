@@ -19,6 +19,7 @@ import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import 'card_details_screen.dart';
+import '../../app_shell.dart';
 
 class CardsScreen extends StatefulWidget {
   const CardsScreen({super.key});
@@ -60,6 +61,7 @@ class _CardsScreenState extends State<CardsScreen> with RememberedFilters {
       );
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Cartões de crédito'),
         actions: [
           ViewModeToggle(
@@ -86,6 +88,7 @@ class _CardsScreenState extends State<CardsScreen> with RememberedFilters {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-card',
         onPressed: () => push(context, const CardFormScreen()),
         icon: const Icon(Icons.add),
@@ -540,6 +543,7 @@ class _CardFormScreenState extends State<CardFormScreen> {
     final c = widget.card;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(c == null ? 'Novo cartão' : 'Editar cartão'),
         actions: [
           if (c != null)

@@ -11,6 +11,7 @@ import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../cards/invoice_details_screen.dart';
 import '../transactions/transaction_details_screen.dart';
+import '../../app_shell.dart';
 
 /// Um lançamento no calendário: transação (fora do cartão) ou fatura.
 class CalendarItem {
@@ -110,7 +111,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final day = selected;
     final dayItems = day == null ? const <CalendarItem>[] : items[day] ?? [];
     return Scaffold(
-      appBar: AppBar(title: const Text('Calendário')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Calendário'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [

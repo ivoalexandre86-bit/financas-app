@@ -13,6 +13,7 @@ import '../../theme.dart';
 import '../cards/card_details_screen.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
+import '../../app_shell.dart';
 
 /// Situação do WhatsApp para o usuário logado (GET /whatsapp/status).
 class WhatsAppStatus {
@@ -128,7 +129,10 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
   Widget build(BuildContext context) {
     final s = status;
     return Scaffold(
-      appBar: AppBar(title: const Text('WhatsApp')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('WhatsApp'),
+      ),
       body: error != null
           ? _ErrorView(error: error!, onRetry: _load)
           : s == null
@@ -418,7 +422,10 @@ class WhatsAppMenuPage extends StatelessWidget {
       return const WhatsAppScreen();
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('WhatsApp')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('WhatsApp'),
+      ),
       body: const Center(
         child: Padding(
           padding: EdgeInsets.all(24),

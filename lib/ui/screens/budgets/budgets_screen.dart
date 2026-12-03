@@ -17,6 +17,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
+import '../../app_shell.dart';
 
 /// Orçamentos que o plano Grátis permite.
 const gratisBudgetLimit = 3;
@@ -72,6 +73,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> with RememberedFilters {
     }
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Orçamentos'),
         actions: [
           ViewModeToggle(
@@ -82,6 +84,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> with RememberedFilters {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-budget',
         onPressed: () => _new(context),
         icon: const Icon(Icons.add),

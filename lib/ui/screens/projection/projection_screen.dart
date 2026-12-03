@@ -20,6 +20,7 @@ import 'drilldown_screen.dart';
 import 'month_adjust_screen.dart';
 import 'month_closing_ui.dart';
 import 'projection_filters_screen.dart';
+import '../../app_shell.dart';
 
 /// Projeção Financeira Mensal: matriz com meses nas colunas e indicadores
 /// nas linhas, primeira coluna fixa e rolagem horizontal.
@@ -284,6 +285,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Projeção financeira mensal'),
         actions: [
           IconButton(

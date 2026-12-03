@@ -149,6 +149,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final hasData = fc.data.accounts.isNotEmpty;
     final layout = HomeLayout.resolve(fc.data.settings.homeLayout);
     void save(HomeLayout l) => fc.saveHomeLayout(l.toJson());
+    final phone = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
       floatingActionButton: Column(
@@ -170,19 +171,37 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          FloatingActionButton.extended(
-            heroTag: 'fab-home',
-            onPressed: () => push(context, const TransactionFormScreen()),
-            icon: const Icon(Icons.add),
-            label: const Text('Nova transação'),
-          ),
+          // No celular, só o "+": o botão largo cobria metade dos cards.
+          if (phone)
+            FloatingActionButton(
+              key: const ValueKey('fab-home'),
+              heroTag: 'fab-home',
+              tooltip: 'Nova transação',
+              onPressed: () => push(context, const TransactionFormScreen()),
+              child: const Icon(Icons.add),
+            )
+          else
+            FloatingActionButton.extended(
+              key: const ValueKey('fab-home'),
+              heroTag: 'fab-home',
+              onPressed: () => push(context, const TransactionFormScreen()),
+              icon: const Icon(Icons.add),
+              label: const Text('Nova transação'),
+            ),
         ],
       ),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: fc.load,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            // Espaço no fim para os botões flutuantes não cobrirem o último
+            // card.
+            padding: EdgeInsets.fromLTRB(
+              phone ? 12 : 16,
+              8,
+              phone ? 12 : 16,
+              150,
+            ),
             children: [
               _Header(
                 user: user,
@@ -287,36 +306,64 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final first = (user?.name ?? '').split(' ').first;
-    return Row(
+    final menu = ShellMenuButton.maybe(context);
+    final greeting = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                user?.isDemo == true ? 'Olá!' : 'Olá, $first',
-                style: context.text.titleLarge,
-              ),
-              Text(
-                'Resumo financeiro',
-                style: context.text.bodySmall?.copyWith(
-                  color: context.fin.subtle,
-                ),
-              ),
-            ],
-          ),
+        Text(
+          user?.isDemo == true ? 'Olá!' : 'Olá, $first',
+          style: context.text.titleLarge,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        MonthSwitcher(month: month, onChanged: onMonth),
-        const SizedBox(width: 4),
-        IconButton(
-          key: const ValueKey('home-customize'),
-          tooltip: editing ? 'Concluir' : 'Personalizar tela inicial',
-          isSelected: editing,
-          onPressed: onToggleEdit,
-          icon: const Icon(Icons.view_quilt_outlined),
-          selectedIcon: const Icon(Icons.check),
+        Text(
+          'Resumo financeiro',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
         ),
       ],
+    );
+    final customize = IconButton(
+      key: const ValueKey('home-customize'),
+      tooltip: editing ? 'Concluir' : 'Personalizar tela inicial',
+      isSelected: editing,
+      onPressed: onToggleEdit,
+      icon: const Icon(Icons.view_quilt_outlined),
+      selectedIcon: const Icon(Icons.check),
+    );
+    final switcher = MonthSwitcher(month: month, onChanged: onMonth);
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Celular: saudação numa linha e o mês embaixo, centralizado, para
+        // nada ficar espremido (antes o texto quebrava letra por letra).
+        if (c.maxWidth < 560) {
+          return Column(
+            children: [
+              Row(
+                children: [
+                  ?menu,
+                  if (menu != null) const SizedBox(width: 4),
+                  Expanded(child: greeting),
+                  customize,
+                ],
+              ),
+              const SizedBox(height: 4),
+              Center(child: switcher),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            ?menu,
+            if (menu != null) const SizedBox(width: 4),
+            Expanded(child: greeting),
+            switcher,
+            const SizedBox(width: 4),
+            customize,
+          ],
+        );
+      },
     );
   }
 }
@@ -354,8 +401,8 @@ class _DefaultDashboardSection extends StatelessWidget {
                   Text(d.name, style: context.text.titleMedium),
                 ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   TextButton(
                     onPressed: () => push(

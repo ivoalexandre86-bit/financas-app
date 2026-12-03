@@ -1099,9 +1099,12 @@ extension on _TransactionFormScreenState {
 String _merchantText(AiReceipt r, FinanceController fc) {
   final known =
       fc.establishmentById[r.establishmentId] ??
-      fc.matchEstablishment(cnpj: r.merchantCnpj, name: r.merchantName)
+      fc
+          .matchEstablishment(cnpj: r.merchantCnpj, name: r.merchantName)
           ?.establishment;
-  final cnpj = r.merchantCnpj == null ? '' : ' · CNPJ ${Cnpj.format(r.merchantCnpj)}';
+  final cnpj = r.merchantCnpj == null
+      ? ''
+      : ' · CNPJ ${Cnpj.format(r.merchantCnpj)}';
   final name = known?.name ?? r.merchantName ?? 'Estabelecimento';
   return known != null
       ? '$name$cnpj. Já está no cadastro de estabelecimentos: a categoria veio '

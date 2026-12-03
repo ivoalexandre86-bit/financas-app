@@ -20,6 +20,7 @@ import '../shared/share_dialog.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
 import 'establishments_screen.dart';
+import '../../app_shell.dart';
 
 /// Lançar por foto da nota fiscal/cupom, áudio ou link da NFC-e: a IA lê,
 /// a tela mostra o que entendeu (loja, CNPJ, itens, possíveis repetidos) e
@@ -242,8 +243,8 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
             .fold<FinTransaction?>(
               null,
               (a, t) =>
-                  a == null || (t.installmentNumber ?? 0) <
-                          (a.installmentNumber ?? 0)
+                  a == null ||
+                      (t.installmentNumber ?? 0) < (a.installmentNumber ?? 0)
                   ? t
                   : a,
             ),
@@ -296,6 +297,7 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
     final service = ai;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Lançar por foto ou áudio'),
         actions: [
           IconButton(
@@ -320,13 +322,14 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
                       'A leitura de notas e áudios usa a IA do servidor. '
                       'Entre com sua conta na nuvem para usar.',
                 )
-              else ...switch (stage) {
-                _Stage.idle => _idle(context),
-                _Stage.recording => [_recording(context)],
-                _Stage.reading => [_readingCard(context)],
-                _Stage.review => _review(context, fc),
-                _Stage.saved => _saved(context, fc),
-              },
+              else
+                ...switch (stage) {
+                  _Stage.idle => _idle(context),
+                  _Stage.recording => [_recording(context)],
+                  _Stage.reading => [_readingCard(context)],
+                  _Stage.review => _review(context, fc),
+                  _Stage.saved => _saved(context, fc),
+                },
               if (service != null && stage == _Stage.idle) ...[
                 const SizedBox(height: 16),
                 _Recent(fc: fc),
@@ -385,11 +388,7 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
           ),
         ];
         return wide
-            ? Row(
-                children: [
-                  for (final t in tiles) Expanded(child: t),
-                ],
-              )
+            ? Row(children: [for (final t in tiles) Expanded(child: t)])
             : Column(children: tiles);
       },
     ),
@@ -481,7 +480,8 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
     final r = receipt!;
     final known =
         fc.establishmentById[r.establishmentId] ??
-        fc.matchEstablishment(cnpj: r.merchantCnpj, name: r.merchantName)
+        fc
+            .matchEstablishment(cnpj: r.merchantCnpj, name: r.merchantName)
             ?.establishment;
     final by = r.matchedBy == null
         ? null
@@ -512,8 +512,11 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
                     Expanded(
                       child: Text(
                         r.duplicate != null ||
-                                local.any((t) => t.receiptKey == r.receiptKey &&
-                                    r.receiptKey != null)
+                                local.any(
+                                  (t) =>
+                                      t.receiptKey == r.receiptKey &&
+                                      r.receiptKey != null,
+                                )
                             ? 'Esta nota já foi lançada'
                             : 'Pode ser repetido: mesmo valor em até 3 dias',
                         style: context.text.titleSmall,
@@ -530,8 +533,7 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
                       '${Dates.format(t.date)} · ${t.amount.format()}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () =>
-                        push(context, TransactionDetailsScreen(tx: t)),
+                    onTap: () => push(context, TransactionDetailsScreen(tx: t)),
                   ),
               ],
             ),
@@ -541,9 +543,7 @@ class _ReceiptCaptureScreenState extends State<ReceiptCaptureScreen> {
         title: 'O que eu li',
         trailing: Text(
           r.amount.format(),
-          style: context.text.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
         ),
         child: Column(
           children: [
@@ -773,11 +773,10 @@ class _Recent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list =
-        [
-          for (final t in fc.data.transactions)
-            if (t.establishmentId != null || t.receiptKey != null) t,
-        ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final list = [
+      for (final t in fc.data.transactions)
+        if (t.establishmentId != null || t.receiptKey != null) t,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     if (list.isEmpty) return const SizedBox.shrink();
     return SectionCard(
       title: 'Últimos lançados por nota',

@@ -17,6 +17,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
+import '../../app_shell.dart';
 
 /// Metas que o plano Grátis permite.
 const gratisGoalLimit = 1;
@@ -63,6 +64,7 @@ class _GoalsScreenState extends State<GoalsScreen> with RememberedFilters {
     final goals = fc.goals.where((g) => showArchived || !g.archived).toList();
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Metas de economia'),
         actions: [
           ViewModeToggle(
@@ -80,6 +82,7 @@ class _GoalsScreenState extends State<GoalsScreen> with RememberedFilters {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-goal',
         onPressed: () => _new(context),
         icon: const Icon(Icons.add),
@@ -427,7 +430,7 @@ class GoalDetailsScreen extends StatelessWidget {
     final g = fc.goals.where((x) => x.id == goalId).firstOrNull;
     if (g == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: ShellMenuButton.maybe(context)),
         body: const Center(child: Text('Meta excluída')),
       );
     }
@@ -435,6 +438,7 @@ class GoalDetailsScreen extends StatelessWidget {
     final linked = g.accountId != null;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(g.name),
         actions: [
           IconButton(
@@ -463,6 +467,7 @@ class GoalDetailsScreen extends StatelessWidget {
       floatingActionButton: linked
           ? null
           : FloatingActionButton.extended(
+              isExtended: !isPhone(context),
               heroTag: 'fab-goal-add',
               onPressed: () => _contributionDialog(context, g),
               icon: const Icon(Icons.add),
@@ -622,7 +627,10 @@ class _GoalFormScreenState extends State<GoalFormScreen> {
     final fc = context.read<FinanceController>();
     final isNew = widget.goal == null;
     return Scaffold(
-      appBar: AppBar(title: Text(isNew ? 'Nova meta' : 'Editar meta')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: Text(isNew ? 'Nova meta' : 'Editar meta'),
+      ),
       body: Form(
         key: _form,
         child: ListView(

@@ -17,6 +17,7 @@ import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import '../fgts/fgts_screen.dart';
+import '../../app_shell.dart';
 
 /// Bens e dívidas que o plano Grátis permite.
 const gratisAssetLimit = 2;
@@ -117,6 +118,7 @@ class _NetWorthScreenState extends State<NetWorthScreen>
     final debts = fc.assets.where((a) => a.isLiability).toList();
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Patrimônio'),
         actions: [
           ViewModeToggle(
@@ -127,6 +129,7 @@ class _NetWorthScreenState extends State<NetWorthScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-asset',
         onPressed: () => _new(context),
         icon: const Icon(Icons.add),
@@ -601,12 +604,13 @@ class AssetDetailsScreen extends StatelessWidget {
     final a = fc.assets.where((x) => x.id == assetId).firstOrNull;
     if (a == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: ShellMenuButton.maybe(context)),
         body: const Center(child: Text('Item excluído')),
       );
     }
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(a.name),
         actions: [
           IconButton(
@@ -633,6 +637,7 @@ class AssetDetailsScreen extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-asset-value',
         onPressed: () => _valueDialog(context, a),
         icon: const Icon(Icons.update),
@@ -780,6 +785,7 @@ class _AssetFormScreenState extends State<AssetFormScreen> {
     final isNew = widget.asset == null;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(
           isNew
               ? (liability ? 'Nova dívida' : 'Novo bem')

@@ -7,6 +7,7 @@ import '../../../data/cloud/cloud_auth_service.dart';
 import '../../../state/auth_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../app_shell.dart';
 
 /// Leitura e gravação do painel do negócio no servidor.
 abstract class BusinessApi {
@@ -87,6 +88,7 @@ class _BusinessScreenState extends State<BusinessScreen> {
           );
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Painel do negócio'),
         actions: [
           IconButton(

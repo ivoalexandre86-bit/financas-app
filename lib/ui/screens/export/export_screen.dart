@@ -11,6 +11,7 @@ import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/plan_upsell.dart';
+import '../../app_shell.dart';
 
 enum ExportFormat {
   xlsx(
@@ -89,7 +90,10 @@ class _ExportScreenState extends State<ExportScreen> {
     final r = ReportExport(fc.engine, from, to);
     final rows = r.rows.length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Exportar relatórios')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Exportar relatórios'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

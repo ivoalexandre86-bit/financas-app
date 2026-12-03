@@ -41,6 +41,9 @@ class MoneyText extends StatelessWidget {
 }
 
 /// Seletor de mês "‹ Outubro de 2026 ›".
+/// Tela estreita (celular em pé): menu em gaveta, botões compactos.
+bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
 class MonthSwitcher extends StatelessWidget {
   final YearMonth month;
   final ValueChanged<YearMonth> onChanged;
@@ -61,12 +64,18 @@ class MonthSwitcher extends StatelessWidget {
           icon: const Icon(Icons.chevron_left),
           onPressed: () => onChanged(month.previous),
         ),
-        InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: isCurrent ? null : () => onChanged(YearMonth.now()),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Text(month.longLabel, style: context.text.titleMedium),
+        // Em tela estreita o nome do mês encolhe em vez de estourar.
+        Flexible(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: isCurrent ? null : () => onChanged(YearMonth.now()),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(month.longLabel, style: context.text.titleMedium),
+              ),
+            ),
           ),
         ),
         IconButton(

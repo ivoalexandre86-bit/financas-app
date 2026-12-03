@@ -904,6 +904,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       floatingActionButton: selecting
           ? null
           : FloatingActionButton.extended(
+              isExtended: !isPhone(context),
               heroTag: 'fab-tx',
               onPressed: () => push(context, const TransactionFormScreen()),
               icon: const Icon(Icons.add),
@@ -920,20 +921,23 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                if (!allPeriods)
-                  MonthSwitcher(
-                    month: month,
-                    onChanged: (m) => setFilters(() => month = m),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Todos os períodos',
-                      style: context.text.titleMedium,
-                    ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: !allPeriods
+                        ? MonthSwitcher(
+                            month: month,
+                            onChanged: (m) => setFilters(() => month = m),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              'Todos os períodos',
+                              style: context.text.titleMedium,
+                            ),
+                          ),
                   ),
-                const Spacer(),
+                ),
                 if (!inHeader) ...[if (widget.embedded) ...actions, menu],
               ],
             ),
@@ -960,12 +964,20 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Row(
               children: [
-                if (quickType != QuickType.expense)
-                  _Total('Receitas', inc, context.fin.positive, incOpen),
-                if (quickType == QuickType.all) const SizedBox(width: 16),
-                if (quickType != QuickType.income)
-                  _Total('Despesas', exp, context.fin.negative, expOpen),
-                const Spacer(),
+                // Celular: os totais quebram linha em vez de estourar.
+                Expanded(
+                  child: Wrap(
+                    spacing: 16,
+                    runSpacing: 4,
+                    children: [
+                      if (quickType != QuickType.expense)
+                        _Total('Receitas', inc, context.fin.positive, incOpen),
+                      if (quickType != QuickType.income)
+                        _Total('Despesas', exp, context.fin.negative, expOpen),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Text(
                   '${items.length} itens',
                   style: context.text.labelMedium?.copyWith(
@@ -2330,8 +2342,9 @@ class _QuickFilters extends StatelessWidget {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final t in QuickType.values)
                 chip(
@@ -2348,8 +2361,9 @@ class _QuickFilters extends StatelessWidget {
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final s in QuickStatus.values)
                 chip(
