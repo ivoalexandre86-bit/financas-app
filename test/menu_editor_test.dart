@@ -138,7 +138,9 @@ void main() {
     tester,
   ) async {
     final fc = await pumpEditor(tester);
-    await tester.tap(find.byKey(const ValueKey('menu-item-up-receipt-capture')));
+    await tester.tap(
+      find.byKey(const ValueKey('menu-item-up-receipt-capture')),
+    );
     await tester.pumpAndSettle();
     expect(saved(fc)[0].items.take(2), ['receipt-capture', 'transactions']);
 

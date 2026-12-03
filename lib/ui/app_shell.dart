@@ -126,8 +126,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  /// Menu lateral expandido (`null` = padrão pela largura da tela).
+  /// Menu lateral expandido (`null` = padrão: expandido). No celular o menu
+  /// é uma gaveta e isto não se aplica.
   bool? expanded;
+
+  final _scaffold = GlobalKey<ScaffoldState>();
 
   /// Destino aberto na área de conteúdo.
   String selected = 'home';
@@ -203,46 +206,72 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     Money.hidden = fc.data.settings.hideValues;
     _locked ??= fc.hasPin && !context.read<AuthController>().freshLogin;
     final wideScreen = MediaQuery.sizeOf(context).width >= 600;
-    final shell = Scaffold(
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SideMenu(
-            selected: selected,
-            onSelect: select,
-            expanded: expanded ?? wideScreen,
-            layout: fc.data.settings.menuLayout,
-            onToggle: () =>
-                setState(() => expanded = !(expanded ?? wideScreen)),
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                if (fc.data.settings.isSampleData)
-                  const SafeArea(bottom: false, child: SampleDataBanner()),
-                Expanded(
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeTop: fc.data.settings.isSampleData,
-                    child: IndexedStack(
-                      index: _destinations.indexWhere((d) => d.id == selected),
-                      children: [
-                        for (final d in _destinations)
-                          _visited.contains(d.id)
-                              ? KeyedSubtree(
-                                  key: ValueKey('page-${d.id}'),
-                                  child: d.page,
-                                )
-                              : const SizedBox.shrink(),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+    // Celular: o menu vira gaveta (abre pelo botão ☰ ou deslizando da
+    // borda) e o conteúdo usa a largura toda.
+    final phone = !wideScreen;
+    final content = Column(
+      children: [
+        if (fc.data.settings.isSampleData)
+          const SafeArea(bottom: false, child: SampleDataBanner()),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: fc.data.settings.isSampleData,
+            child: ShellMenu(
+              onOpen: phone ? () => _scaffold.currentState?.openDrawer() : null,
+              child: IndexedStack(
+                index: _destinations.indexWhere((d) => d.id == selected),
+                children: [
+                  for (final d in _destinations)
+                    _visited.contains(d.id)
+                        ? KeyedSubtree(
+                            key: ValueKey('page-${d.id}'),
+                            child: d.page,
+                          )
+                        : const SizedBox.shrink(),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+    final shell = Scaffold(
+      key: _scaffold,
+      drawer: phone
+          ? Drawer(
+              key: const ValueKey('shell-drawer'),
+              width: SideMenu.expandedWidth + 40,
+              shape: const RoundedRectangleBorder(),
+              child: SideMenu(
+                selected: selected,
+                onSelect: (id) {
+                  _scaffold.currentState?.closeDrawer();
+                  select(id);
+                },
+                expanded: true,
+                width: SideMenu.expandedWidth + 40,
+                layout: fc.data.settings.menuLayout,
+                onToggle: () => _scaffold.currentState?.closeDrawer(),
+              ),
+            )
+          : null,
+      body: phone
+          ? content
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SideMenu(
+                  selected: selected,
+                  onSelect: select,
+                  expanded: expanded ?? true,
+                  layout: fc.data.settings.menuLayout,
+                  onToggle: () =>
+                      setState(() => expanded = !(expanded ?? true)),
+                ),
+                Expanded(child: content),
+              ],
+            ),
     );
     if (_locked != true || !fc.hasPin) {
       _openLinkedInvoice(fc);
@@ -522,7 +551,11 @@ class SideMenu extends StatefulWidget {
     required this.expanded,
     required this.onToggle,
     this.layout,
+    this.width,
   });
+
+  /// Largura fixa (gaveta do celular); nulo = pela opção [expanded].
+  final double? width;
 
   static const expandedWidth = 232.0;
   static const collapsedWidth = 64.0;
@@ -568,7 +601,9 @@ class _SideMenuState extends State<SideMenu> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
-      width: widget.expanded ? SideMenu.expandedWidth : SideMenu.collapsedWidth,
+      width:
+          widget.width ??
+          (widget.expanded ? SideMenu.expandedWidth : SideMenu.collapsedWidth),
       color: fin.sidebarBg,
       child: SafeArea(
         right: false,
@@ -755,11 +790,15 @@ class _SideMenuState extends State<SideMenu> {
                       ],
                       IconButton(
                         key: const ValueKey('side-menu-toggle'),
-                        tooltip: widget.expanded
+                        tooltip: widget.width != null
+                            ? 'Fechar menu'
+                            : widget.expanded
                             ? 'Recolher menu'
                             : 'Expandir menu',
                         color: fg,
-                        icon: const Icon(Icons.menu),
+                        icon: Icon(
+                          widget.width != null ? Icons.close : Icons.menu,
+                        ),
                         onPressed: widget.onToggle,
                       ),
                       if (wide) const SizedBox(width: 4),
@@ -865,5 +904,45 @@ Branding _brandingOf(BuildContext context) {
     );
   } on ProviderNotFoundException {
     return const Branding();
+  }
+}
+
+/// Abre o menu (gaveta) no celular. As telas do menu põem o
+/// [ShellMenuButton] no lugar do "voltar" da barra de título.
+class ShellMenu extends InheritedWidget {
+  /// Nulo quando o menu já está visível ao lado (tela larga).
+  final VoidCallback? onOpen;
+  const ShellMenu({super.key, required this.onOpen, required super.child});
+
+  static VoidCallback? opener(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellMenu>()?.onOpen;
+
+  @override
+  bool updateShouldNotify(ShellMenu old) =>
+      (old.onOpen == null) != (onOpen == null);
+}
+
+/// Botão ☰ que abre o menu no celular; some na tela larga e fora do menu
+/// (telas abertas por cima, que mostram o "voltar").
+class ShellMenuButton extends StatelessWidget {
+  const ShellMenuButton({super.key});
+
+  /// O botão, ou nulo quando não se aplica (para `AppBar.leading`).
+  static Widget? maybe(BuildContext context) {
+    if (ShellMenu.opener(context) == null) return null;
+    if (ModalRoute.of(context)?.canPop ?? false) return null;
+    return const ShellMenuButton();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = ShellMenu.opener(context);
+    if (open == null) return const SizedBox.shrink();
+    return IconButton(
+      key: const ValueKey('shell-menu-button'),
+      tooltip: 'Abrir menu',
+      icon: const Icon(Icons.menu),
+      onPressed: open,
+    );
   }
 }

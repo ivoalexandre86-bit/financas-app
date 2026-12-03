@@ -13,6 +13,7 @@ import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
+import '../../app_shell.dart';
 
 /// Resumo das compras de um estabelecimento.
 class EstablishmentStats {
@@ -57,8 +58,12 @@ class _EstablishmentsScreenState extends State<EstablishmentsScreen> {
           e,
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Estabelecimentos')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Estabelecimentos'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-establishment',
         onPressed: () => showEstablishmentDialog(context),
         icon: const Icon(Icons.add),
@@ -105,8 +110,9 @@ class EstablishmentsGrid extends StatelessWidget {
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     int text(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
     FinCategory? cat(Establishment e) => fc.data.categoryById[e.categoryId];
-    String label(Establishment e) =>
-        e.categoryId == null ? 'Sem categoria' : fc.engine.categoryLabel(e.categoryId);
+    String label(Establishment e) => e.categoryId == null
+        ? 'Sem categoria'
+        : fc.engine.categoryLabel(e.categoryId);
     Color color(Establishment e) {
       final c = cat(e);
       return c == null ? context.fin.subtle : Color(c.color);
@@ -187,10 +193,8 @@ class EstablishmentsGrid extends StatelessWidget {
           right: true,
           text: (e) => '${stats[e.id]!.count}',
           compare: (a, b) => stats[a.id]!.count.compareTo(stats[b.id]!.count),
-          cell: (context, e) => GridCell(
-            right: true,
-            child: Text('${stats[e.id]!.count}'),
-          ),
+          cell: (context, e) =>
+              GridCell(right: true, child: Text('${stats[e.id]!.count}')),
         ),
         SortCol(
           id: 'total',
@@ -200,10 +204,8 @@ class EstablishmentsGrid extends StatelessWidget {
           text: (e) => stats[e.id]!.total.format(),
           compare: (a, b) =>
               stats[a.id]!.total.cents.compareTo(stats[b.id]!.total.cents),
-          cell: (context, e) => GridCell(
-            right: true,
-            child: Text(stats[e.id]!.total.format()),
-          ),
+          cell: (context, e) =>
+              GridCell(right: true, child: Text(stats[e.id]!.total.format())),
         ),
         SortCol(
           id: 'last',
@@ -217,7 +219,9 @@ class EstablishmentsGrid extends StatelessWidget {
           ),
           cell: (context, e) => GridCell(
             child: Text(
-              stats[e.id]!.last == null ? '—' : Dates.format(stats[e.id]!.last!),
+              stats[e.id]!.last == null
+                  ? '—'
+                  : Dates.format(stats[e.id]!.last!),
               style: context.text.bodySmall,
             ),
           ),
@@ -341,23 +345,26 @@ class _EstablishmentDialogState extends State<_EstablishmentDialog> {
       for (final a in aliases.text.split('\n'))
         if (a.trim().isNotEmpty) a.trim(),
     ];
-    final saved = (e ??
-            Establishment(
-              id: newId('est_'),
+    final saved =
+        (e ??
+                Establishment(
+                  id: newId('est_'),
+                  name: name.text.trim(),
+                  source: 'manual',
+                ))
+            .copyWith(
               name: name.text.trim(),
-              source: 'manual',
-            ))
-        .copyWith(
-          name: name.text.trim(),
-          cnpj: c,
-          aliases: al,
-          categoryId: categoryId,
-          useCnpjRoot: useRoot,
-        );
+              cnpj: c,
+              aliases: al,
+              categoryId: categoryId,
+              useCnpjRoot: useRoot,
+            );
     final ok = await runAction(
       context,
       () => fc.saveEstablishment(saved),
-      success: e == null ? 'Estabelecimento cadastrado' : 'Estabelecimento salvo',
+      success: e == null
+          ? 'Estabelecimento cadastrado'
+          : 'Estabelecimento salvo',
     );
     if (ok && mounted) Navigator.pop(context, saved);
   }
@@ -412,7 +419,9 @@ class _EstablishmentDialogState extends State<_EstablishmentDialog> {
         ? const <FinTransaction>[]
         : fc.establishmentTransactions(e!.id).take(5).toList();
     return AlertDialog(
-      title: Text(e == null ? 'Novo estabelecimento' : 'Editar estabelecimento'),
+      title: Text(
+        e == null ? 'Novo estabelecimento' : 'Editar estabelecimento',
+      ),
       content: SizedBox(
         width: 460,
         child: Form(
@@ -429,9 +438,8 @@ class _EstablishmentDialogState extends State<_EstablishmentDialog> {
                   decoration: const InputDecoration(
                     labelText: 'Nome usado nos lançamentos',
                   ),
-                  validator: (v) => (v ?? '').trim().length < 2
-                      ? 'Informe o nome'
-                      : null,
+                  validator: (v) =>
+                      (v ?? '').trim().length < 2 ? 'Informe o nome' : null,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -491,7 +499,10 @@ class _EstablishmentDialogState extends State<_EstablishmentDialog> {
                               style: context.text.bodySmall,
                             ),
                           ),
-                          Text(t.amount.format(), style: context.text.bodySmall),
+                          Text(
+                            t.amount.format(),
+                            style: context.text.bodySmall,
+                          ),
                         ],
                       ),
                     ),

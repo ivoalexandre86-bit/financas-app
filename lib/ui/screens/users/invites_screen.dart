@@ -185,6 +185,7 @@ class _InvitesScreenState extends State<InvitesScreen> {
       floatingActionButton: _api == null
           ? null
           : FloatingActionButton.extended(
+              isExtended: !isPhone(context),
               key: const ValueKey('new-invite'),
               icon: const Icon(Icons.person_add_alt_1),
               label: const Text('Convidar'),

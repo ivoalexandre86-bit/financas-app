@@ -15,6 +15,7 @@ import '../../widgets/form_fields.dart';
 import 'debt_detail_screen.dart';
 import 'debt_form_screen.dart';
 import 'debt_widgets.dart';
+import '../../app_shell.dart';
 
 /// Dívidas e contratos: empréstimos e financiamentos, simulação Price × SAC,
 /// comparação entre dívidas e simulações salvas. Só planeja: nada é pago
@@ -29,6 +30,7 @@ class DebtsScreen extends StatelessWidget {
     initialIndex: initialTab,
     child: Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Dívidas e contratos'),
         bottom: const TabBar(
           isScrollable: true,
@@ -80,6 +82,7 @@ class _ContractsTabState extends State<_ContractsTab> {
     });
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-debt',
         key: const Key('debt-new'),
         onPressed: () async {

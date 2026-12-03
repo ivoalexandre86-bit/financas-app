@@ -26,10 +26,14 @@ class FgtsScreen extends StatelessWidget {
     final fc = context.watch<FinanceController>();
     final a = fc.fgts;
     return Scaffold(
-      appBar: AppBar(title: const Text('FGTS')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('FGTS'),
+      ),
       floatingActionButton: a == null
           ? null
           : FloatingActionButton.extended(
+              isExtended: !isPhone(context),
               key: const ValueKey('fgts-new-withdrawal'),
               heroTag: 'fab-fgts',
               onPressed: () =>
@@ -476,6 +480,7 @@ class _FgtsFormScreenState extends State<FgtsFormScreen> {
     final fc = context.read<FinanceController>();
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(widget.fgts == null ? 'Registrar FGTS' : 'Editar FGTS'),
       ),
       body: Form(
@@ -686,6 +691,7 @@ class _FgtsWithdrawalFormScreenState extends State<FgtsWithdrawalFormScreen> {
     ];
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(f0 == null ? 'Simular saque do FGTS' : 'Editar saque'),
       ),
       body: Form(

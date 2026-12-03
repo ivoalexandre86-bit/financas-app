@@ -71,6 +71,7 @@ class ProjectDetailsScreen extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-prj-tx',
         onPressed: () =>
             push(context, TransactionFormScreen(initialProjectId: p.id)),

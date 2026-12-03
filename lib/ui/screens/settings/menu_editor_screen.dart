@@ -201,6 +201,7 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         key: const ValueKey('menu-add-section'),
         onPressed: _add,
         icon: const Icon(Icons.create_new_folder_outlined),

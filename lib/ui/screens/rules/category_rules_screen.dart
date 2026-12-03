@@ -13,6 +13,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
+import '../../app_shell.dart';
 
 /// Regras de categorização: "descrição contém X → categoria Y". Valem ao
 /// lançar no app, ao importar planilhas e no Open Finance.
@@ -43,6 +44,7 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
     final rules = fc.categoryRules;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Regras de categoria'),
         actions: [
           ViewModeToggle(
@@ -53,6 +55,7 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-rule',
         onPressed: () => showRuleDialog(context),
         icon: const Icon(Icons.add),

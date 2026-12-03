@@ -20,6 +20,7 @@ import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
+import '../../app_shell.dart';
 
 IconData accountIcon(AccountType t) => switch (t) {
   AccountType.checking => Icons.account_balance_outlined,
@@ -70,6 +71,7 @@ class _AccountsScreenState extends State<AccountsScreen>
       );
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Contas'),
         actions: [
           ViewModeToggle(
@@ -96,6 +98,7 @@ class _AccountsScreenState extends State<AccountsScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-acc',
         onPressed: () => push(context, const AccountFormScreen()),
         icon: const Icon(Icons.add),
@@ -379,7 +382,7 @@ class AccountDetailsScreen extends StatelessWidget {
     final a = fc.data.accountById[accountId];
     if (a == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: ShellMenuButton.maybe(context)),
         body: const EmptyState(icon: Icons.delete, title: 'Conta removida'),
       );
     }
@@ -392,6 +395,7 @@ class AccountDetailsScreen extends StatelessWidget {
     final payments = fc.data.invoicePayments.where((p) => p.accountId == a.id);
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(a.name),
         actions: [
           IconButton(
@@ -407,6 +411,7 @@ class AccountDetailsScreen extends StatelessWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-acc-tx',
         icon: const Icon(Icons.swap_horiz),
         label: const Text('Transferir'),
@@ -523,6 +528,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
     final a = widget.account;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: Text(a == null ? 'Nova conta' : 'Editar conta'),
         actions: [
           if (a != null)

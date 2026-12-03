@@ -17,6 +17,7 @@ import '../../widgets/view_mode.dart';
 import '../installments/installments_screen.dart' show fmtMoney;
 import '../simulations/sim_common.dart' show SimKpi;
 import 'recurring_form_screen.dart';
+import '../../app_shell.dart';
 
 String frequencyLabel(RecurringRule r) {
   if (r.frequency != RecurrenceFrequency.custom) {
@@ -219,6 +220,7 @@ class _RecurringScreenState extends State<RecurringScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Recorrências'),
         actions: [
           ViewModeToggle(
@@ -289,6 +291,7 @@ class _RecurringScreenState extends State<RecurringScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-rec',
         onPressed: () => push(context, const RecurringFormScreen()),
         icon: const Icon(Icons.add),

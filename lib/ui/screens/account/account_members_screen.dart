@@ -10,6 +10,7 @@ import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
 import '../../widgets/access_scope_picker.dart';
 import '../../widgets/common.dart';
+import '../../app_shell.dart';
 
 const _appLink = 'https://ivoalexandre86-bit.github.io/financas-app/';
 
@@ -213,7 +214,10 @@ class _AccountMembersScreenState extends State<AccountMembersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Pessoas na conta')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Pessoas na conta'),
+      ),
       body: _api == null
           ? const EmptyState(
               icon: Icons.cloud_off_outlined,

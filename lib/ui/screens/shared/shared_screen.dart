@@ -208,6 +208,7 @@ class _ExpensesTabState extends State<_ExpensesTab> {
                 ),
                 const SizedBox(height: 12),
                 FloatingActionButton.extended(
+                  isExtended: !isPhone(context),
                   heroTag: 'share-new',
                   icon: const Icon(Icons.add),
                   label: const Text('Nova despesa'),
@@ -838,6 +839,7 @@ class _GroupsTab extends StatelessWidget {
     final st = sc.state;
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         icon: const Icon(Icons.add),
         label: const Text('Novo grupo'),
         onPressed: () => createGroupFlow(context),

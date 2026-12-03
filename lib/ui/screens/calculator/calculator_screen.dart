@@ -11,6 +11,7 @@ import '../../../domain/models/calc_notes.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../app_shell.dart';
 
 /// Calculadora comum com histórico e anotações (planejamentos), salvos para
 /// cada usuário. Fica no menu (Planejamento) e abre por cima de qualquer
@@ -21,7 +22,10 @@ class CalculatorScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Calculadora e anotações')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: const Text('Calculadora e anotações'),
+      ),
       body: const CalculatorWorkspace(),
     );
   }
@@ -36,6 +40,7 @@ Future<void> showCalculatorDialog(BuildContext context) {
     builder: (ctx) {
       final body = Scaffold(
         appBar: AppBar(
+          leading: ShellMenuButton.maybe(context),
           title: const Text('Calculadora e anotações'),
           automaticallyImplyLeading: false,
           actions: [

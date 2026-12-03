@@ -11,6 +11,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
+import '../../app_shell.dart';
 
 /// Ajuste das categorias: renomear, trocar ícone/cor, mover, excluir e
 /// adicionar subcategorias.
@@ -208,6 +209,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Categorias'),
         actions: [
           ViewModeToggle(
@@ -218,6 +220,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-cat',
         onPressed: () => _edit(fc),
         icon: const Icon(Icons.add),

@@ -6,6 +6,7 @@ import '../../../domain/engine/calculators.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
+import '../../app_shell.dart';
 
 /// Calculadoras: juros compostos, financiamento, quanto guardar por mês e
 /// amortizar dívida × investir. Tudo é recalculado enquanto se digita.
@@ -18,6 +19,7 @@ class CalculatorsScreen extends StatelessWidget {
       length: 4,
       child: Scaffold(
         appBar: AppBar(
+          leading: ShellMenuButton.maybe(context),
           title: const Text('Calculadoras'),
           bottom: const TabBar(
             isScrollable: true,

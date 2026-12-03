@@ -631,7 +631,10 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
   Widget build(BuildContext context) {
     if (isGratisPlan(context)) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Importar despesas')),
+        appBar: AppBar(
+          leading: ShellMenuButton.maybe(context),
+          title: const Text('Importar despesas'),
+        ),
         body: EmptyState(
           icon: Icons.workspace_premium_outlined,
           title: 'Importar planilha é do plano Básico',
@@ -647,6 +650,7 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
     final p = plan;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Importar despesas'),
         actions: [
           if (parsed != null)

@@ -2300,7 +2300,10 @@ class FinanceController extends ChangeNotifier {
 
   /// Junta [from] em [into]: nomes viram apelidos, lançamentos passam para
   /// [into] e [from] sai do cadastro.
-  Future<void> mergeEstablishments(Establishment from, Establishment into) async {
+  Future<void> mergeEstablishments(
+    Establishment from,
+    Establishment into,
+  ) async {
     final merged = into.copyWith(
       aliases: {
         ...into.aliases,
@@ -2359,7 +2362,9 @@ class FinanceController extends ChangeNotifier {
         Establishment.normalizeName(known.name) != nn &&
         !known.aliases.any((a) => Establishment.normalizeName(a) == nn);
     final sameCompany =
-        c != null && known.cnpj != null && c.substring(0, 8) == known.cnpj!.substring(0, 8);
+        c != null &&
+        known.cnpj != null &&
+        c.substring(0, 8) == known.cnpj!.substring(0, 8);
     final fillCnpj = known.cnpj == null && c != null;
     final newCategory = categoryId != null && categoryId != known.categoryId;
     if (!newAlias && !fillCnpj && !newCategory) return known;
@@ -2374,11 +2379,10 @@ class FinanceController extends ChangeNotifier {
   }
 
   /// Lançamentos ligados ao estabelecimento, do mais recente ao mais antigo.
-  List<FinTransaction> establishmentTransactions(String id) =>
-      [
-        for (final t in data.transactions)
-          if (t.establishmentId == id) t,
-      ]..sort((a, b) => b.date.compareTo(a.date));
+  List<FinTransaction> establishmentTransactions(String id) => [
+    for (final t in data.transactions)
+      if (t.establishmentId == id) t,
+  ]..sort((a, b) => b.date.compareTo(a.date));
 
   /// Lançamentos do estabelecimento (ou com o nome dele, sem vínculo) que
   /// estão em outra categoria.
@@ -2394,7 +2398,9 @@ class FinanceController extends ChangeNotifier {
             t.categoryId != e.categoryId &&
             (t.establishmentId == e.id ||
                 (t.establishmentId == null &&
-                    names.contains(Establishment.normalizeName(t.description)))))
+                    names.contains(
+                      Establishment.normalizeName(t.description),
+                    ))))
           t,
     ];
   }

@@ -16,6 +16,7 @@ import '../../../domain/models/entities.dart';
 import 'other_entries.dart';
 import 'sim_common.dart';
 import 'simulation_screen.dart';
+import '../../app_shell.dart';
 
 /// Gestão de simulações (cenários de orçamento).
 class SimulationsScreen extends StatefulWidget {
@@ -76,6 +77,7 @@ class _SimulationsScreenState extends State<SimulationsScreen>
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Simulações'),
         bottom: TabBar(
           controller: tabs,
@@ -107,6 +109,7 @@ class _SimulationsScreenState extends State<SimulationsScreen>
       floatingActionButton: tabs.index != 0
           ? null
           : FloatingActionButton.extended(
+              isExtended: !isPhone(context),
               key: const ValueKey('sim-create'),
               onPressed: () => _create(context),
               icon: const Icon(Icons.add),

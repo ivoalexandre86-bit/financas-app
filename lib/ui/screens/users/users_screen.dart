@@ -13,6 +13,7 @@ import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import 'invites_screen.dart';
+import '../../app_shell.dart';
 
 /// Lista de usuários do dispositivo (somente administradores). Cada usuário
 /// entra com o próprio e-mail e senha e tem um orçamento separado.
@@ -59,6 +60,7 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
     final me = context.watch<AuthController>().user;
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Usuários'),
         actions: [
           if (CloudConfig.enabled && !(me?.isDemo ?? true))
@@ -76,6 +78,7 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         key: const ValueKey('new-user'),
         icon: const Icon(Icons.person_add_alt_1),
         label: const Text('Novo usuário'),
@@ -360,7 +363,10 @@ class _UserFormScreenState extends State<UserFormScreen> {
   Widget build(BuildContext context) {
     final isMe = widget.user?.id == context.watch<AuthController>().user?.id;
     return Scaffold(
-      appBar: AppBar(title: Text(_editing ? 'Editar usuário' : 'Novo usuário')),
+      appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
+        title: Text(_editing ? 'Editar usuário' : 'Novo usuário'),
+      ),
       body: Form(
         key: _form,
         child: ListView(

@@ -6,6 +6,7 @@ import '../../../data/cloud/ai_api.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../app_shell.dart';
 
 /// Conversa com a IA sobre as finanças do usuário. A cada pergunta o app
 /// manda um retrato atualizado (saldos, meses, categorias, orçamentos e
@@ -81,6 +82,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final ai = Provider.of<AiService?>(context, listen: false);
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Assistente'),
         actions: [
           if (turns.isNotEmpty)

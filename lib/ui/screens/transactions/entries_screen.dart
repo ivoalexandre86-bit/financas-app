@@ -9,6 +9,7 @@ import '../../widgets/remembered_filters.dart';
 import '../simulations/other_entries.dart';
 import '../simulations/other_shared.dart';
 import 'transactions_screen.dart';
+import '../../app_shell.dart';
 
 /// O que a tela de lançamentos mostra (botões no topo).
 enum EntriesView {
@@ -136,6 +137,7 @@ class _EntriesScreenState extends State<EntriesScreen> with RememberedFilters {
 
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Movimentações'),
         actions: [
           ValueListenableBuilder<List<Widget>>(

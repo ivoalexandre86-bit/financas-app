@@ -14,6 +14,7 @@ import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import 'project_details_screen.dart';
 import 'project_form_screen.dart';
+import '../../app_shell.dart';
 
 class ProjectsScreen extends StatefulWidget {
   const ProjectsScreen({super.key});
@@ -44,6 +45,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           ..sort((a, b) => a.name.compareTo(b.name));
     return Scaffold(
       appBar: AppBar(
+        leading: ShellMenuButton.maybe(context),
         title: const Text('Projetos e metas'),
         actions: [
           IconButton(
@@ -61,6 +63,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        isExtended: !isPhone(context),
         heroTag: 'fab-prj',
         onPressed: () => push(context, const ProjectFormScreen()),
         icon: const Icon(Icons.add),
