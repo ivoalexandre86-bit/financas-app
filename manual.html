@@ -185,6 +185,15 @@
   </ol>
   <p>A despesa sai da conta e entra na <strong>fatura do cartão</strong>, no mês em que a fatura é paga. Continua um <strong>único lançamento</strong>, então nada é contado duas vezes. No detalhe da despesa aparece <strong>Pago com</strong>. Se ela se repete, a recorrência passa para o cartão daqui em diante; se é parcelada, todas as parcelas vão para o cartão. Só você vê o cartão: os outros participantes veem “Cartão de crédito”, a data de pagamento da fatura e a parte deles. Só quem pagou a despesa vê essa opção.</p>
 
+  <h3 id="compartilhada-percentual">Percentual e valor de cada pessoa, direto na tela</h3>
+  <p>Nas telas com despesas compartilhadas o app mostra, para cada pessoa do grupo, o <strong>%</strong> e o <strong>valor em R$</strong> ao lado (ex.: <em>Ivo 50% R$ 17,46 · Elida 50% R$ 17,46</em>). O % é um campo: digite o novo valor e tecle Enter (ou saia do campo) e a divisão é gravada na hora.</p>
+  <ul>
+    <li><strong>Numa despesa só:</strong> na coluna <strong>Pessoas</strong> de <span class="path">Outras despesas › Compartilhadas</span>, na coluna <strong>Divisão</strong> da fatura do cartão, no detalhe do cartão (ex.: tocar no <strong>CARTÃO CASA</strong> em Despesas por conta) e em Transações.</li>
+    <li><strong>Em todas de uma vez:</strong> o quadro do grupo acima da grade (e em <strong>Cartão do grupo</strong>, na tela do grupo, por mês) mostra o total de cada pessoa e o % médio. Mudar o % ali aplica a mesma divisão a todas as despesas do quadro, depois de confirmar.</li>
+    <li>Com duas pessoas, a outra fica com o resto para fechar 100%. Com mais pessoas, o dono do grupo absorve a diferença; se não der para fechar 100%, aparece um aviso e nada é gravado até a soma bater.</li>
+    <li>Só gestores do grupo editam; os demais veem o % e o valor. Pagamentos já registrados continuam valendo e o saldo em aberto é recalculado.</li>
+  </ul>
+
   <h3 id="compartilhada-conta">Em qual conta e quanto entra no orçamento</h3>
   <ol>
     <li>Em <span class="path">Lançamentos › Movimentações › Outras despesas</span> (filtro <strong>Todas</strong> ou <strong>Compartilhadas</strong>), toque no botão <strong>Compartilhadas: &lt;conta&gt; · total</strong>.</li>
@@ -628,7 +637,7 @@
     <tr><td>Compartilhada</td><td>Lançamento no orçamento dividido com um grupo. Uma coluna <strong>% Nome</strong> por participante (a soma deve dar 100%); vazio usa a divisão padrão do grupo.</td></tr>
   </table>
   <p><strong>Corrigir antes de gravar:</strong> na prévia, toque no lápis de uma linha para editar descrição, valor, data, categoria, cartão ou conta, parcelas, fatura, status e os % de cada pessoa. <strong>Definir % de várias linhas</strong> aplica a mesma divisão às linhas com erro de % (ou a todas). <strong>Cancelar</strong> (ou o X no topo) abandona a importação sem gravar nada.</p>
-  <p><strong>Compartilhada com cartão do grupo:</strong> as compras no cartão vinculado ao grupo entram sozinhas no grupo com a divisão padrão; na importação o app aplica em seguida os % da planilha. Se já importou e a divisão ficou errada, abra a mesma planilha de novo: a prévia mostra <strong>Corrigir a divisão das N</strong> e aplica os % da planilha às que já estão gravadas. Para ajustar uma compra só, use a coluna <strong>Divisão</strong> na fatura do cartão (toque no grupo, ex.: “Casa 30/30/40”).</p>
+  <p><strong>Compartilhada com cartão do grupo:</strong> as compras no cartão vinculado ao grupo entram sozinhas no grupo com a divisão padrão; na importação o app aplica em seguida os % da planilha. Se já importou e a divisão ficou errada, abra a mesma planilha de novo: a prévia mostra <strong>Corrigir a divisão das N</strong> e aplica os % da planilha às que já estão gravadas. Para ajustar uma compra só, digite o % da pessoa na coluna <strong>Divisão</strong> da fatura do cartão (veja <a href="#compartilhada-percentual">Percentual e valor de cada pessoa</a>).</p>
   <p><strong>Importou errado?</strong> Na mesma tela, em <strong>Importações feitas</strong>, cada importação aparece com data, quantidade, valor e período. Toque em <strong>Excluir</strong> para apagar tudo o que ela gravou (inclusive as parcelas) e importe a planilha de novo.</p>
   <div class="tip"><strong>Não achou a compra no cartão?</strong> A compra entra na fatura pelo fechamento do cartão: com fechamento no dia 1, uma compra em 01/12 já vai para a fatura de janeiro. Em <span class="path">Lançamentos › Faturas</span>, o filtro padrão mostra só as faturas que vencem no mês atual; escolha o mês no filtro. Se na sua planilha a data é o mês da fatura (01/12 = fatura de dezembro), ligue <strong>No cartão, a Data é o mês da fatura</strong> antes de importar. Percentuais: 40, 40% ou 0,4 (formato % do Excel) valem o mesmo.</div>
   <p class="muted">Importar planilha é do plano Básico.</p>
