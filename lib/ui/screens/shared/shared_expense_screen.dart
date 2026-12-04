@@ -56,6 +56,7 @@ class SharedExpenseScreen extends StatelessWidget {
         ? 'Cartão ${fc.data.cardById[paid.cardId]?.name ?? ''}'.trim()
         : fc.data.accountById[paid.accountId]?.name;
     final linkCard = sc.canLinkCard(e);
+    final series = canEdit && sc.isRecurringSeries(e);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Despesa compartilhada'),
@@ -64,6 +65,21 @@ class SharedExpenseScreen extends StatelessWidget {
             PopupMenuButton<String>(
               onSelected: (v) => _menu(context, g, e, v),
               itemBuilder: (_) => [
+                if (series)
+                  const PopupMenuItem(
+                    key: ValueKey('sh-edit-series'),
+                    value: 'edit-series',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.edit_calendar_outlined),
+                      title: Text('Editar recorrência'),
+                      subtitle: Text(
+                        'Valor, divisão e categoria: só esta, as próximas '
+                        'ou todas',
+                      ),
+                    ),
+                  ),
                 if (source != null)
                   const PopupMenuItem(
                     key: ValueKey('sh-edit'),
@@ -302,6 +318,8 @@ class SharedExpenseScreen extends StatelessWidget {
   ) async {
     final sc = context.read<SharedController>();
     switch (v) {
+      case 'edit-series':
+        await editSharedSeries(context, g, e);
       case 'edit' || 'recurring' || 'installments':
         final t = sc.sourceTxOf(e);
         if (t == null) return;
@@ -489,6 +507,12 @@ Future<void> adjustSharedSplit(
   SharedExpense e,
 ) async {
   final sc = context.read<SharedController>();
+  // Despesa recorrente: a mesma divisão pode valer para as próximas ou
+  // todas as ocorrências.
+  if (sc.isRecurringSeries(e)) {
+    await editSharedSeries(context, g, e, splitOnly: true);
+    return;
+  }
   var value = {
     for (final a in e.allocations)
       if (g.splitIds.contains(a.userId)) a.userId: a.bp,
@@ -562,4 +586,202 @@ Future<void> adjustSharedSplit(
       ),
     ),
   );
+}
+
+/// Edita uma despesa compartilhada recorrente: valor, descrição, divisão e
+/// categoria, aplicados só a esta ocorrência, a esta e às próximas, ou a
+/// todas. Tudo é replicado igual em cada ocorrência (no orçamento e no
+/// grupo), e a recorrência guarda a divisão para as que ainda vão vir.
+Future<bool> editSharedSeries(
+  BuildContext context,
+  ShareGroup g,
+  SharedExpense e, {
+  bool splitOnly = false,
+}) async {
+  final sc = context.read<SharedController>();
+  final list = sc.seriesExpenses(e);
+  final occ = sc.occurrenceOf(e);
+  final next = list.where((x) => !sc.occurrenceOf(x).isBefore(occ)).length;
+  final amount = TextEditingController(text: Money(e.total).formatPlain());
+  final desc = TextEditingController(text: e.description);
+  var split = {
+    for (final a in e.allocations)
+      if (g.splitIds.contains(a.userId)) a.userId: a.bp,
+  };
+  final before = Map.of(split);
+  String? splitError = ShareMath.checkPercentages(split, g.splitIds);
+  var categoryId = e.categoryId;
+  var scope = SeriesScope.next;
+  final cats = g.activeCategories;
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) {
+        final value = Money.tryEval(amount.text);
+        final total = value?.cents ?? e.total;
+        final valueError = splitOnly || (value != null && value.isPositive)
+            ? null
+            : 'Informe um valor maior que zero';
+        return AlertDialog(
+          title: Text(
+            splitOnly ? 'Divisão da recorrência' : 'Editar recorrência',
+          ),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!splitOnly) ...[
+                    TextField(
+                      key: const ValueKey('series-description'),
+                      controller: desc,
+                      decoration: const InputDecoration(labelText: 'Descrição'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      key: const ValueKey('series-amount'),
+                      controller: amount,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (_) => set(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Valor de cada ocorrência',
+                        prefixText: r'R$ ',
+                        errorText: valueError,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (cats.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        key: const ValueKey('series-category'),
+                        initialValue: cats.any((c) => c.id == categoryId)
+                            ? categoryId
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Categoria do grupo',
+                        ),
+                        items: [
+                          for (final c in cats)
+                            DropdownMenuItem(value: c.id, child: Text(c.name)),
+                        ],
+                        onChanged: (v) => set(() => categoryId = v),
+                      ),
+                    const SizedBox(height: 12),
+                  ],
+                  Text('Divisão', style: ctx.text.titleSmall),
+                  PercentEditor(
+                    ids: g.splitIds,
+                    nameOf: g.splitLabel,
+                    initial: split,
+                    total: total,
+                    onChanged: (v, err) {
+                      split = v;
+                      set(() => splitError = err);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Aplicar a', style: ctx.text.titleSmall),
+                  RadioGroup<SeriesScope>(
+                    groupValue: scope,
+                    onChanged: (v) => set(() => scope = v ?? scope),
+                    child: Column(
+                      children: [
+                        RadioListTile<SeriesScope>(
+                          key: const ValueKey('series-scope-one'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: SeriesScope.one,
+                          title: Text(SeriesScope.one.label),
+                          subtitle: Text(Dates.format(occ)),
+                        ),
+                        RadioListTile<SeriesScope>(
+                          key: const ValueKey('series-scope-next'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: SeriesScope.next,
+                          title: Text(SeriesScope.next.label),
+                          subtitle: Text(
+                            'De ${Dates.format(occ)} em diante '
+                            '($next no grupo hoje, e as que vierem)',
+                          ),
+                        ),
+                        RadioListTile<SeriesScope>(
+                          key: const ValueKey('series-scope-all'),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: SeriesScope.all,
+                          title: Text(SeriesScope.all.label),
+                          subtitle: Text(
+                            '${list.length} no grupo hoje, inclusive a 1ª',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    'Cada ocorrência fica exatamente com este valor e esta '
+                    'divisão, no seu orçamento e no dos outros. Ocorrências '
+                    'já pagas no orçamento mantêm o valor; pagamentos '
+                    'registrados no grupo continuam valendo.',
+                    style: ctx.text.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const ValueKey('series-save'),
+              onPressed: splitError != null || valueError != null
+                  ? null
+                  : () async {
+                      final newAmount = splitOnly ? null : value;
+                      final newDesc = splitOnly ? null : desc.text.trim();
+                      final splitChanged =
+                          before.length != split.length ||
+                          split.entries.any((x) => before[x.key] != x.value);
+                      final ok = await runAction(
+                        ctx,
+                        () => sc.editSeries(
+                          e,
+                          scope,
+                          amount:
+                              newAmount == null || newAmount.cents == e.total
+                              ? null
+                              : newAmount,
+                          description:
+                              newDesc == null || newDesc == e.description
+                              ? null
+                              : newDesc,
+                          // Sempre grava a divisão em "próximas/todas": é o
+                          // que garante que todas fiquem iguais ao card.
+                          split: splitChanged || scope != SeriesScope.one
+                              ? split
+                              : null,
+                          categoryId: categoryId == e.categoryId
+                              ? (scope == SeriesScope.one ? null : categoryId)
+                              : categoryId,
+                        ),
+                        success: scope == SeriesScope.one
+                            ? 'Ocorrência atualizada'
+                            : 'Recorrência atualizada',
+                      );
+                      if (ok && ctx.mounted) Navigator.pop(ctx, true);
+                    },
+              child: const Text('Salvar'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  // Sem dispose aqui: o diálogo ainda usa os campos na animação de saída.
+  return saved ?? false;
 }

@@ -430,7 +430,88 @@ class OwnerReconcile {
     return ids;
   }
 
+  /// Primeira versão da regra [ruleId] (sobe por `previousRuleId`). Todas
+  /// as versões de uma mesma recorrência têm a mesma raiz.
+  static String lineageRoot(String ruleId, List<RecurringRule> rules) {
+    final byId = {for (final r in rules) r.id: r};
+    var cur = ruleId;
+    final seen = <String>{};
+    while (seen.add(cur)) {
+      final prev = byId[cur]?.previousRuleId;
+      if (prev == null || !byId.containsKey(prev)) {
+        // Versão anterior excluída do orçamento: ainda assim é a raiz.
+        return prev ?? cur;
+      }
+      cur = prev;
+    }
+    return cur;
+  }
+
+  /// Todas as versões (anteriores e posteriores) da regra [ruleId].
+  static Set<String> lineage(String ruleId, List<RecurringRule> rules) {
+    final root = lineageRoot(ruleId, rules);
+    return {...ruleChain(root, rules), ruleId};
+  }
+
+  /// (regra, data da ocorrência) de uma chave `r:<regra>:<aaaa-mm-dd>`.
+  static (String, String)? parseRecurringKey(String? key) {
+    if (key == null || !key.startsWith('r:')) return null;
+    final i = key.lastIndexOf(':');
+    if (i <= 2) return null;
+    return (key.substring(2, i), key.substring(i + 1));
+  }
+
+  /// Recorrências compartilhadas por mim que apontam para a mesma
+  /// recorrência do orçamento (versões diferentes da mesma regra) no mesmo
+  /// grupo. Fica a mais antiga; as outras geram lançamentos em dobro e
+  /// devem ser encerradas. Retorna os ids a encerrar.
+  static List<String> duplicateRecurrences({
+    required SharedState state,
+    required List<RecurringRule> rules,
+  }) => [
+    for (final g in state.groups)
+      if (g.myRole.canManage)
+        for (final r in _mine(g, state.userId))
+          if (_canonical(
+                g,
+                state.userId,
+                rules,
+              )[lineageRoot(r.sourceRuleId!, rules)]?.id !=
+              r.id)
+            r.id,
+  ];
+
+  static List<ShareRecurrence> _mine(ShareGroup g, String me) =>
+      g.recurrences
+          .where((r) => r.ownerId == me && r.sourceRuleId != null)
+          .toList()
+        ..sort((a, b) {
+          final ca = a.createdAt, cb = b.createdAt;
+          if (ca != null && cb != null && ca != cb) return ca.compareTo(cb);
+          if (ca == null && cb != null) return 1;
+          if (cb == null && ca != null) return -1;
+          return a.id.compareTo(b.id);
+        });
+
+  /// Recorrência que vale para cada raiz de regra (a mais antiga).
+  static Map<String, ShareRecurrence> _canonical(
+    ShareGroup g,
+    String me,
+    List<RecurringRule> rules,
+  ) {
+    final out = <String, ShareRecurrence>{};
+    for (final r in _mine(g, me)) {
+      out.putIfAbsent(lineageRoot(r.sourceRuleId!, rules), () => r);
+    }
+    return out;
+  }
+
   /// (criar/atualizar, excluir ids das despesas).
+  ///
+  /// Além de acompanhar o orçamento, conserta lançamentos repetidos: cada
+  /// ocorrência de uma recorrência fica uma vez só no grupo (a que tem
+  /// pagamento, ou a da recorrência mais antiga), mesmo que a mesma regra
+  /// tenha sido compartilhada mais de uma vez (uma por versão).
   static (List<ShareSource>, List<String>) plan({
     required SharedState state,
     required FinancialEngine engine,
@@ -440,17 +521,22 @@ class OwnerReconcile {
     final now = Dates.dateOnly(today ?? engine.today);
     final until = YearMonth.of(now).add(horizonMonths).lastDay;
     final txs = engine.transactionsUntil(until);
+    final rules = engine.data.recurringRules;
     final byId = {for (final t in engine.data.transactions) t.id: t};
     final upserts = <ShareSource>[];
-    final deletes = <String>[];
+    final deletes = <String>{};
+    final roots = <String, String>{};
+    String rootOf(String ruleId) =>
+        roots[ruleId] ??= lineageRoot(ruleId, rules);
     for (final g in state.groups) {
       if (!g.myRole.canManage) continue;
-      final mine = g.liveExpenses.where(
-        (e) => e.ownerId == me && e.sourceKey != null,
-      );
+      final mine = g.liveExpenses
+          .where((e) => e.ownerId == me && e.sourceKey != null)
+          .toList();
       final byKey = {for (final e in mine) e.sourceKey!: e};
       // Lançamentos avulsos.
       for (final e in mine.where((e) => e.recurrenceId == null)) {
+        if (parseRecurringKey(e.sourceKey) != null) continue;
         final t = byId[e.sourceKey];
         if (t == null || t.status == TransactionStatus.cancelled) {
           deletes.add(e.id);
@@ -459,10 +545,44 @@ class OwnerReconcile {
         final s = sourceOf(engine, t, groupId: g.id);
         if (!s.sameAs(e)) upserts.add(s);
       }
-      // Recorrências.
-      for (final r in g.recurrences) {
-        if (r.ownerId != me || r.sourceRuleId == null) continue;
-        final chain = ruleChain(r.sourceRuleId!, engine.data.recurringRules);
+      // Recorrências: uma por regra (a mais antiga); as repetidas saem.
+      final canonical = _canonical(g, me, rules);
+      final valid = {for (final r in canonical.values) r.id};
+      final extra = {
+        for (final r in g.recurrences)
+          if (r.ownerId == me && !valid.contains(r.id)) r.id,
+      };
+      // Ocorrências já no grupo, por (raiz da regra, data).
+      final byOcc = <String, List<SharedExpense>>{};
+      for (final e in mine) {
+        final k = parseRecurringKey(e.sourceKey);
+        if (k == null) continue;
+        // Da recorrência repetida e sem pagamento: sai (ela é encerrada).
+        if (extra.contains(e.recurrenceId) && e.payments.isEmpty) {
+          deletes.add(e.id);
+          continue;
+        }
+        (byOcc['${rootOf(k.$1)}|${k.$2}'] ??= []).add(e);
+      }
+      final keeper = <String, SharedExpense>{};
+      byOcc.forEach((k, list) {
+        int rank(SharedExpense e) => e.payments.isNotEmpty
+            ? 0
+            : valid.contains(e.recurrenceId)
+            ? 1
+            : 2;
+        list.sort((a, b) {
+          final r = rank(a).compareTo(rank(b));
+          return r != 0 ? r : a.id.compareTo(b.id);
+        });
+        keeper[k] = list.first;
+        for (final e in list.skip(1)) {
+          if (e.payments.isEmpty) deletes.add(e.id);
+        }
+      });
+      for (final r in canonical.values) {
+        final root = rootOf(r.sourceRuleId!);
+        final chain = lineage(r.sourceRuleId!, rules);
         final from = YearMonth.of(r.createdAt?.toLocal() ?? now).firstDay;
         final wanted = <String>{};
         for (final t in txs) {
@@ -475,7 +595,8 @@ class OwnerReconcile {
           final single = byKey[t.id];
           if (single != null && single.recurrenceId == null) continue;
           final key = recurringKey(r.sourceRuleId!, occ);
-          wanted.add(key);
+          final ok = '$root|${Dates.toIso(occ)}';
+          wanted.add(ok);
           final s = sourceOf(
             engine,
             t,
@@ -483,15 +604,23 @@ class OwnerReconcile {
             sourceKey: key,
             recurrenceId: r.id,
           );
-          final cur = byKey[key];
-          // Excluída do grupo só esta ocorrência: não volta.
-          if (cur == null && r.skippedKeys.contains(key)) continue;
-          if (cur == null ? !r.paused : !s.sameAs(cur)) upserts.add(s);
+          final cur = keeper[ok];
+          if (cur == null) {
+            // Excluída do grupo só esta ocorrência: não volta.
+            if (r.skippedKeys.contains(key) || r.paused) continue;
+            upserts.add(s);
+          } else if (cur.sourceKey == key && cur.recurrenceId == r.id) {
+            if (!s.sameAs(cur)) upserts.add(s);
+          }
+          // Outra chave (ex.: de uma recorrência já encerrada, com
+          // pagamento): fica como está, sem criar outra.
         }
         // Ocorrências futuras que deixaram de existir (regra encerrada,
         // ocorrência cancelada) e ainda não têm pagamento.
         for (final e in mine.where((e) => e.recurrenceId == r.id)) {
-          if (!wanted.contains(e.sourceKey) &&
+          final k = parseRecurringKey(e.sourceKey);
+          final ok = k == null ? null : '${rootOf(k.$1)}|${k.$2}';
+          if (!wanted.contains(ok) &&
               e.date.isAfter(now) &&
               e.payments.isEmpty) {
             deletes.add(e.id);
@@ -499,7 +628,7 @@ class OwnerReconcile {
         }
       }
     }
-    return (upserts, deletes);
+    return (upserts, deletes.toList());
   }
 }
 
