@@ -503,7 +503,9 @@ void main() {
     expect(fc.otherEntries.length, 4);
     expect(find.textContaining('Parcelado 1/4'), findsOneWidget);
 
-    await tester.tap(find.text('Mês a mês'));
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
     await tester.pumpAndSettle();
     expect(find.text('Sofá'), findsOneWidget);
     final total = tester.widget<Text>(
@@ -705,7 +707,9 @@ void main() {
     );
 
     // Mês a mês: uma linha da série, 3 meses; abre por pessoa.
-    await tester.tap(find.text('Mês a mês'));
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
     await tester.pumpAndSettle();
     final seriesId = fc.otherEntryById(firstId)!.seriesId!;
     expect(
@@ -766,9 +770,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mês a mês'));
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Por pessoa'));
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group-person')));
     await tester.pumpAndSettle();
     // "Pai" e "Seu Pai" (mesmo usuário) somam numa linha só.
     expect(find.byKey(const ValueKey('oe-sheet-row-pai')), findsOneWidget);
@@ -825,9 +833,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mês a mês'));
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Por pessoa'));
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group-person')));
     await tester.pumpAndSettle();
     // Abrir a pessoa já abre cartão/conta e categoria (um item só cada),
     // na mesma linha.
@@ -924,9 +936,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mês a mês'));
+      await tester.tap(find.byKey(const ValueKey('oe-view')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Por pessoa'));
+      await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-group-person')));
       await tester.pumpAndSettle();
       // Fechada: só a coluna PESSOA; cada nível aberto ganha uma coluna.
       expect(find.byKey(const ValueKey('oe-sheet-col-header-1')), findsNothing);
@@ -1018,7 +1034,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mês a mês'));
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
     await tester.pumpAndSettle();
     final third = _m.add(2);
     await tester.longPress(
@@ -1080,9 +1098,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mês a mês'));
+      await tester.tap(find.byKey(const ValueKey('oe-view')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Por pessoa'));
+      await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-group-person')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
       await tester.pumpAndSettle();

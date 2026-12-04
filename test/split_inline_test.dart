@@ -155,6 +155,59 @@ void main() {
     sc.dispose();
   });
 
+  testWidgets('quadro recolhível: começa fechado e abre pelo cabeçalho', (
+    tester,
+  ) async {
+    final fc = FinanceController(MemoryRepo());
+    await tester.runAsync(fc.load);
+    final g = _group([_expense('e1', 30000, 6000, 18000)]);
+    final sc = SharedController(
+      _SplitApi(SharedState(userId: me, groups: [g])),
+      fc,
+    );
+    await tester.runAsync(sc.refresh);
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: fc),
+          ChangeNotifierProvider<SharedController>.value(value: sc),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: SplitSummary(
+              group: sc.group('g1')!,
+              expenses: sc.group('g1')!.expenses,
+              title: 'Compartilhadas · Dez/26',
+              collapsible: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Fechado: nome, período e total; sem os campos de %.
+    expect(find.textContaining('Compartilhadas · Dez/26'), findsOneWidget);
+    expect(find.text(Money(30000).format()), findsOneWidget);
+    expect(_field('split-summary-pct-g1-$me'), findsNothing);
+    final toggle = find.byKey(const ValueKey('split-summary-toggle-g1'));
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Abrir divisão de Casa'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(_field('split-summary-pct-g1-$me'), findsOneWidget);
+    expect(find.textContaining('aplica a todas'), findsOneWidget);
+    expect(find.bySemanticsLabel('Recolher divisão de Casa'), findsOneWidget);
+    semantics.dispose();
+    // Fecha de novo.
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(_field('split-summary-pct-g1-$me'), findsNothing);
+    sc.dispose();
+  });
+
   testWidgets('detalhe do cartão: quadro e coluna Divisão com % editável', (
     tester,
   ) async {

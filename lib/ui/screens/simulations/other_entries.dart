@@ -93,6 +93,10 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
   int? sheetPreset = 12;
   MonthRange sheetRange = MonthRange.starting(YearMonth.now(), 12);
 
+  /// Painéis recolhíveis: resumo completo (lembrado) e "Como funciona?".
+  bool summaryOpen = false;
+  bool helpOpen = false;
+
   final searchCtrl = TextEditingController();
 
   @override
@@ -113,6 +117,7 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     'sheetPreset': sheetPreset,
     'sheetFrom': sheetRange.from.key,
     'sheetTo': sheetRange.to.key,
+    'summaryOpen': summaryOpen,
   };
 
   @override
@@ -146,6 +151,7 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
         // mantém o padrão
       }
     }
+    summaryOpen = j['summaryOpen'] as bool? ?? false;
     sheetPreset = (j['sheetPreset'] as num?)?.toInt();
     if (!j.containsKey('sheetPreset')) sheetPreset = 12;
   }
@@ -181,6 +187,25 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     ),
   );
 
+  /// Volta para o período que começa no mês atual (mesmo tamanho).
+  void _sheetToday() => setFilters(
+    () => sheetRange = MonthRange.starting(
+      YearMonth.now(),
+      sheetRange.months.length,
+    ),
+  );
+
+  /// Mês ou ano anterior/seguinte na visão em grade.
+  void _shiftPeriod(int step) {
+    if (period.startsWith('m:')) {
+      final m = YearMonth.parse(period.substring(2)).add(step);
+      setFilters(() => period = 'm:${m.key}');
+    } else if (period.startsWith('y:')) {
+      final y = int.parse(period.substring(2)) + step;
+      setFilters(() => period = 'y:$y');
+    }
+  }
+
   Future<void> _customSheetRange() async {
     final r = await showDialog<MonthRange>(
       context: context,
@@ -203,7 +228,8 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
 
   int get _activeFilters => [
     query.trim().isNotEmpty,
-    period != 'all',
+    // Na visão mês a mês vale o período da barra, não o filtro de mês.
+    !sheet && period != 'all',
     personIds.isNotEmpty,
     statuses.isNotEmpty,
     linked != null,
@@ -420,9 +446,142 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
         ],
       ),
     );
-    // Dentro de Movimentações o botão vai para a barra de título.
-    final inHeader = HeaderActionsScope.publish(context, [
-      if (sc != null)
+    final phone = isPhone(context);
+    final title = sheet
+        ? '${sheetRange.from.shortLabel} – ${sheetRange.to.shortLabel}'
+        : periodOptions[period] ?? '';
+    void toggleHelp([bool? v]) => setState(() => helpOpen = v ?? !helpOpen);
+
+    // Ação principal: criar. Só compartilhadas → nova compartilhada.
+    final newLabel = 'Nova ${_typeNoun(widget.type)}';
+    void newOther() => editOtherEntry(
+      context,
+      type: widget.type,
+      month: selMonth ?? YearMonth.now(),
+    );
+    final (String, String, IconData, VoidCallback)? primary = onlyShared
+        ? sc.managedGroups.isNotEmpty
+              ? (
+                  'oe-shared-new',
+                  'Nova compartilhada',
+                  Icons.group_add_outlined,
+                  () => newSharedExpense(context),
+                )
+              : withShared && groups.isEmpty
+              ? (
+                  'oe-shared-create-group',
+                  'Criar grupo',
+                  Icons.group_add_outlined,
+                  () => createGroupFlow(context),
+                )
+              : null
+        : wants(OtherSource.other)
+        ? ('oe-new-${widget.type.name}', newLabel, Icons.add, newOther)
+        : null;
+    final Widget? primaryButton = primary == null
+        ? null
+        : phone
+        ? IconButton.filled(
+            key: ValueKey(primary.$1),
+            tooltip: primary.$2,
+            onPressed: primary.$4,
+            icon: Icon(primary.$3),
+          )
+        : FilledButton.icon(
+            key: ValueKey(primary.$1),
+            onPressed: primary.$4,
+            icon: Icon(primary.$3),
+            label: Text(primary.$2),
+          );
+
+    // Ações secundárias num menu só (⋯).
+    final menuItems = <Widget>[
+      if (wants(OtherSource.other)) ...[
+        if (primary?.$1 != 'oe-new-${widget.type.name}')
+          _menuItem('oe-menu-new', newLabel, Icons.add, newOther),
+        _menuItem(
+          'oe-people',
+          'Pessoas (${fc.people.length})',
+          Icons.group_outlined,
+          () => editPersons(context),
+        ),
+      ],
+      if (sc != null && wants(OtherSource.shared)) ...[
+        if (sc.managedGroups.isNotEmpty) ...[
+          if (primary?.$1 != 'oe-shared-new')
+            _menuItem(
+              'oe-shared-new',
+              'Nova compartilhada',
+              Icons.group_add_outlined,
+              () => newSharedExpense(context),
+            ),
+          _menuItem(
+            'oe-shared-existing',
+            'Compartilhar lançada',
+            Icons.call_split,
+            () => pickTransactionToShare(context),
+          ),
+        ] else if (withShared &&
+            groups.isEmpty &&
+            primary?.$1 != 'oe-shared-create-group')
+          _menuItem(
+            'oe-shared-create-group',
+            'Criar grupo para compartilhar',
+            Icons.group_add_outlined,
+            () => createGroupFlow(context),
+          ),
+        _menuItem(
+          'oe-shared-groups',
+          'Grupos (${groups.length})',
+          Icons.groups_outlined,
+          () => push(context, const SharedGroupsScreen()),
+          badge: invites,
+        ),
+        _menuItem(
+          'oe-menu-summary',
+          'Resumo das compartilhadas',
+          Icons.insights_outlined,
+          () => push(context, const SharedSummaryScreen()),
+        ),
+        _menuItem(
+          'oe-menu-shared-account',
+          'Compartilhadas no orçamento…',
+          Icons.account_balance_outlined,
+          () => editSharedBudget(context),
+        ),
+        if (phone)
+          _menuItem(
+            'oe-menu-refresh',
+            'Atualizar compartilhadas',
+            Icons.refresh,
+            sc.refresh,
+          ),
+      ],
+      const Divider(height: 1),
+      _menuItem(
+        'oe-menu-help',
+        'Como funciona?',
+        Icons.help_outline,
+        () => toggleHelp(true),
+      ),
+    ];
+    final moreButton = MenuAnchor(
+      menuChildren: menuItems,
+      builder: (context, ctl, _) => IconButton(
+        key: const ValueKey('oe-more'),
+        tooltip: 'Mais ações',
+        onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
+        icon: Badge(
+          isLabelVisible: invites > 0,
+          label: Text('$invites'),
+          child: const Icon(Icons.more_horiz),
+        ),
+      ),
+    );
+
+    // Dentro de Movimentações os botões vão para a barra de título.
+    final actions = <Widget>[
+      if (sc != null && !phone)
         if (sc.loading)
           const Padding(
             padding: EdgeInsets.all(14),
@@ -440,159 +599,133 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             onPressed: sc.refresh,
           ),
       filterButton,
-    ]);
+      moreButton,
+      if (primaryButton != null) ...[const SizedBox(width: 4), primaryButton],
+    ];
+    final inHeader = HeaderActionsScope.publish(context, actions);
+
+    // Contexto que define os valores exibidos (conta e "minha parte").
+    final contextChips = <Widget>[
+      if (wants(OtherSource.other))
+        PopupMenuButton<String>(
+          key: const ValueKey('oe-account'),
+          tooltip: 'Conta usada no orçamento',
+          onSelected: (id) => runAction(context, () => fc.setOtherAccount(id)),
+          itemBuilder: (_) => [
+            for (final a in fc.activeAccounts)
+              CheckedPopupMenuItem(
+                value: a.id,
+                checked: a.id == account?.id,
+                child: Text(a.name),
+              ),
+          ],
+          child: Chip(
+            avatar: const Icon(Icons.account_balance_outlined, size: 16),
+            label: Text('Conta: ${account?.name ?? 'nenhuma'}'),
+          ),
+        ),
+      if (sc != null && wants(OtherSource.shared))
+        ActionChip(
+          key: const ValueKey('oe-shared-account'),
+          tooltip: 'Conta e valor das compartilhadas no orçamento',
+          onPressed: () => editSharedBudget(context),
+          avatar: const Icon(Icons.groups_outlined, size: 16),
+          label: Text(sharedBudgetLabel(fc)),
+        ),
+    ];
+
+    final helpToggle = Semantics(
+      expanded: helpOpen,
+      child: TextButton.icon(
+        key: const ValueKey('oe-help-toggle'),
+        onPressed: toggleHelp,
+        icon: const Icon(Icons.help_outline, size: 18),
+        label: Text(helpOpen ? 'Fechar ajuda' : 'Como funciona?'),
+      ),
+    );
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+      key: const PageStorageKey('oe-list'),
+      padding: EdgeInsets.fromLTRB(16, phone ? 8 : 12, 16, 96),
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Text(
-                isIncome
-                    ? 'Receitas avulsas (aluguel recebido, ajuda de alguém...). As '
-                          'vinculadas entram no orçamento como uma linha "Outras '
-                          'receitas" por mês.'
-                    : 'Despesas que você paga e divide com outras pessoas. As '
-                          'vinculadas entram no orçamento como uma linha "Outras '
-                          'despesas" por mês (como a fatura do cartão), e cada '
-                          'reembolso recebido vira uma receita na data do pagamento. '
-                          'O que não for dividido fica com você.'
-                          '${sc != null ? ' As compartilhadas são as despesas '
-                                    'dos seus grupos (cada pessoa vê a própria '
-                                    'parte no orçamento).' : ''}',
-                style: context.text.bodySmall?.copyWith(
-                  color: context.fin.subtle,
-                ),
-              ),
-            ),
-            if (!inHeader) ...[const SizedBox(width: 8), filterButton],
-          ],
-        ),
-        if (sc != null) ...[
-          const SizedBox(height: 12),
-          // Filtro principal da tela: Outras despesas / Compartilhadas.
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<OtherSource?>(
-              key: const ValueKey('oe-source'),
-              segments: [
-                const ButtonSegment(
-                  value: null,
-                  icon: Icon(Icons.select_all),
-                  label: Text('Todas'),
-                ),
-                for (final s in OtherSource.values)
-                  ButtonSegment(
-                    value: s,
-                    icon: Icon(s.icon),
-                    label: s == OtherSource.shared && invites > 0
-                        ? Badge(
-                            label: Text('$invites'),
-                            offset: const Offset(12, -6),
-                            child: Text(s.label),
-                          )
-                        : Text(s.label),
-                  ),
-              ],
-              selected: {sources.length == 1 ? sources.first : null},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) =>
-                  setFilters(() => sources = v.first == null ? {} : {v.first!}),
+        if (!inHeader)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: actions,
             ),
           ),
-          if (wants(OtherSource.shared))
-            const SharedInvitesCard(padding: EdgeInsets.only(top: 12)),
-        ],
-        const SizedBox(height: 12),
+        // Escopo (Todas / Outras despesas / Compartilhadas) e contexto.
         Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (wants(OtherSource.other)) ...[
-              FilledButton.icon(
-                key: ValueKey('oe-new-${widget.type.name}'),
-                onPressed: () => editOtherEntry(
-                  context,
-                  type: widget.type,
-                  month: selMonth ?? YearMonth.now(),
-                ),
-                icon: const Icon(Icons.add),
-                label: Text('Nova ${_typeNoun(widget.type)}'),
-              ),
-              OutlinedButton.icon(
-                key: const ValueKey('oe-people'),
-                onPressed: () => editPersons(context),
-                icon: const Icon(Icons.group_outlined),
-                label: Text('Pessoas (${fc.people.length})'),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Conta usada no orçamento',
-                onSelected: (id) =>
-                    runAction(context, () => fc.setOtherAccount(id)),
-                itemBuilder: (_) => [
-                  for (final a in fc.activeAccounts)
-                    CheckedPopupMenuItem(
-                      value: a.id,
-                      checked: a.id == account?.id,
-                      child: Text(a.name),
+            if (sc != null)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<OtherSource?>(
+                  key: const ValueKey('oe-source'),
+                  segments: [
+                    ButtonSegment(
+                      value: null,
+                      icon: phone ? null : const Icon(Icons.select_all),
+                      label: const Text('Todas'),
                     ),
-                ],
-                child: Chip(
-                  avatar: const Icon(Icons.account_balance_outlined, size: 16),
-                  label: Text('Conta: ${account?.name ?? 'nenhuma'}'),
+                    for (final s in OtherSource.values)
+                      ButtonSegment(
+                        value: s,
+                        icon: phone ? null : Icon(s.icon),
+                        label: s == OtherSource.shared && invites > 0
+                            ? Badge(
+                                label: Text('$invites'),
+                                offset: const Offset(12, -6),
+                                child: Text(s.label),
+                              )
+                            : Text(s.label),
+                      ),
+                  ],
+                  selected: {sources.length == 1 ? sources.first : null},
+                  showSelectedIcon: false,
+                  style: phone
+                      ? const ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                        )
+                      : null,
+                  onSelectionChanged: (v) => setFilters(
+                    () => sources = v.first == null ? {} : {v.first!},
+                  ),
                 ),
               ),
-            ],
-            if (sc != null && wants(OtherSource.shared)) ...[
-              if (sc.managedGroups.isNotEmpty) ...[
-                (onlyShared ? FilledButton.icon : OutlinedButton.icon)(
-                  key: const ValueKey('oe-shared-new'),
-                  onPressed: () => newSharedExpense(context),
-                  icon: const Icon(Icons.group_add_outlined),
-                  label: const Text('Nova compartilhada'),
-                ),
-                OutlinedButton.icon(
-                  key: const ValueKey('oe-shared-existing'),
-                  onPressed: () => pickTransactionToShare(context),
-                  icon: const Icon(Icons.call_split),
-                  label: const Text('Compartilhar lançada'),
-                ),
-              ] else if (withShared && groups.isEmpty)
-                OutlinedButton.icon(
-                  key: const ValueKey('oe-shared-create-group'),
-                  onPressed: () => createGroupFlow(context),
-                  icon: const Icon(Icons.group_add_outlined),
-                  label: const Text('Criar grupo para compartilhar'),
-                ),
-              ActionChip(
-                key: const ValueKey('oe-shared-account'),
-                tooltip: 'Conta e valor das compartilhadas no orçamento',
-                onPressed: () => editSharedBudget(context),
-                avatar: const Icon(Icons.account_balance_outlined, size: 16),
-                label: Text(sharedBudgetLabel(fc)),
-              ),
-              OutlinedButton.icon(
-                key: const ValueKey('oe-shared-summary'),
-                onPressed: () => push(context, const SharedSummaryScreen()),
-                icon: const Icon(Icons.insights_outlined),
-                label: const Text('Resumo'),
-              ),
-              OutlinedButton.icon(
-                key: const ValueKey('oe-shared-groups'),
-                onPressed: () => push(context, const SharedGroupsScreen()),
-                icon: Badge(
-                  isLabelVisible: invites > 0,
-                  label: Text('$invites'),
-                  child: const Icon(Icons.groups_outlined),
-                ),
-                label: Text('Grupos (${groups.length})'),
-              ),
-            ],
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [...contextChips, if (!phone) helpToggle],
+            ),
           ],
         ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 180),
+          alignment: Alignment.topCenter,
+          child: helpOpen
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: _HowItWorks(
+                    isIncome: isIncome,
+                    withShared: sc != null,
+                    onClose: () => toggleHelp(false),
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+        if (sc != null && wants(OtherSource.shared))
+          const SharedInvitesCard(padding: EdgeInsets.only(top: 12)),
         if (account == null && wants(OtherSource.other))
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -612,232 +745,14 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                 : const LinearProgressIndicator(),
           ),
         const SizedBox(height: 12),
-        // No celular os indicadores ficam dois por linha.
-        KpiWrap(
-          width: 190,
-          children: (kpiW) => isIncome
-              ? [
-                  SimKpi(
-                    width: kpiW,
-                    label: 'Previsto',
-                    value: fmtCents(sum.total),
-                    icon: Icons.event_note_outlined,
-                  ),
-                  SimKpi(
-                    width: kpiW,
-                    label: 'Recebido',
-                    value: fmtCents(sum.received),
-                    icon: Icons.check_circle_outline,
-                    color: context.fin.positive,
-                  ),
-                  SimKpi(
-                    width: kpiW,
-                    label: 'A receber',
-                    value: fmtCents(sum.outstanding),
-                    icon: Icons.schedule,
-                    color: context.fin.negative,
-                  ),
-                  _counts(context, sum, kpiW),
-                ]
-              : onlyShared
-              ? [
-                  SimKpi(
-                    key: const ValueKey('oe-kpi-group-total'),
-                    width: kpiW,
-                    label: 'Total do grupo',
-                    value: fmtCents(sum.total),
-                    icon: Icons.groups_outlined,
-                  ),
-                  SimKpi(
-                    key: const ValueKey('oe-kpi-my-part'),
-                    width: kpiW,
-                    label: 'Minha parte',
-                    value: fmtCents(sum.myPart),
-                    icon: Icons.person_outline,
-                  ),
-                  SimKpi(
-                    key: const ValueKey('oe-kpi-i-owe'),
-                    width: kpiW,
-                    label: 'Eu devo',
-                    value: fmtCents(sum.iOwe),
-                    icon: Icons.call_made,
-                    color: context.fin.negative,
-                  ),
-                  SimKpi(
-                    key: const ValueKey('oe-kpi-to-receive'),
-                    width: kpiW,
-                    label: 'A receber',
-                    value: fmtCents(sum.outstanding),
-                    icon: Icons.call_received,
-                    color: context.fin.positive,
-                  ),
-                  _counts(context, sum, kpiW),
-                ]
-              : [
-                  SimKpi(
-                    width: kpiW,
-                    label: 'Total de despesas',
-                    value: fmtCents(sum.total),
-                    icon: Icons.receipt_long_outlined,
-                  ),
-                  SimKpi(
-                    width: kpiW,
-                    label: 'Atribuído a outras pessoas',
-                    value: fmtCents(sum.assigned),
-                    icon: Icons.group_outlined,
-                  ),
-                  SimKpi(
-                    width: kpiW,
-                    label: 'Recebido',
-                    value: fmtCents(sum.received),
-                    icon: Icons.check_circle_outline,
-                    color: context.fin.positive,
-                  ),
-                  SimKpi(
-                    width: kpiW,
-                    label: 'A receber',
-                    value: fmtCents(sum.outstanding),
-                    icon: Icons.schedule,
-                    color: context.fin.negative,
-                  ),
-                  if (sum.iOwe > 0)
-                    SimKpi(
-                      key: const ValueKey('oe-kpi-i-owe'),
-                      width: kpiW,
-                      label: 'Eu devo',
-                      value: fmtCents(sum.iOwe),
-                      icon: Icons.call_made,
-                      color: context.fin.negative,
-                    ),
-                  _counts(context, sum, kpiW),
-                ],
+        _summary(
+          context,
+          sum,
+          onlyShared,
+          sc != null && wants(OtherSource.shared),
         ),
-        const SizedBox(height: 24),
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          children: [
-            SegmentedButton<bool>(
-              key: const ValueKey('oe-view'),
-              segments: const [
-                ButtonSegment(
-                  value: false,
-                  icon: Icon(Icons.grid_on_outlined),
-                  label: Text('Grade'),
-                ),
-                ButtonSegment(
-                  value: true,
-                  icon: Icon(Icons.calendar_view_month_outlined),
-                  label: Text('Mês a mês'),
-                ),
-              ],
-              selected: {sheet},
-              onSelectionChanged: (v) => setFilters(() => sheet = v.first),
-            ),
-            if (sheet)
-              SegmentedButton<String>(
-                key: const ValueKey('oe-sheet-group'),
-                segments: [
-                  const ButtonSegment(
-                    value: 'entry',
-                    label: Text('Por lançamento'),
-                  ),
-                  const ButtonSegment(
-                    value: 'person',
-                    label: Text('Por pessoa'),
-                  ),
-                  if (!isIncome)
-                    const ButtonSegment(
-                      value: 'category',
-                      label: Text('Por categoria'),
-                    ),
-                ],
-                selected: {
-                  sheetByCategory && !isIncome
-                      ? 'category'
-                      : sheetByPerson
-                      ? 'person'
-                      : 'entry',
-                },
-                onSelectionChanged: (v) => setFilters(() {
-                  sheetByPerson = v.first == 'person';
-                  sheetByCategory = v.first == 'category';
-                }),
-              ),
-          ],
-        ),
-        if (sheet) ...[
-          const SizedBox(height: 12),
-          // Período igual ao da Projeção financeira mensal.
-          SingleChildScrollView(
-            key: const ValueKey('oe-sheet-period'),
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final m in [3, 6, 12, 24])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      key: ValueKey('oe-sheet-preset-$m'),
-                      label: Text('$m meses'),
-                      selected: sheetPreset == m,
-                      onSelected: (_) => _setSheetPreset(m),
-                    ),
-                  ),
-                ChoiceChip(
-                  key: const ValueKey('oe-sheet-custom'),
-                  avatar: const Icon(Icons.date_range, size: 16),
-                  label: const Text('Personalizado'),
-                  selected: sheetPreset == null,
-                  onSelected: (_) => _customSheetRange(),
-                ),
-              ],
-            ),
-          ),
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'Voltar 1 ano',
-                onPressed: () => _shiftSheet(-12),
-                icon: const Icon(Icons.keyboard_double_arrow_left),
-              ),
-              IconButton(
-                key: const ValueKey('oe-sheet-prev'),
-                tooltip: 'Voltar 1 mês',
-                onPressed: () => _shiftSheet(-1),
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Expanded(
-                child: Text(
-                  '${sheetRange.from.shortLabel} – ${sheetRange.to.shortLabel}',
-                  key: const ValueKey('oe-sheet-range'),
-                  textAlign: TextAlign.center,
-                  style: context.text.titleMedium,
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('oe-sheet-next'),
-                tooltip: 'Avançar 1 mês',
-                onPressed: () => _shiftSheet(1),
-                icon: const Icon(Icons.chevron_right),
-              ),
-              IconButton(
-                tooltip: 'Avançar 1 ano',
-                onPressed: () => _shiftSheet(12),
-                icon: const Icon(Icons.keyboard_double_arrow_right),
-              ),
-            ],
-          ),
-          Text(
-            sheetByCategory && !isIncome
-                ? 'Toque numa categoria para ver os lançamentos dela.'
-                : sheetByPerson
-                ? 'Toque numa pessoa para ver os lançamentos dela.'
-                : 'Toque num lançamento para abrir os valores por '
-                      'pessoa; toque num valor para abrir o mês.',
-            style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
-          ),
-        ],
+        const SizedBox(height: 12),
+        _controls(context, title, periodOptions),
         if (selMonth != null && !sheet && wants(OtherSource.other)) ...[
           const SizedBox(height: 12),
           _MonthLine(type: widget.type, month: selMonth),
@@ -855,7 +770,8 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                 padding: const EdgeInsets.only(bottom: 12),
                 child: SplitSummaries(
                   expenses: shared,
-                  title: 'Compartilhadas ${periodOptions[period] ?? ''}'.trim(),
+                  title: 'Compartilhadas · $title'.trim(),
+                  collapsible: true,
                 ),
               );
             },
@@ -895,6 +811,442 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     );
   }
 
+  Widget _menuItem(
+    String key,
+    String label,
+    IconData icon,
+    VoidCallback onPressed, {
+    int badge = 0,
+  }) => MenuItemButton(
+    key: ValueKey(key),
+    leadingIcon: Badge(
+      isLabelVisible: badge > 0,
+      label: Text('$badge'),
+      child: Icon(icon, size: 20),
+    ),
+    onPressed: onPressed,
+    child: Text(label),
+  );
+
+  /// Faixa compacta com os totais principais; "Ver resumo completo" abre o
+  /// restante (atribuído, recebido, situação e o resumo das compartilhadas).
+  Widget _summary(
+    BuildContext context,
+    _Totals sum,
+    bool onlyShared,
+    bool sharedActions,
+  ) {
+    final neg = context.fin.negative, pos = context.fin.positive;
+    final main = <Widget>[
+      if (isIncome) ...[
+        _figure(
+          context,
+          null,
+          'Previsto',
+          sum.total,
+          Icons.event_note_outlined,
+        ),
+        _figure(
+          context,
+          null,
+          'A receber',
+          sum.outstanding,
+          Icons.schedule,
+          neg,
+        ),
+      ] else if (onlyShared) ...[
+        _figure(
+          context,
+          'oe-kpi-group-total',
+          'Total do grupo',
+          sum.total,
+          Icons.groups_outlined,
+        ),
+        _figure(
+          context,
+          'oe-kpi-to-receive',
+          'A receber',
+          sum.outstanding,
+          Icons.call_received,
+          pos,
+        ),
+        _figure(
+          context,
+          'oe-kpi-i-owe',
+          'Eu devo',
+          sum.iOwe,
+          Icons.call_made,
+          neg,
+        ),
+      ] else ...[
+        _figure(
+          context,
+          'oe-kpi-total',
+          'Total de despesas',
+          sum.total,
+          Icons.receipt_long_outlined,
+        ),
+        _figure(
+          context,
+          'oe-kpi-outstanding',
+          'A receber',
+          sum.outstanding,
+          Icons.schedule,
+          neg,
+        ),
+        if (sum.iOwe > 0)
+          _figure(
+            context,
+            'oe-kpi-i-owe',
+            'Eu devo',
+            sum.iOwe,
+            Icons.call_made,
+            neg,
+          ),
+      ],
+    ];
+    final toggle = Semantics(
+      expanded: summaryOpen,
+      child: TextButton.icon(
+        key: const ValueKey('oe-summary-toggle'),
+        onPressed: () => setFilters(() => summaryOpen = !summaryOpen),
+        iconAlignment: IconAlignment.end,
+        icon: Icon(summaryOpen ? Icons.expand_less : Icons.expand_more),
+        label: Text(
+          summaryOpen ? 'Ocultar resumo completo' : 'Ver resumo completo',
+        ),
+      ),
+    );
+    final rest = KpiWrap(
+      width: 190,
+      children: (kpiW) => [
+        if (isIncome)
+          SimKpi(
+            width: kpiW,
+            label: 'Recebido',
+            value: fmtCents(sum.received),
+            icon: Icons.check_circle_outline,
+            color: pos,
+          )
+        else if (onlyShared)
+          SimKpi(
+            key: const ValueKey('oe-kpi-my-part'),
+            width: kpiW,
+            label: 'Minha parte',
+            value: fmtCents(sum.myPart),
+            icon: Icons.person_outline,
+          )
+        else ...[
+          SimKpi(
+            key: const ValueKey('oe-kpi-assigned'),
+            width: kpiW,
+            label: 'Atribuído a outras pessoas',
+            value: fmtCents(sum.assigned),
+            icon: Icons.group_outlined,
+          ),
+          SimKpi(
+            key: const ValueKey('oe-kpi-received'),
+            width: kpiW,
+            label: 'Recebido',
+            value: fmtCents(sum.received),
+            icon: Icons.check_circle_outline,
+            color: pos,
+          ),
+        ],
+        _counts(context, sum, kpiW),
+      ],
+    );
+    return Card(
+      key: const ValueKey('oe-summary'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                Wrap(spacing: 28, runSpacing: 8, children: main),
+                toggle,
+              ],
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              alignment: Alignment.topCenter,
+              child: !summaryOpen
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      key: const ValueKey('oe-summary-full'),
+                      padding: const EdgeInsets.fromLTRB(0, 10, 6, 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          rest,
+                          if (sharedActions) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              key: const ValueKey('oe-shared-summary'),
+                              onPressed: () =>
+                                  push(context, const SharedSummaryScreen()),
+                              icon: const Icon(Icons.insights_outlined),
+                              label: const Text('Resumo das compartilhadas'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _figure(
+    BuildContext context,
+    String? key,
+    String label,
+    int cents,
+    IconData icon, [
+    Color? color,
+  ]) => Column(
+    key: key == null ? null : ValueKey(key),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color ?? context.fin.subtle),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: context.text.labelMedium?.copyWith(
+              color: context.fin.subtle,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 2),
+      Text(
+        fmtCents(cents),
+        style: context.text.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: color,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    ],
+  );
+
+  /// Barra única: modo de visualização, agrupamento e período.
+  Widget _controls(
+    BuildContext context,
+    String rangeLabel,
+    Map<String, String> periodOptions,
+  ) {
+    final group = sheetByCategory && !isIncome
+        ? 'category'
+        : sheetByPerson
+        ? 'person'
+        : 'entry';
+    const groupLabels = {
+      'entry': 'Por lançamento',
+      'person': 'Por pessoa',
+      'category': 'Por categoria',
+    };
+    final hint = group == 'category'
+        ? 'Toque numa categoria para ver os lançamentos dela.'
+        : group == 'person'
+        ? 'Toque numa pessoa para abrir cartões, contas e lançamentos dela. '
+              'Botão direito (ou toque longo) numa linha mostra mais ações.'
+        : 'Toque num lançamento para abrir os valores por pessoa; toque num '
+              'valor para abrir o mês.';
+    final left = <Widget>[
+      _Pick(
+        keyName: 'oe-view',
+        tooltip: 'Modo de visualização',
+        icon: sheet ? Icons.bar_chart : Icons.grid_on_outlined,
+        label: Text(sheet ? 'Mês a mês' : 'Grade'),
+        items: [
+          _PickItem(
+            'oe-view-grid',
+            'Grade',
+            () => setFilters(() => sheet = false),
+            checked: !sheet,
+            icon: Icons.grid_on_outlined,
+          ),
+          _PickItem(
+            'oe-view-sheet',
+            'Mês a mês',
+            () => setFilters(() => sheet = true),
+            checked: sheet,
+            icon: Icons.calendar_view_month_outlined,
+          ),
+        ],
+      ),
+      if (sheet)
+        _Pick(
+          keyName: 'oe-sheet-group',
+          tooltip: 'Agrupar linhas',
+          icon: group == 'category'
+              ? Icons.category_outlined
+              : group == 'person'
+              ? Icons.person_outline
+              : Icons.list_alt,
+          label: Text(groupLabels[group]!),
+          items: [
+            for (final g in groupLabels.keys)
+              if (g != 'category' || !isIncome)
+                _PickItem(
+                  'oe-sheet-group-$g',
+                  groupLabels[g]!,
+                  () => setFilters(() {
+                    sheetByPerson = g == 'person';
+                    sheetByCategory = g == 'category';
+                  }),
+                  checked: g == group,
+                ),
+          ],
+        ),
+      Tooltip(
+        key: const ValueKey('oe-view-hint'),
+        message: sheet
+            ? hint
+            : 'Toque numa linha para abrir a despesa; use a seta da linha '
+                  'para ver os valores por pessoa.',
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: const Duration(seconds: 6),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(
+            Icons.info_outline,
+            size: 18,
+            color: context.fin.subtle,
+            semanticLabel: 'Dica',
+          ),
+        ),
+      ),
+    ];
+    final canShift = period != 'all';
+    final right = sheet
+        ? <Widget>[
+            IconButton(
+              key: const ValueKey('oe-sheet-prev'),
+              tooltip: 'Voltar 1 mês',
+              onPressed: () => _shiftSheet(-1),
+              icon: const Icon(Icons.chevron_left),
+            ),
+            _Pick(
+              keyName: 'oe-sheet-period',
+              tooltip: 'Período',
+              icon: Icons.date_range,
+              label: Text(rangeLabel, key: const ValueKey('oe-sheet-range')),
+              items: [
+                for (final m in [3, 6, 12, 24])
+                  _PickItem(
+                    'oe-sheet-preset-$m',
+                    '$m meses',
+                    () => _setSheetPreset(m),
+                    checked: sheetPreset == m,
+                  ),
+                _PickItem(
+                  'oe-sheet-custom',
+                  'Personalizado…',
+                  _customSheetRange,
+                  checked: sheetPreset == null,
+                ),
+                null,
+                _PickItem(
+                  'oe-sheet-today',
+                  'Começar no mês atual',
+                  _sheetToday,
+                  icon: Icons.today_outlined,
+                ),
+                _PickItem(
+                  'oe-sheet-prev-year',
+                  'Voltar 1 ano',
+                  () => _shiftSheet(-12),
+                  icon: Icons.keyboard_double_arrow_left,
+                ),
+                _PickItem(
+                  'oe-sheet-next-year',
+                  'Avançar 1 ano',
+                  () => _shiftSheet(12),
+                  icon: Icons.keyboard_double_arrow_right,
+                ),
+              ],
+            ),
+            IconButton(
+              key: const ValueKey('oe-sheet-next'),
+              tooltip: 'Avançar 1 mês',
+              onPressed: () => _shiftSheet(1),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ]
+        : <Widget>[
+            IconButton(
+              key: const ValueKey('oe-period-prev'),
+              tooltip: period.startsWith('y:')
+                  ? 'Ano anterior'
+                  : 'Mês anterior',
+              onPressed: canShift ? () => _shiftPeriod(-1) : null,
+              icon: const Icon(Icons.chevron_left),
+            ),
+            _Pick(
+              keyName: 'oe-period-pick',
+              tooltip: 'Período',
+              icon: Icons.date_range,
+              label: Text(
+                periodOptions[period] ?? '',
+                key: const ValueKey('oe-period-label'),
+              ),
+              items: [
+                _PickItem(
+                  'oe-period-current',
+                  'Mês atual',
+                  () => setFilters(() => period = 'm:${YearMonth.now().key}'),
+                  icon: Icons.today_outlined,
+                ),
+                null,
+                for (final e in periodOptions.entries)
+                  _PickItem(
+                    'oe-period-${e.key}',
+                    e.value,
+                    () => setFilters(() => period = e.key),
+                    checked: e.key == period,
+                  ),
+              ],
+            ),
+            IconButton(
+              key: const ValueKey('oe-period-next'),
+              tooltip: period.startsWith('y:') ? 'Próximo ano' : 'Próximo mês',
+              onPressed: canShift ? () => _shiftPeriod(1) : null,
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ];
+    return Wrap(
+      key: const ValueKey('oe-controls'),
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: left,
+        ),
+        Row(mainAxisSize: MainAxisSize.min, children: right),
+      ],
+    );
+  }
+
   Widget _counts(BuildContext context, _Totals s, double width) => SizedBox(
     width: width,
     child: Card(
@@ -919,6 +1271,173 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
       ),
     ),
   );
+}
+
+/// Uma opção de [_Pick] (nulo no menu = divisor).
+class _PickItem {
+  final String key;
+  final String label;
+  final VoidCallback onPressed;
+  final bool checked;
+  final IconData? icon;
+  const _PickItem(
+    this.key,
+    this.label,
+    this.onPressed, {
+    this.checked = false,
+    this.icon,
+  });
+}
+
+/// Botão que mostra a escolha atual e abre as opções (toque ou teclado).
+class _Pick extends StatelessWidget {
+  final String keyName;
+  final String tooltip;
+  final IconData icon;
+  final Widget label;
+  final List<_PickItem?> items;
+  const _Pick({
+    required this.keyName,
+    required this.tooltip,
+    required this.icon,
+    required this.label,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    menuChildren: [
+      for (final it in items)
+        if (it == null)
+          const Divider(height: 1)
+        else
+          MenuItemButton(
+            key: ValueKey(it.key),
+            leadingIcon: Icon(
+              it.checked ? Icons.check : it.icon,
+              size: 18,
+              color: it.checked ? context.colors.primary : null,
+            ),
+            onPressed: it.onPressed,
+            child: Text(
+              it.label,
+              style: it.checked
+                  ? TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: context.colors.primary,
+                    )
+                  : null,
+            ),
+          ),
+    ],
+    builder: (context, ctl, _) => Semantics(
+      expanded: ctl.isOpen,
+      child: Tooltip(
+        message: tooltip,
+        child: OutlinedButton(
+          key: ValueKey(keyName),
+          onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            visualDensity: VisualDensity.compact,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18),
+              const SizedBox(width: 8),
+              label,
+              const SizedBox(width: 4),
+              Icon(
+                ctl.isOpen ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Explicação geral de como as outras despesas entram no orçamento.
+class _HowItWorks extends StatelessWidget {
+  final bool isIncome;
+  final bool withShared;
+  final VoidCallback onClose;
+  const _HowItWorks({
+    required this.isIncome,
+    required this.withShared,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.text.bodyMedium;
+    final points = isIncome
+        ? const [
+            'Receitas avulsas (aluguel recebido, ajuda de alguém...).',
+            'As vinculadas entram no orçamento como uma linha "Outras '
+                'receitas" por mês, na conta escolhida em "Conta".',
+          ]
+        : [
+            'Despesas que você paga e divide com outras pessoas.',
+            'As vinculadas entram no orçamento como uma linha "Outras '
+                'despesas" por mês (como a fatura do cartão), na conta '
+                'escolhida em "Conta".',
+            'Cada reembolso recebido vira uma receita na data do pagamento. '
+                'O que não for dividido fica com você.',
+            if (withShared)
+              'As compartilhadas são as despesas dos seus grupos: cada pessoa '
+                  'vê a própria parte no orçamento. "Compartilhadas: conta · '
+                  'total/minha parte" define como elas entram no seu.',
+            'Os quadros "Compartilhadas" mostram a divisão do grupo no '
+                'período: abra um para ver e ajustar o % de cada pessoa.',
+          ];
+    return Card(
+      key: const ValueKey('oe-help'),
+      margin: EdgeInsets.zero,
+      color: context.colors.primaryContainer.withValues(alpha: 0.35),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 4, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.help_outline,
+                  size: 18,
+                  color: context.colors.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('Como funciona?', style: context.text.titleSmall),
+                ),
+                IconButton(
+                  key: const ValueKey('oe-help-close'),
+                  tooltip: 'Fechar ajuda',
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ],
+            ),
+            for (final p in points)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('•  ', style: style),
+                    Expanded(child: Text(p, style: style)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Totais das linhas exibidas (outras despesas e compartilhadas).
