@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/dates.dart';
+import '../core/money.dart';
 import '../data/cloud/shared_api.dart';
 import '../domain/engine/financial_engine.dart';
 import '../domain/engine/shared_engine.dart';
@@ -40,6 +41,25 @@ class SharedController extends ChangeNotifier {
 
   bool _disposed = false;
   Future<void>? _running;
+
+  /// Uma escrita no servidor por vez: a sincronização automática e as
+  /// ações da tela não se cruzam (antes, as duas podiam compartilhar a
+  /// mesma recorrência ao mesmo tempo e os lançamentos saíam em dobro).
+  Completer<void>? _busy;
+
+  Future<T> _exclusive<T>(Future<T> Function() fn) async {
+    while (_busy != null) {
+      await _busy!.future;
+    }
+    final done = _busy = Completer<void>();
+    try {
+      return await fn();
+    } finally {
+      _busy = null;
+      done.complete();
+    }
+  }
+
   Timer? _debounce;
   FinanceData? _lastData;
 
@@ -84,10 +104,12 @@ class SharedController extends ChangeNotifier {
     loading = true;
     notifyListeners();
     try {
-      state = await api.state();
-      error = null;
-      loaded = true;
-      if (await _push()) state = await api.state();
+      await _exclusive(() async {
+        state = await api.state();
+        error = null;
+        loaded = true;
+        if (await _push()) state = await api.state();
+      });
       await finance.applyShared(state);
     } catch (e) {
       error = '$e';
@@ -104,6 +126,7 @@ class SharedController extends ChangeNotifier {
     );
     if (ups.isEmpty &&
         dels.isEmpty &&
+        duplicateRecurrences().isEmpty &&
         paidInBudget().isEmpty &&
         groupCardPlan().isEmpty) {
       return;
@@ -137,6 +160,11 @@ class SharedController extends ChangeNotifier {
     for (final id in dels) {
       await api.deleteExpense(id);
     }
+    // Mesma recorrência compartilhada mais de uma vez: fica só a primeira.
+    final dup = duplicateRecurrences();
+    for (final id in dup) {
+      await api.cancelRecurrence(id, Dates.today());
+    }
     // Compras novas do cartão do grupo (ex.: cartão casa) entram no grupo.
     final auto = groupCardPlan();
     for (final x in auto.expenses) {
@@ -158,8 +186,16 @@ class SharedController extends ChangeNotifier {
     return payments.isNotEmpty ||
         ups.isNotEmpty ||
         dels.isNotEmpty ||
+        dup.isNotEmpty ||
         !auto.isEmpty;
   }
+
+  /// Recorrências compartilhadas repetidas (mesma regra do orçamento) a
+  /// encerrar.
+  List<String> duplicateRecurrences() => OwnerReconcile.duplicateRecurrences(
+    state: state,
+    rules: finance.data.recurringRules,
+  );
 
   /// Compras do cartão vinculado a cada grupo que eu gerencio e ainda não
   /// estão em grupo nenhum: lançamentos (inclusive parcelas) cuja fatura é
@@ -293,7 +329,11 @@ class SharedController extends ChangeNotifier {
     if (api == null) {
       throw StateError('Disponível apenas com a conta na nuvem');
     }
-    final r = await fn(api);
+    final r = await _exclusive(() => fn(api));
+    // Uma sincronização que começou antes desta ação pode ter lido o estado
+    // antigo: espera ela e busca de novo.
+    final running = _running;
+    if (running != null) await running;
     await refresh();
     return r;
   }
@@ -318,7 +358,7 @@ class SharedController extends ChangeNotifier {
         for (final r in state.groups.expand((g) => g.recurrences))
           if (r.ownerId == me &&
               r.sourceRuleId != null &&
-              OwnerReconcile.ruleChain(
+              OwnerReconcile.lineage(
                 r.sourceRuleId!,
                 finance.data.recurringRules,
               ).contains(t.recurringId))
@@ -331,20 +371,61 @@ class SharedController extends ChangeNotifier {
         .firstOrNull;
   }
 
-  /// Recorrência compartilhada de uma regra minha.
-  ShareRecurrence? recurrenceForRule(RecurringRule r) {
+  /// Recorrência compartilhada de uma regra minha (qualquer versão dela,
+  /// anterior ou posterior), opcionalmente só no grupo [groupId].
+  ShareRecurrence? recurrenceForRule(RecurringRule r, {String? groupId}) {
+    final rules = finance.data.recurringRules;
+    final family = OwnerReconcile.lineage(r.id, rules);
     for (final g in state.groups) {
-      for (final x in g.recurrences) {
+      if (groupId != null && g.id != groupId) continue;
+      // A mais antiga primeiro (é a que vale quando há repetidas).
+      final list = g.recurrences.toList()
+        ..sort(
+          (a, b) => (a.createdAt ?? DateTime(9999)).compareTo(
+            b.createdAt ?? DateTime(9999),
+          ),
+        );
+      for (final x in list) {
         if (x.ownerId != me || x.sourceRuleId == null) continue;
-        if (OwnerReconcile.ruleChain(
-          x.sourceRuleId!,
-          finance.data.recurringRules,
-        ).contains(r.id)) {
+        if (family.contains(x.sourceRuleId) ||
+            OwnerReconcile.lineage(x.sourceRuleId!, rules).contains(r.id)) {
           return x;
         }
       }
     }
     return null;
+  }
+
+  /// Grupo de uma recorrência compartilhada.
+  ShareGroup? groupOfRecurrence(ShareRecurrence r) =>
+      state.groups.where((g) => g.recurrence(r.id) != null).firstOrNull;
+
+  /// Compartilha [rule] em [g] sem repetir: se alguma versão dela já está no
+  /// grupo, só atualiza categoria e divisão. Chamar dentro de [_act] (estado
+  /// recém-lido do servidor).
+  Future<void> _ensureRecurrence(
+    SharedApi a,
+    ShareGroup g,
+    RecurringRule rule, {
+    required String categoryId,
+    Map<String, int>? override,
+  }) async {
+    state = await a.state();
+    final cur = recurrenceForRule(rule, groupId: g.id);
+    if (cur != null) {
+      await a.updateRecurrence(cur.id, {
+        'categoryId': categoryId,
+        'override': ?override,
+      });
+      return;
+    }
+    await a.createRecurrence({
+      'groupId': g.id,
+      'categoryId': categoryId,
+      'sourceRuleId': rule.id,
+      'description': rule.description,
+      'override': ?override,
+    });
   }
 
   /// Grupos em que posso lançar despesas.
@@ -476,13 +557,13 @@ class SharedController extends ChangeNotifier {
       if (err != null) throw ArgumentError(err);
     }
     await _act(
-      (a) => a.createRecurrence({
-        'groupId': group.id,
-        'categoryId': category.id,
-        'sourceRuleId': r.id,
-        'description': r.description,
-        'override': ?override,
-      }),
+      (a) => _ensureRecurrence(
+        a,
+        group,
+        r,
+        categoryId: category.id,
+        override: override,
+      ),
     );
   }
 
@@ -509,7 +590,7 @@ class SharedController extends ChangeNotifier {
     final rid = group(e.groupId)?.recurrence(e.recurrenceId)?.sourceRuleId;
     if (rid == null) return null;
     final rules = finance.data.recurringRules;
-    final chain = OwnerReconcile.ruleChain(rid, rules);
+    final chain = OwnerReconcile.lineage(rid, rules);
     final versions = rules.where((r) => chain.contains(r.id)).toList()
       ..sort((a, b) => a.startDate.compareTo(b.startDate));
     return versions.lastOrNull;
@@ -600,15 +681,15 @@ class SharedController extends ChangeNotifier {
           .where((r) => r.id == t.recurringId)
           .firstOrNull;
       if (rule == null) return null;
-      if (recurrenceForRule(rule) != null) return 'recurring';
+      if (recurrenceForRule(rule, groupId: g.id) != null) return 'recurring';
       await _act(
-        (a) => a.createRecurrence({
-          'groupId': g.id,
-          'categoryId': category.id,
-          'sourceRuleId': rule.id,
-          'description': rule.description,
-          'override': ?override,
-        }),
+        (a) => _ensureRecurrence(
+          a,
+          g,
+          rule,
+          categoryId: category.id,
+          override: override,
+        ),
       );
       return 'recurring';
     }
@@ -632,6 +713,146 @@ class SharedController extends ChangeNotifier {
       }
     });
     return 'installments';
+  }
+
+  /// Regra do meu orçamento que gera a série de [e] (recorrência
+  /// compartilhada ou o lançamento avulso que virou recorrente).
+  RecurringRule? seriesRuleOf(SharedExpense e) {
+    final r = sourceRuleOf(e);
+    if (r != null) return r;
+    final t = sourceTxOf(e);
+    final rid = t?.recurringId;
+    if (rid == null) return null;
+    final rules = finance.data.recurringRules;
+    final family = OwnerReconcile.lineage(rid, rules);
+    final versions = rules.where((x) => family.contains(x.id)).toList()
+      ..sort((a, b) => a.startDate.compareTo(b.startDate));
+    return versions.lastOrNull;
+  }
+
+  /// Data da ocorrência de [e] na série (para "esta e as próximas").
+  DateTime occurrenceOf(SharedExpense e) {
+    final k = OwnerReconcile.parseRecurringKey(e.sourceKey);
+    if (k != null) return Dates.fromIso(k.$2);
+    final t = sourceTxOf(e);
+    return e.occurrenceDate ?? t?.occurrenceDate ?? t?.date ?? e.date;
+  }
+
+  /// Despesas do grupo que são da mesma série recorrente de [e] (todas as
+  /// versões da regra, inclusive a avulsa que a originou), por data.
+  List<SharedExpense> seriesExpenses(SharedExpense e) {
+    final rule = seriesRuleOf(e);
+    final g = group(e.groupId);
+    if (rule == null || g == null) return [e];
+    final rules = finance.data.recurringRules;
+    final family = OwnerReconcile.lineage(rule.id, rules);
+    final txById = {for (final t in finance.data.transactions) t.id: t};
+    final out = <SharedExpense>[];
+    for (final x in g.liveExpenses) {
+      if (x.ownerId != e.ownerId) continue;
+      final k = OwnerReconcile.parseRecurringKey(x.sourceKey);
+      final rid = k?.$1 ?? txById[x.sourceKey]?.recurringId;
+      if (rid != null && family.contains(rid)) out.add(x);
+    }
+    if (!out.any((x) => x.id == e.id)) out.add(e);
+    return out..sort((a, b) => occurrenceOf(a).compareTo(occurrenceOf(b)));
+  }
+
+  /// Faz parte de uma série recorrente minha.
+  bool isRecurringSeries(SharedExpense e) =>
+      e.ownerId == me && !e.isDeleted && seriesRuleOf(e) != null;
+
+  /// Edita a série recorrente de [e] com o mesmo valor, descrição, divisão e
+  /// categoria em todas as ocorrências do [scope]:
+  /// * [SeriesScope.one]: só esta (o lançamento desta ocorrência no
+  ///   orçamento e a divisão dela no grupo);
+  /// * [SeriesScope.next]: esta e as próximas (regra dividida nesta data);
+  /// * [SeriesScope.all]: todas, inclusive a 1ª.
+  /// A divisão e a categoria também ficam gravadas na recorrência, então as
+  /// próximas ocorrências que ainda vão ser criadas já saem iguais.
+  Future<void> editSeries(
+    SharedExpense e,
+    SeriesScope scope, {
+    Money? amount,
+    String? description,
+    Map<String, int>? split,
+    String? categoryId,
+  }) async {
+    final g = group(e.groupId);
+    if (g == null) throw StateError('Grupo não encontrado');
+    if (split != null) {
+      final err = ShareMath.checkPercentages(split, g.splitIds);
+      if (err != null) throw ArgumentError(err);
+    }
+    final rule = seriesRuleOf(e);
+    final occ = occurrenceOf(e);
+    // 1) Orçamento: valor e descrição.
+    if (amount != null || description != null) {
+      if (scope == SeriesScope.one || rule == null) {
+        final t = occurrenceTx(e);
+        if (t == null) throw StateError('Lançamento não encontrado');
+        await finance.saveTransaction(
+          t.copyWith(amount: amount, description: description?.trim()),
+        );
+      } else {
+        await finance.updateRuleSeries(
+          rule,
+          from: scope == SeriesScope.next ? occ : null,
+          amount: amount,
+          description: description,
+        );
+      }
+    }
+    // 2) Grupo: divisão e categoria (já os valores novos vêm do orçamento).
+    if (split == null && categoryId == null) {
+      await refresh();
+      return;
+    }
+    final targets = scope == SeriesScope.one
+        ? [e]
+        : seriesExpenses(e)
+              .where(
+                (x) =>
+                    scope == SeriesScope.all || !occurrenceOf(x).isBefore(occ),
+              )
+              .toList();
+    final recurrence = rule == null || scope == SeriesScope.one
+        ? null
+        : recurrenceForRule(rule, groupId: g.id);
+    await _act((a) async {
+      if (recurrence != null) {
+        await a.updateRecurrence(recurrence.id, {
+          'categoryId': ?categoryId,
+          'override': ?split,
+        });
+      }
+      for (final x in targets) {
+        await a.updateExpense(x.id, {
+          'categoryId': ?categoryId,
+          'override': ?split,
+        });
+      }
+    });
+  }
+
+  /// Lançamento do orçamento desta ocorrência (registrado ou previsto).
+  FinTransaction? occurrenceTx(SharedExpense e) {
+    final t = sourceTxOf(e);
+    if (t != null) return t;
+    final rule = seriesRuleOf(e);
+    if (rule == null) return null;
+    final family = OwnerReconcile.lineage(rule.id, finance.data.recurringRules);
+    final occ = Dates.dateOnly(occurrenceOf(e));
+    final until = YearMonth.of(occ).lastDay;
+    return finance.engine
+        .transactionsUntil(until)
+        .where(
+          (t) =>
+              t.recurringId != null &&
+              family.contains(t.recurringId) &&
+              Dates.dateOnly(t.occurrenceDate ?? t.date) == occ,
+        )
+        .firstOrNull;
   }
 
   Future<void> setRecurrencePaused(ShareRecurrence r, bool paused) =>
@@ -742,6 +963,16 @@ class SharedController extends ChangeNotifier {
     if (api == null) return Future.value(const []);
     return api.history(g.id);
   }
+}
+
+/// Alcance de uma edição numa série recorrente.
+enum SeriesScope {
+  one('Só esta'),
+  next('Esta e as próximas'),
+  all('Todas');
+
+  final String label;
+  const SeriesScope(this.label);
 }
 
 /// Compra do cartão do grupo a compartilhar.

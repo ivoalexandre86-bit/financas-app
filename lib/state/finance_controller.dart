@@ -25,6 +25,7 @@ import '../domain/engine/installments.dart';
 import '../domain/engine/month_end_planner.dart';
 import '../domain/engine/networth_engine.dart';
 import '../domain/engine/other_entries_engine.dart';
+import '../domain/engine/recurrence.dart';
 import '../domain/engine/scenario_engine.dart';
 import '../domain/engine/shared_engine.dart';
 import '../domain/engine/simulation_engine.dart';
@@ -1017,12 +1018,22 @@ class FinanceController extends ChangeNotifier {
       final ended = old.copyWith(
         endDate: today.subtract(const Duration(days: 1)),
       );
+      // A versão nova mantém o dia das ocorrências (sem isso, editar no
+      // dia 4 uma conta do dia 3 empurrava as próximas para o dia 4).
+      final (months, _) = Recurrence.step(updated);
+      final keepDay =
+          months > 0 &&
+          updated.dayOfMonth == null &&
+          Dates.dateOnly(updated.startDate) == Dates.dateOnly(old.startDate);
       target = updated.copyWith(
         id: newId('rec_'),
         startDate: updated.startDate.isBefore(today)
             ? today
             : updated.startDate,
         previousRuleId: old.id,
+        dayOfMonth: keepDay
+            ? Recurrence.firstOccurrence(old).day
+            : updated.dayOfMonth,
       );
       ops
         ..add(WriteOp.put(Coll.recurringTransactions, ended.id, ended.toJson()))
@@ -1066,6 +1077,99 @@ class FinanceController extends ChangeNotifier {
       dedup['${op.coll.name}/${op.id}'] = op;
     }
     await _commit(dedup.values.toList());
+  }
+
+  /// Edita uma recorrência inteira ou "esta e as próximas" a partir da
+  /// ocorrência de [from] (inclusive), em todas as versões da regra:
+  /// * versões que começam em [from] ou depois recebem os novos dados;
+  /// * a versão em vigor em [from] termina na véspera e uma nova versão
+  ///   (mesmo dia do mês) começa em [from];
+  /// * ocorrências já registradas (não concluídas) a partir de [from]
+  ///   também mudam. Com [from] nulo vale para todas, inclusive a 1ª.
+  /// Ocorrências concluídas (pagas) ficam como estão.
+  Future<void> updateRuleSeries(
+    RecurringRule rule, {
+    DateTime? from,
+    Money? amount,
+    String? description,
+    Object? categoryId = _keep,
+  }) async {
+    if (amount != null && !amount.isPositive) {
+      throw ArgumentError('Informe um valor maior que zero');
+    }
+    if (description != null && description.trim().isEmpty) {
+      throw ArgumentError('Informe a descrição');
+    }
+    final desc = description?.trim();
+    final changeCat = !identical(categoryId, _keep);
+    RecurringRule apply(RecurringRule r) => r.copyWith(
+      amount: amount,
+      description: desc,
+      categoryId: changeCat ? categoryId : r.categoryId,
+    );
+    final rules = data.recurringRules;
+    final family = OwnerReconcile.lineage(rule.id, rules);
+    final versions = rules.where((r) => family.contains(r.id)).toList()
+      ..sort((a, b) => a.startDate.compareTo(b.startDate));
+    final ops = <WriteOp>[];
+    final moved = <String, String>{}; // versão antiga → nova (a partir de from)
+    final start = from == null ? null : Dates.dateOnly(from);
+    for (final v in versions) {
+      final vEnd = v.endDate;
+      if (start == null || !v.startDate.isBefore(start)) {
+        ops.add(
+          WriteOp.put(Coll.recurringTransactions, v.id, apply(v).toJson()),
+        );
+        continue;
+      }
+      if (vEnd != null && vEnd.isBefore(start)) continue; // só passado
+      // Em vigor em [from]: divide.
+      final (months, _) = Recurrence.step(v);
+      final ended = v.copyWith(
+        endDate: start.subtract(const Duration(days: 1)),
+      );
+      final next = apply(v).copyWith(
+        id: newId('rec_'),
+        startDate: start,
+        endDate: vEnd,
+        previousRuleId: v.id,
+        dayOfMonth: months > 0
+            ? v.dayOfMonth ?? Recurrence.firstOccurrence(v).day
+            : v.dayOfMonth,
+      );
+      moved[v.id] = next.id;
+      ops
+        ..add(WriteOp.put(Coll.recurringTransactions, ended.id, ended.toJson()))
+        ..add(WriteOp.put(Coll.recurringTransactions, next.id, next.toJson()));
+    }
+    for (final t in data.transactions) {
+      if (t.recurringId == null || !family.contains(t.recurringId)) continue;
+      final occ = t.occurrenceDate ?? t.date;
+      if (start != null && occ.isBefore(start)) continue;
+      if (t.status == TransactionStatus.completed ||
+          t.status == TransactionStatus.cancelled) {
+        // Fica como está, mas passa para a versão nova (não gera de novo).
+        if (moved.containsKey(t.recurringId)) {
+          ops.add(_putTx(t.copyWith(recurringId: moved[t.recurringId])));
+        }
+        continue;
+      }
+      ops.add(
+        _putTx(
+          t.copyWith(
+            amount: amount,
+            description: desc,
+            categoryId: changeCat ? categoryId : t.categoryId,
+            recurringId: moved[t.recurringId] ?? t.recurringId,
+          ),
+        ),
+      );
+    }
+    final dedup = <String, WriteOp>{};
+    for (final op in ops) {
+      dedup['${op.coll.name}/${op.id}'] = op;
+    }
+    if (dedup.isNotEmpty) await _commit(dedup.values.toList());
   }
 
   Future<void> pauseRule(RecurringRule r) {
@@ -3511,3 +3615,5 @@ class FinanceController extends ChangeNotifier {
     return 'Fatura ${inv.shortLabel} · vence ${Dates.format(BillingCycle.dueDate(card, inv))}';
   }
 }
+
+const _keep = Object();
