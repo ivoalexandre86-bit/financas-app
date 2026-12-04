@@ -321,12 +321,19 @@ class SplitSummary extends StatefulWidget {
   /// Começa recolhido (só nome, período e total); toca para abrir as
   /// pessoas, os percentuais e os valores.
   final bool collapsible;
+
+  /// Aberto ou fechado controlado por quem usa (lembrar a escolha); nulo =
+  /// estado próprio, começando aberto.
+  final bool? open;
+  final ValueChanged<bool>? onOpenChanged;
   const SplitSummary({
     super.key,
     required this.group,
     required this.expenses,
     required this.title,
     this.collapsible = false,
+    this.open,
+    this.onOpenChanged,
   });
 
   @override
@@ -336,7 +343,7 @@ class SplitSummary extends StatefulWidget {
 class _SplitSummaryState extends State<SplitSummary> {
   Map<String, int>? _draft;
   bool _saving = false;
-  bool _open = false;
+  bool _open = true;
 
   ShareGroup get g => widget.group;
 
@@ -479,7 +486,8 @@ class _SplitSummaryState extends State<SplitSummary> {
       fontWeight: FontWeight.w700,
     );
     // Rascunho que não fecha 100% fica sempre à vista.
-    final open = !widget.collapsible || _open || _draft != null;
+    final open =
+        !widget.collapsible || (widget.open ?? _open) || _draft != null;
     final headerRow = Row(
       children: [
         if (widget.collapsible) ...[
@@ -528,7 +536,10 @@ class _SplitSummaryState extends State<SplitSummary> {
               child: InkWell(
                 key: ValueKey('split-summary-toggle-${g.id}'),
                 borderRadius: BorderRadius.circular(6),
-                onTap: () => setState(() => _open = !open),
+                onTap: () {
+                  setState(() => _open = !open);
+                  widget.onOpenChanged?.call(!open);
+                },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: ExcludeSemantics(child: headerRow),
@@ -624,11 +635,17 @@ class SplitSummaries extends StatelessWidget {
   final List<SharedExpense> expenses;
   final String title;
   final bool collapsible;
+
+  /// Grupos que o usuário deixou fechados (os demais ficam abertos).
+  final Set<String> closed;
+  final void Function(String groupId, bool open)? onOpenChanged;
   const SplitSummaries({
     super.key,
     required this.expenses,
     required this.title,
     this.collapsible = false,
+    this.closed = const {},
+    this.onOpenChanged,
   });
 
   @override
@@ -651,6 +668,10 @@ class SplitSummaries extends StatelessWidget {
             expenses: byGroup[g.id]!,
             title: title,
             collapsible: collapsible,
+            open: collapsible ? !closed.contains(g.id) : null,
+            onOpenChanged: onOpenChanged == null
+                ? null
+                : (o) => onOpenChanged!(g.id, o),
           ),
         ],
       ],

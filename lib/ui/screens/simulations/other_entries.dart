@@ -97,6 +97,10 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
   bool summaryOpen = false;
   bool helpOpen = false;
 
+  /// Quadros das compartilhadas que o usuário fechou (abertos por padrão,
+  /// com os % editáveis à vista).
+  Set<String> splitClosed = {};
+
   final searchCtrl = TextEditingController();
 
   @override
@@ -118,6 +122,7 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     'sheetFrom': sheetRange.from.key,
     'sheetTo': sheetRange.to.key,
     'summaryOpen': summaryOpen,
+    'splitClosed': FilterJson.ids(splitClosed),
   };
 
   @override
@@ -152,6 +157,7 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
       }
     }
     summaryOpen = j['summaryOpen'] as bool? ?? false;
+    splitClosed = FilterJson.idsOrOne(j['splitClosed'], null);
     sheetPreset = (j['sheetPreset'] as num?)?.toInt();
     if (!j.containsKey('sheetPreset')) sheetPreset = 12;
   }
@@ -772,6 +778,12 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                   expenses: shared,
                   title: 'Compartilhadas · $title'.trim(),
                   collapsible: true,
+                  closed: splitClosed,
+                  onOpenChanged: (id, open) => setFilters(
+                    () => splitClosed = open
+                        ? ({...splitClosed}..remove(id))
+                        : {...splitClosed, id},
+                  ),
                 ),
               );
             },
