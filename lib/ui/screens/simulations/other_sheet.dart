@@ -10,12 +10,14 @@ import '../../../domain/models/other_entry.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
+import '../../appearance.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
 import 'other_entries.dart' show OtherEntryScreen, payStatusColor;
 import 'other_shared.dart';
 import 'other_sheet_menu.dart';
+import 'sheet_look.dart';
 
 /// Visão mês a mês (como a Projeção): linhas = lançamento/série ou pessoa,
 /// colunas = meses, com total por linha e por mês. Cada linha abre ali
@@ -53,7 +55,12 @@ class _OtherSheetState extends State<OtherSheet> {
   final expanded = <String>{};
   final hScroll = ScrollController();
 
-  static const _headerH = 44.0, _rowH = 48.0, _subH = 40.0;
+  static const _headerH = 44.0;
+
+  /// Aparência da grade escolhida pelo usuário (altura, fonte, cores...).
+  SheetLook _look = const SheetLook();
+  double get _rowH => _look.rowHeight(48);
+  double get _subH => _look.rowHeight(40);
   static const _minCellW = 92.0, _totalW = 124.0;
 
   @override
@@ -61,6 +68,13 @@ class _OtherSheetState extends State<OtherSheet> {
     super.initState();
     // No navegador, o botão direito abre o nosso menu (e não o do browser).
     if (kIsWeb) BrowserContextMenu.disableContextMenu();
+    // Fonte escolhida para a grade: carrega e redesenha.
+    final look = SheetLook.of(context.read<FinanceController>());
+    if (!sheetFontReady(look.font)) {
+      loadSheetFont(look.font).then((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
@@ -386,8 +400,50 @@ class _OtherSheetState extends State<OtherSheet> {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
+    if (widget.months.isEmpty) return const SizedBox.shrink();
+    _look = SheetLook.of(fc);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              key: const ValueKey('oe-sheet-theme-toggle'),
+              tooltip: dark ? 'Modo claro' : 'Modo escuro',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              ),
+              onPressed: () {
+                final s = fc.data.settings.copyWith(
+                  themeMode: dark ? 'light' : 'dark',
+                );
+                appearance.value = Appearance.fromSettings(s);
+                fc.saveSettings(s);
+              },
+            ),
+            TextButton.icon(
+              key: const ValueKey('oe-sheet-look'),
+              onPressed: () =>
+                  showSheetLook(context, onChanged: () => setState(() {})),
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('Aparência da grade'),
+            ),
+          ],
+        ),
+        SheetLookScope(
+          look: _look,
+          child: Builder(builder: _sheet),
+        ),
+      ],
+    );
+  }
+
+  Widget _sheet(BuildContext context) {
+    final fc = context.watch<FinanceController>();
     final months = widget.months;
-    if (months.isEmpty) return const SizedBox.shrink();
     final rows = _rows(fc, sharedControllerOf(context));
     final p = GridPalette.of(context);
     final now = YearMonth.now();
@@ -738,8 +794,15 @@ class _OtherSheetState extends State<OtherSheet> {
                 ),
               );
             }
-            return SizedBox(
+            return Container(
               width: cellW,
+              decoration: _look.vlines
+                  ? BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: p.line, width: 0.6),
+                      ),
+                    )
+                  : null,
               child: Material(
                 color: current
                     ? p.neon.withValues(alpha: 0.06)

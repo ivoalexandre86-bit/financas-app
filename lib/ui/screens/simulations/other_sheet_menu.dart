@@ -428,11 +428,11 @@ Future<void> _confirmAndDelete(
       if (others.isNotEmpty) await fc.deleteOtherEntries(others);
       final sh = [for (final i in go) ?i.shared];
       if (sh.isEmpty || sc == null) return;
-    // Linha inteira / série inteira: exclui tudo e encerra as recorrências.
-    if (whole) {
-      await sc.deleteMany(sh);
-      return;
-    }
+      // Linha inteira / série inteira: exclui tudo e encerra as recorrências.
+      if (whole) {
+        await sc.deleteMany(sh);
+        return;
+      }
       // Recorrências: a 1ª excluída encerra a repetição dali em diante.
       // As outras são excluídas antes, uma a uma (também as que já têm
       // pagamento, que o encerramento da recorrência manteria).

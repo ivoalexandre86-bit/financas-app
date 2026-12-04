@@ -1135,4 +1135,69 @@ void main() {
       );
     },
   );
+
+  testWidgets('mês a mês: aparência da grade salva no usuário', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.saveOtherEntry(
+        OtherEntry(
+          id: 'x1',
+          type: TransactionType.expense,
+          description: 'Mercado',
+          amount: 5000,
+          month: _m,
+          allocations: const [Allocation('mae', AllocMode.percent, 100)],
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('oe-sheet-row-x1'));
+    final before = tester.getSize(row).height;
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-look')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confortável'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GG'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('sheet-look-header')),
+        matching: find.text('Claro'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('sheet-look-zebra')));
+    await tester.tap(find.byKey(const ValueKey('sheet-look-zebra')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('sheet-look-vlines')));
+    await tester.tap(find.byKey(const ValueKey('sheet-look-vlines')));
+    await tester.pumpAndSettle();
+    final saved = fc.gridFilter('oe-sheet-look')!;
+    expect(saved['density'], 'comfortable');
+    expect(saved['fontScale'], 1.25);
+    expect(saved['header'], 'light');
+    expect(saved['zebra'], false);
+    expect(saved['vlines'], true);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // Linhas mais altas com a densidade e o texto maiores.
+    expect(tester.getSize(row).height, greaterThan(before));
+  });
 }
