@@ -3088,6 +3088,21 @@ class FinanceController extends ChangeNotifier {
               .withHistory(x.id == e.id ? 'Excluído' : 'Excluído (série)'),
       ]);
 
+  /// Exclui vários lançamentos de uma vez (ex.: a linha inteira do "Mês a
+  /// mês"), numa gravação só.
+  Future<void> deleteOtherEntries(Iterable<OtherEntry> list) {
+    final now = DateTime.now();
+    final seen = <String>{};
+    final out = [
+      for (final x in list)
+        if (!x.isDeleted && seen.add(x.id))
+          x
+              .copyWith(deletedAt: now, updatedAt: now)
+              .withHistory(x.inSeries ? 'Excluído (série)' : 'Excluído'),
+    ];
+    return out.isEmpty ? Future.value() : _commitOther(out);
+  }
+
   Future<void> restoreOtherEntry(OtherEntry e) => _commitOther([
     e
         .copyWith(deletedAt: null, updatedAt: DateTime.now())

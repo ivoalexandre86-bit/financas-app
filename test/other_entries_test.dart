@@ -9,6 +9,7 @@ import 'package:financas_app/ui/screens/simulations/simulations_screen.dart';
 import 'package:financas_app/ui/screens/transactions/transaction_details_screen.dart';
 import 'package:financas_app/ui/theme.dart';
 import 'package:flutter/material.dart' hide Simulation;
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
@@ -860,5 +861,139 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('mês a mês por pessoa: coluna DESPESA e excluir linha pelo menu', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      for (final (i, (desc, cents)) in const [
+        ('casa do queijo', 1194),
+        ('Casa do Queijo ', 4106),
+        ('Luz', 10000),
+      ].indexed) {
+        await fc.saveOtherEntry(
+          OtherEntry(
+            id: 'q$i',
+            type: TransactionType.expense,
+            description: desc,
+            amount: cents,
+            month: _m,
+            dueDate: DateTime(_m.year, _m.month, 5 + i),
+            allocations: const [Allocation('mae', AllocMode.percent, 100)],
+          ),
+        );
+      }
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mês a mês'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Por pessoa'));
+    await tester.pumpAndSettle();
+    // Fechada: sem a coluna DESPESA.
+    expect(find.byKey(const ValueKey('oe-sheet-desc-header')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('oe-sheet-desc-header')), findsOneWidget);
+    expect(find.text('2 despesas'), findsOneWidget);
+
+    // Botão direito na linha "casa do queijo" > Excluir a linha inteira.
+    const group = 'mae/d:casa do queijo';
+    await tester.tap(
+      find.byKey(const ValueKey('oe-sheet-row-$group')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('oe-sheet-menu-toggle')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-delete-row')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('oe-sheet-delete-dialog')), findsOne);
+    expect(find.textContaining('2 lançamentos'), findsWidgets);
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-delete-confirm')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(fc.otherEntryById('q0')!.isDeleted, isTrue);
+    expect(fc.otherEntryById('q1')!.isDeleted, isTrue);
+    expect(fc.otherEntryById('q2')!.isDeleted, isFalse);
+    expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsNothing);
+  });
+
+  testWidgets('mês a mês: toque longo exclui a série de um mês em diante', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.createOtherSeries(
+        OtherEntry(
+          id: 'apto',
+          type: TransactionType.expense,
+          description: 'Apartamento',
+          amount: 300000,
+          month: _m,
+          allocations: const [Allocation('pai', AllocMode.percent, 40)],
+        ),
+        kind: OtherSeriesKind.recurring,
+        count: 4,
+      );
+    });
+    final seriesId = fc.otherEntries.first.seriesId!;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mês a mês'));
+    await tester.pumpAndSettle();
+    final third = _m.add(2);
+    await tester.longPress(
+      find.byKey(ValueKey('oe-sheet-cell-$seriesId-${third.key}')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('oe-sheet-menu-delete-month')),
+      findsOneWidget,
+    );
+    expect(find.text('Excluir de ${third.shortLabel} em diante'), findsOne);
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-delete-next')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-delete-confirm')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    final live = fc.otherEntries
+        .where((e) => e.seriesId == seriesId && !e.isDeleted)
+        .map((e) => e.seriesIndex)
+        .toList()
+      ..sort();
+    expect(live, [1, 2]);
   });
 }
