@@ -243,6 +243,8 @@ Future<void> showSheetRowMenu(
           depth: depth,
           what: 'a linha inteira',
           list: t.row,
+          endSeries: true,
+          whole: true,
         ),
       ),
     if (t.isSeries && t.everything.length > t.row.length)
@@ -259,6 +261,7 @@ Future<void> showSheetRowMenu(
           what: 'toda a série',
           list: t.everything,
           endSeries: true,
+          whole: true,
         ),
       ),
   ];
@@ -311,6 +314,7 @@ Future<void> _confirmAndDelete(
   required String what,
   required List<SheetItem> list,
   bool endSeries = false,
+  bool whole = false,
 }) async {
   final sc = sharedControllerOf(context, listen: false);
   final shared = list.where((i) => i.shared != null).toList();
@@ -424,6 +428,11 @@ Future<void> _confirmAndDelete(
       if (others.isNotEmpty) await fc.deleteOtherEntries(others);
       final sh = [for (final i in go) ?i.shared];
       if (sh.isEmpty || sc == null) return;
+    // Linha inteira / série inteira: exclui tudo e encerra as recorrências.
+    if (whole) {
+      await sc.deleteMany(sh);
+      return;
+    }
       // Recorrências: a 1ª excluída encerra a repetição dali em diante.
       // As outras são excluídas antes, uma a uma (também as que já têm
       // pagamento, que o encerramento da recorrência manteria).
