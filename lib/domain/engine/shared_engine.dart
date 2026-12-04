@@ -4,6 +4,7 @@ import '../models/entities.dart';
 import '../models/shared.dart';
 import 'financial_engine.dart';
 import 'other_entries_engine.dart';
+import 'recurrence.dart';
 
 /// Cálculos das despesas compartilhadas (mesmas regras do servidor).
 class ShareMath {
@@ -461,57 +462,41 @@ class OwnerReconcile {
     return (key.substring(2, i), key.substring(i + 1));
   }
 
-  /// Recorrências compartilhadas por mim que apontam para a mesma
-  /// recorrência do orçamento (versões diferentes da mesma regra) no mesmo
-  /// grupo. Fica a mais antiga; as outras geram lançamentos em dobro e
-  /// devem ser encerradas. Retorna os ids a encerrar.
+  /// Recorrências compartilhadas por mim no mesmo grupo que são a mesma
+  /// conta: versões da mesma regra (edições "esta e as próximas") ou com a
+  /// mesma descrição (a mesma conta tornada recorrente mais de uma vez).
+  /// Fica a mais antiga; as outras geram lançamentos em dobro e devem ser
+  /// encerradas. Retorna os ids a encerrar.
   static List<String> duplicateRecurrences({
     required SharedState state,
     required List<RecurringRule> rules,
   }) => [
     for (final g in state.groups)
       if (g.myRole.canManage)
-        for (final r in _mine(g, state.userId))
-          if (_canonical(
-                g,
-                state.userId,
-                rules,
-              )[lineageRoot(r.sourceRuleId!, rules)]?.id !=
-              r.id)
-            r.id,
+        ...() {
+          final x = _SeriesIndex(g, state.userId, rules);
+          return [
+            for (final r in x.mine)
+              if (x.canonicalOf(r).id != r.id) r.id,
+          ];
+        }(),
   ];
 
-  static List<ShareRecurrence> _mine(ShareGroup g, String me) =>
-      g.recurrences
-          .where((r) => r.ownerId == me && r.sourceRuleId != null)
-          .toList()
-        ..sort((a, b) {
-          final ca = a.createdAt, cb = b.createdAt;
-          if (ca != null && cb != null && ca != cb) return ca.compareTo(cb);
-          if (ca == null && cb != null) return 1;
-          if (cb == null && ca != null) return -1;
-          return a.id.compareTo(b.id);
-        });
-
-  /// Recorrência que vale para cada raiz de regra (a mais antiga).
-  static Map<String, ShareRecurrence> _canonical(
+  /// Recorrência que vale para a mesma conta de [r] (a mais antiga), dentro
+  /// do grupo [g].
+  static ShareRecurrence canonicalOf(
     ShareGroup g,
     String me,
     List<RecurringRule> rules,
-  ) {
-    final out = <String, ShareRecurrence>{};
-    for (final r in _mine(g, me)) {
-      out.putIfAbsent(lineageRoot(r.sourceRuleId!, rules), () => r);
-    }
-    return out;
-  }
+    ShareRecurrence r,
+  ) => _SeriesIndex(g, me, rules).canonicalOf(r);
 
   /// (criar/atualizar, excluir ids das despesas).
   ///
   /// Além de acompanhar o orçamento, conserta lançamentos repetidos: cada
   /// ocorrência de uma recorrência fica uma vez só no grupo (a que tem
-  /// pagamento, ou a da recorrência mais antiga), mesmo que a mesma regra
-  /// tenha sido compartilhada mais de uma vez (uma por versão).
+  /// pagamento, ou a da recorrência mais antiga), mesmo que a mesma conta
+  /// tenha sido compartilhada mais de uma vez.
   static (List<ShareSource>, List<String>) plan({
     required SharedState state,
     required FinancialEngine engine,
@@ -522,12 +507,10 @@ class OwnerReconcile {
     final until = YearMonth.of(now).add(horizonMonths).lastDay;
     final txs = engine.transactionsUntil(until);
     final rules = engine.data.recurringRules;
+    final ruleById = {for (final r in rules) r.id: r};
     final byId = {for (final t in engine.data.transactions) t.id: t};
     final upserts = <ShareSource>[];
     final deletes = <String>{};
-    final roots = <String, String>{};
-    String rootOf(String ruleId) =>
-        roots[ruleId] ??= lineageRoot(ruleId, rules);
     for (final g in state.groups) {
       if (!g.myRole.canManage) continue;
       final mine = g.liveExpenses
@@ -545,14 +528,23 @@ class OwnerReconcile {
         final s = sourceOf(engine, t, groupId: g.id);
         if (!s.sameAs(e)) upserts.add(s);
       }
-      // Recorrências: uma por regra (a mais antiga); as repetidas saem.
-      final canonical = _canonical(g, me, rules);
-      final valid = {for (final r in canonical.values) r.id};
+      // Recorrências: uma por conta (a mais antiga); as repetidas saem.
+      final x = _SeriesIndex(g, me, rules);
+      final valid = {for (final r in x.mine) x.canonicalOf(r).id};
       final extra = {
-        for (final r in g.recurrences)
-          if (r.ownerId == me && !valid.contains(r.id)) r.id,
+        for (final r in x.mine)
+          if (!valid.contains(r.id)) r.id,
       };
-      // Ocorrências já no grupo, por (raiz da regra, data).
+      // Mensal: uma por mês (versões podem ter mudado o dia); senão por data.
+      String occKey(String series, String ruleId, String iso) {
+        final r = ruleById[ruleId];
+        final monthly = r != null && Recurrence.step(r).$1 > 0;
+        return monthly
+            ? '$series|${YearMonth.of(Dates.fromIso(iso))}'
+            : '$series|$iso';
+      }
+
+      // Ocorrências já no grupo, por (conta, mês ou data).
       final byOcc = <String, List<SharedExpense>>{};
       for (final e in mine) {
         final k = parseRecurringKey(e.sourceKey);
@@ -562,7 +554,8 @@ class OwnerReconcile {
           deletes.add(e.id);
           continue;
         }
-        (byOcc['${rootOf(k.$1)}|${k.$2}'] ??= []).add(e);
+        final series = x.seriesOfExpense(e, k.$1);
+        (byOcc[occKey(series, k.$1, k.$2)] ??= []).add(e);
       }
       final keeper = <String, SharedExpense>{};
       byOcc.forEach((k, list) {
@@ -580,8 +573,8 @@ class OwnerReconcile {
           if (e.payments.isEmpty) deletes.add(e.id);
         }
       });
-      for (final r in canonical.values) {
-        final root = rootOf(r.sourceRuleId!);
+      for (final r in x.mine.where((r) => valid.contains(r.id))) {
+        final series = x.seriesOf(r);
         final chain = lineage(r.sourceRuleId!, rules);
         final from = YearMonth.of(r.createdAt?.toLocal() ?? now).firstDay;
         final wanted = <String>{};
@@ -595,8 +588,10 @@ class OwnerReconcile {
           final single = byKey[t.id];
           if (single != null && single.recurrenceId == null) continue;
           final key = recurringKey(r.sourceRuleId!, occ);
-          final ok = '$root|${Dates.toIso(occ)}';
-          wanted.add(ok);
+          final ok = occKey(series, t.recurringId!, Dates.toIso(occ));
+          // Duas ocorrências da mesma regra caindo na mesma chave (não
+          // acontece em regra mensal): a 2ª fica pela data exata.
+          final cur = wanted.add(ok) ? keeper[ok] : null;
           final s = sourceOf(
             engine,
             t,
@@ -604,9 +599,12 @@ class OwnerReconcile {
             sourceKey: key,
             recurrenceId: r.id,
           );
-          final cur = keeper[ok];
           if (cur == null) {
             // Excluída do grupo só esta ocorrência: não volta.
+            if (byKey[key] != null) {
+              if (!s.sameAs(byKey[key]!)) upserts.add(s);
+              continue;
+            }
             if (r.skippedKeys.contains(key) || r.paused) continue;
             upserts.add(s);
           } else if (cur.sourceKey == key && cur.recurrenceId == r.id) {
@@ -619,7 +617,9 @@ class OwnerReconcile {
         // ocorrência cancelada) e ainda não têm pagamento.
         for (final e in mine.where((e) => e.recurrenceId == r.id)) {
           final k = parseRecurringKey(e.sourceKey);
-          final ok = k == null ? null : '${rootOf(k.$1)}|${k.$2}';
+          final ok = k == null
+              ? null
+              : occKey(x.seriesOfExpense(e, k.$1), k.$1, k.$2);
           if (!wanted.contains(ok) &&
               e.date.isAfter(now) &&
               e.payments.isEmpty) {
@@ -629,6 +629,72 @@ class OwnerReconcile {
       }
     }
     return (upserts, deletes.toList());
+  }
+}
+
+/// Agrupa as recorrências de um grupo que são a mesma conta: mesma regra do
+/// orçamento (qualquer versão) ou mesma descrição.
+class _SeriesIndex {
+  final List<ShareRecurrence> mine;
+  final List<RecurringRule> rules;
+  final _parent = <String, String>{};
+  final _roots = <String, String>{};
+  final _canonical = <String, ShareRecurrence>{};
+
+  _SeriesIndex(ShareGroup g, String me, this.rules)
+    : mine =
+          g.recurrences
+              .where((r) => r.ownerId == me && r.sourceRuleId != null)
+              .toList()
+            ..sort((a, b) {
+              final ca = a.createdAt, cb = b.createdAt;
+              if (ca != null && cb != null && ca != cb) {
+                return ca.compareTo(cb);
+              }
+              if (ca == null && cb != null) return 1;
+              if (cb == null && ca != null) return -1;
+              return a.id.compareTo(b.id);
+            }) {
+    for (final r in mine) {
+      _union('rec:${r.id}', 'root:${_root(r.sourceRuleId!)}');
+      final d = SharedBudgetSync.foldName(r.description);
+      if (d.isNotEmpty) _union('rec:${r.id}', 'desc:$d');
+    }
+    for (final r in mine) {
+      _canonical.putIfAbsent(seriesOf(r), () => r);
+    }
+  }
+
+  String _root(String ruleId) =>
+      _roots[ruleId] ??= OwnerReconcile.lineageRoot(ruleId, rules);
+
+  String _find(String a) {
+    _parent.putIfAbsent(a, () => a);
+    var r = a;
+    while (_parent[r] != r) {
+      r = _parent[r]!;
+    }
+    return r;
+  }
+
+  void _union(String a, String b) {
+    final ra = _find(a), rb = _find(b);
+    if (ra != rb) _parent[rb] = ra;
+  }
+
+  String seriesOf(ShareRecurrence r) => _find('rec:${r.id}');
+
+  ShareRecurrence canonicalOf(ShareRecurrence r) =>
+      _canonical[seriesOf(r)] ?? r;
+
+  /// Conta de uma ocorrência: a da regra dela; se a regra não é de nenhuma
+  /// recorrência ativa, a da descrição.
+  String seriesOfExpense(SharedExpense e, String ruleId) {
+    final byRule = 'root:${_root(ruleId)}';
+    if (_parent.containsKey(byRule)) return _find(byRule);
+    final byDesc = 'desc:${SharedBudgetSync.foldName(e.description)}';
+    if (_parent.containsKey(byDesc)) return _find(byDesc);
+    return byRule;
   }
 }
 

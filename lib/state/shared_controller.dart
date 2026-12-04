@@ -162,6 +162,29 @@ class SharedController extends ChangeNotifier {
     }
     // Mesma recorrência compartilhada mais de uma vez: fica só a primeira.
     final dup = duplicateRecurrences();
+    if (dup.isNotEmpty) {
+      // A regra da repetida (se for outra regra do orçamento, no cartão do
+      // grupo) não volta a ser compartilhada sozinha.
+      final rules = finance.data.recurringRules;
+      final skip = <String>{
+        for (final g in state.groups)
+          for (final r in g.recurrences)
+            if (dup.contains(r.id) && r.sourceRuleId != null)
+              for (final id in OwnerReconcile.lineage(r.sourceRuleId!, rules))
+                'rule:$id',
+      };
+      // Sem as regras da que fica.
+      for (final g in state.groups) {
+        for (final r in g.recurrences) {
+          if (dup.contains(r.id) || r.ownerId != me) continue;
+          if (r.sourceRuleId == null) continue;
+          for (final id in OwnerReconcile.lineage(r.sourceRuleId!, rules)) {
+            skip.remove('rule:$id');
+          }
+        }
+      }
+      if (skip.isNotEmpty) await finance.addSharedAutoSkip(skip.toList());
+    }
     for (final id in dup) {
       await api.cancelRecurrence(id, Dates.today());
     }
@@ -261,6 +284,12 @@ class SharedController extends ChangeNotifier {
             all.any((x) => x.previousRuleId == r.id) ||
             (r.endDate != null && r.endDate!.isBefore(since)) ||
             recurrenceForRule(r) != null ||
+            // Mesma conta já compartilhada no grupo por outra regra.
+            g.recurrences.any(
+              (x) =>
+                  x.ownerId == me &&
+                  SharedBudgetSync.sameName(x.description, r.description),
+            ) ||
             !rulesTaken.add(r.id)) {
           continue;
         }
@@ -904,6 +933,37 @@ class SharedController extends ChangeNotifier {
   Future<void> deleteExpense(SharedExpense e) async {
     await _rememberSkip(e);
     await _act((a) => a.deleteExpense(e.id));
+  }
+
+  /// Exclui várias despesas do grupo de uma vez (ex.: a linha inteira do
+  /// Mês a mês). Recorrências delas que eu compartilhei são encerradas, para
+  /// as próximas ocorrências não voltarem. Retorna quantas foram excluídas.
+  Future<int> deleteMany(Iterable<SharedExpense> list) async {
+    final todo = list.where((e) {
+      if (e.isDeleted) return false;
+      final g = group(e.groupId);
+      return e.ownerId == me || (g?.myRole.canManage ?? false);
+    }).toList();
+    if (todo.isEmpty) return 0;
+    final recs = <String, ShareRecurrence>{};
+    for (final e in todo) {
+      final r = group(e.groupId)?.recurrence(e.recurrenceId);
+      if (r != null && r.ownerId == me) recs[r.id] = r;
+      await _rememberSkip(e, rule: r != null);
+    }
+    await _act((a) async {
+      for (final r in recs.values) {
+        await a.cancelRecurrence(r.id, Dates.today());
+      }
+      for (final e in todo) {
+        try {
+          await a.deleteExpense(e.id);
+        } catch (_) {
+          // Já saiu ao encerrar a recorrência.
+        }
+      }
+    });
+    return todo.length;
   }
 
   /// "Esta e as próximas": exclui esta ocorrência e encerra o

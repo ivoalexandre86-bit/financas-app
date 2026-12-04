@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'ui/widgets/update_banner.dart';
+
 import 'core/cloud_config.dart';
 import 'data/auth_service.dart';
 import 'data/cloud/ai_api.dart';
@@ -59,6 +61,9 @@ class FinancasApp extends StatelessWidget {
               GlobalCupertinoLocalizations.delegate,
             ],
             home: const AuthGate(),
+            // Versão nova publicada: oferece recarregar.
+            builder: (context, child) =>
+                UpdateBanner(child: child ?? const SizedBox.shrink()),
           );
           if (user == null) return app;
           // O estado financeiro fica acima do Navigator para que todas as
