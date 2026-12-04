@@ -1200,4 +1200,115 @@ void main() {
     // Linhas mais altas com a densidade e o texto maiores.
     expect(tester.getSize(row).height, greaterThan(before));
   });
+
+  testWidgets('mês a mês: troca cartão/conta e categoria na própria grade', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.saveCard(
+        CreditCard(
+          id: 'casa',
+          name: 'Cartão da casa',
+          closingDay: 25,
+          dueDay: 5,
+          lastFour: '1234',
+          limit: const Money(500000),
+        ),
+      );
+      await fc.saveCategory(
+        FinCategory(id: 'merc', name: 'Mercado', kind: CategoryKind.expense),
+      );
+      await fc.saveOtherEntry(
+        OtherEntry(
+          id: 'luz',
+          type: TransactionType.expense,
+          description: 'Luz',
+          amount: 10000,
+          month: _m,
+          dueDate: DateTime(_m.year, _m.month, 10),
+          linked: true,
+          allocations: const [Allocation('mae', AllocMode.percent, 100)],
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group-person')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sem cartão/conta'), findsOneWidget);
+    // Botão na célula "Sem cartão/conta": escolhe o cartão da casa.
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-edit-mae/a:-')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-pick-pay-k:casa')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    expect(fc.otherEntryById('luz')!.cardId, 'casa');
+    // No orçamento, a parte vinculada vai para a fatura do cartão.
+    expect(
+      _derived(fc).where((t) => t.cardId == 'casa' && t.amount.cents == 10000),
+      hasLength(1),
+    );
+    expect(find.text('Cartão da casa'), findsOneWidget);
+    // Menu do botão direito: trocar a categoria.
+    await tester.tap(
+      find.byKey(const ValueKey('oe-sheet-row-mae/a:k:casa')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-category')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-pick-cat-merc')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    expect(fc.otherEntryById('luz')!.categoryId, 'merc');
+    expect(
+      _derived(fc).where((t) => t.categoryId == 'merc' && t.cardId == 'casa'),
+      hasLength(1),
+    );
+    expect(find.text('Mercado'), findsWidgets);
+    // Ajuste rápido do valor pela linha da despesa.
+    await tester.tap(
+      find.byKey(const ValueKey('oe-sheet-row-mae/a:k:casa/c:mercado/d:luz')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-quick')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('oe-quick-amount')),
+      '123,45',
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-quick-save')));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    expect(fc.otherEntryById('luz')!.amount, 12345);
+    expect(fc.otherEntryById('luz')!.cardId, 'casa');
+  });
 }

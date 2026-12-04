@@ -17,6 +17,7 @@ import '../../widgets/tx_grid.dart';
 import 'other_entries.dart' show OtherEntryScreen, payStatusColor;
 import 'other_shared.dart';
 import 'other_sheet_menu.dart';
+import 'other_sheet_edit.dart';
 import 'sheet_look.dart';
 
 /// Visão mês a mês (como a Projeção): linhas = lançamento/série ou pessoa,
@@ -131,7 +132,14 @@ class _OtherSheetState extends State<OtherSheet> {
     SharedController? sc,
   ) {
     final meta = widget.extras.meta(e);
-    if (meta == null || sc == null) return ('-', 'Sem cartão/conta');
+    if (meta == null) {
+      final card = fc.data.cardById[e.cardId];
+      if (card != null) return ('k:${card.id}', card.name);
+      final acc = fc.data.accountById[e.accountId];
+      if (acc != null) return ('c:${acc.id}', acc.name);
+      return ('-', 'Sem cartão/conta');
+    }
+    if (sc == null) return ('-', 'Sem cartão/conta');
     final w = sc.paidWith(meta.expense);
     final card = fc.data.cardById[w?.cardId];
     if (card != null) return ('k:${card.id}', card.name);
@@ -147,8 +155,9 @@ class _OtherSheetState extends State<OtherSheet> {
 
   /// Categoria: a do grupo nas compartilhadas; as outras ficam em "Outras
   /// despesas" (ou "Outras receitas").
-  String _categoryOf(OtherEntry e) =>
+  String _categoryOf(OtherEntry e, FinanceController fc) =>
       widget.extras.meta(e)?.expense.categoryName ??
+      fc.data.categoryById[e.categoryId]?.name ??
       (e.type == TransactionType.income
           ? 'Outras receitas'
           : 'Outras despesas');
@@ -170,7 +179,7 @@ class _OtherSheetState extends State<OtherSheet> {
     if (widget.byCategory) {
       // Categoria > Cartão/conta > Despesa > Compra.
       for (final e in live) {
-        final cat = _categoryOf(e);
+        final cat = _categoryOf(e, fc);
         final r = rows['cat:$cat'] ??= SheetRow('cat:$cat', cat, mine: true);
         r.add(e.month, e.amount, null, e);
         final (ak, al) = _accountOf(e, fc, sc);
@@ -192,7 +201,7 @@ class _OtherSheetState extends State<OtherSheet> {
           r.add(e.month, s.owed, s.paid, e);
           // Pessoa > Cartão/conta > Categoria > Despesa > Compra.
           final (ak, al) = _accountOf(e, fc, sc);
-          final cat = _categoryOf(e);
+          final cat = _categoryOf(e, fc);
           _addPath(
             r,
             [('a:$ak', al), ('c:${SharedBudgetSync.foldName(cat)}', cat)],
@@ -393,6 +402,32 @@ class _OtherSheetState extends State<OtherSheet> {
     });
   }
 
+  /// Depois de trocar cartão/conta ou categoria, o caminho das linhas muda
+  /// e os níveis abertos sumiriam: reabre tudo de quem estava aberto.
+  void _keepOpen(List<SheetRow> rows) {
+    if (!(widget.byPerson || widget.byCategory) || expanded.isEmpty) return;
+    final present = <String>{};
+    void walk(SheetRow x) {
+      present.add(x.key);
+      x.children.values.forEach(walk);
+    }
+
+    rows.forEach(walk);
+    final stale = expanded.where((k) => !present.contains(k)).toList();
+    if (stale.isEmpty) return;
+    expanded.removeAll(stale);
+    final tops = {for (final k in stale) k.split('/').first};
+    void open(SheetRow x) {
+      if (x.children.isEmpty) return;
+      expanded.add(x.key);
+      x.children.values.forEach(open);
+    }
+
+    for (final r in rows) {
+      if (tops.contains(r.key) && expanded.contains(r.key)) open(r);
+    }
+  }
+
   /// Despesa com uma compra só (ou uma série): a compra fica ao lado.
   static bool _inlineLeaf(SheetRow r) =>
       r.children.length == 1 && r.children.values.single.leaf;
@@ -445,6 +480,7 @@ class _OtherSheetState extends State<OtherSheet> {
     final fc = context.watch<FinanceController>();
     final months = widget.months;
     final rows = _rows(fc, sharedControllerOf(context));
+    _keepOpen(rows);
     final p = GridPalette.of(context);
     final now = YearMonth.now();
     final totals = <YearMonth, int>{};
@@ -589,6 +625,13 @@ class _OtherSheetState extends State<OtherSheet> {
             final open = expanded.contains(r.key);
             final leafEntry = r.leaf ? r.entries.values.firstOrNull : null;
             final accent = sub ? Color(r.color ?? p.neon2.toARGB32()) : p.neon;
+            // Nível cartão/conta ou categoria: botão para trocar ali mesmo.
+            final seg = r.key.split('/').last;
+            final field = seg.startsWith('a:')
+                ? SheetField.pay
+                : seg.startsWith('c:') || seg.startsWith('cat:')
+                ? SheetField.category
+                : null;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -675,6 +718,30 @@ class _OtherSheetState extends State<OtherSheet> {
                                 ],
                               ),
                             ),
+                            if (field != null)
+                              Tooltip(
+                                message: field == SheetField.pay
+                                    ? 'Trocar cartão/conta'
+                                    : 'Trocar categoria',
+                                child: InkWell(
+                                  key: ValueKey('oe-sheet-edit-${r.key}'),
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => editSheetRowField(
+                                    context,
+                                    row: r,
+                                    extras: widget.extras,
+                                    field: field,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      Icons.arrow_drop_down_circle_outlined,
+                                      size: 15,
+                                      color: accent.withValues(alpha: 0.8),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),

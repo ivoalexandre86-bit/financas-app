@@ -11,6 +11,7 @@ import '../../widgets/common.dart';
 import '../shared/shared_expense_screen.dart' show canDeleteSharedExpense;
 import 'other_shared.dart';
 import 'other_sheet.dart' show SheetRow;
+import 'other_sheet_edit.dart';
 
 /// Um lançamento que pode ser excluído pelo menu do "Mês a mês": uma
 /// outra despesa/receita ou uma despesa de grupo compartilhado.
@@ -194,6 +195,52 @@ Future<void> showSheetRowMenu(
           ),
         ),
       ),
+    if (toOpen != null && extras.meta(toOpen) == null)
+      PopupMenuItem(
+        key: const ValueKey('oe-sheet-menu-quick'),
+        value: () => quickEditOther(context, toOpen!),
+        child: const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.tune),
+          title: Text('Ajustar valor, despesa e vencimento…'),
+        ),
+      ),
+    if (t.row.isNotEmpty) ...[
+      const PopupMenuDivider(),
+      PopupMenuItem(
+        key: const ValueKey('oe-sheet-menu-pay'),
+        value: () => editSheetRowField(
+          context,
+          row: row,
+          extras: extras,
+          field: SheetField.pay,
+          month: m,
+        ),
+        child: const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.credit_card),
+          title: Text('Trocar cartão/conta…'),
+        ),
+      ),
+      PopupMenuItem(
+        key: const ValueKey('oe-sheet-menu-category'),
+        value: () => editSheetRowField(
+          context,
+          row: row,
+          extras: extras,
+          field: SheetField.category,
+          month: m,
+        ),
+        child: const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.category_outlined),
+          title: Text('Trocar categoria…'),
+        ),
+      ),
+    ],
     if (t.row.isNotEmpty) const PopupMenuDivider(),
     if (m != null && t.month.isNotEmpty && t.month.length < t.row.length)
       _deleteItem(

@@ -2916,6 +2916,9 @@ class FinanceController extends ChangeNotifier {
           linkMineOnly: e.linkMineOnly,
           allocations: e.allocations,
           dueDate: due,
+          accountId: e.accountId,
+          cardId: e.cardId,
+          categoryId: e.categoryId,
         );
         final t = _otherChanges(x, next);
         if (t.isEmpty) continue;
@@ -3055,6 +3058,10 @@ class FinanceController extends ChangeNotifier {
     if (a.month != b.month) c.add('mês ${a.month.key} → ${b.month.key}');
     if (a.dueDate != b.dueDate) c.add('vencimento alterado');
     if (a.notes != b.notes) c.add('observações alteradas');
+    if (a.cardId != b.cardId || a.accountId != b.accountId) {
+      c.add('cartão/conta alterado');
+    }
+    if (a.categoryId != b.categoryId) c.add('categoria alterada');
     if (a.linkMineOnly != b.linkMineOnly) {
       c.add(
         b.linkMineOnly
@@ -3087,6 +3094,17 @@ class FinanceController extends ChangeNotifier {
               .copyWith(deletedAt: DateTime.now(), updatedAt: DateTime.now())
               .withHistory(x.id == e.id ? 'Excluído' : 'Excluído (série)'),
       ]);
+
+  /// Grava vários lançamentos já alterados (ex.: troca de cartão/conta ou
+  /// de categoria pelo "Mês a mês"), numa gravação só, com [note] no
+  /// histórico de cada um.
+  Future<void> updateOtherEntries(List<OtherEntry> list, String note) {
+    final now = DateTime.now();
+    final out = [
+      for (final x in list) x.copyWith(updatedAt: now).withHistory(note),
+    ];
+    return out.isEmpty ? Future.value() : _commitOther(out);
+  }
 
   /// Exclui vários lançamentos de uma vez (ex.: a linha inteira do "Mês a
   /// mês"), numa gravação só.
