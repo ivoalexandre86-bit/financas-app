@@ -86,7 +86,7 @@ class _OtherSheetState extends State<OtherSheet> {
         extras: widget.extras,
         byPerson: widget.byPerson,
         expanded: expanded.contains(r.key),
-        onToggle: () => _toggle(r.key),
+        onToggle: () => _toggleRow(r),
         onExpandDeep: () => setState(() {
           void open(SheetRow x) {
             if (x.children.isEmpty) return;
@@ -261,9 +261,10 @@ class _OtherSheetState extends State<OtherSheet> {
       color: parent.color,
     );
     g.add(e.month, value, paid, e);
-    // Cada compra (lançamento) numa linha própria, com a data e a origem.
+    // Cada compra numa linha própria; recorrente/parcelada fica numa linha
+    // só (todos os meses), mostrando o dia do vencimento.
     g.child(
-        e.id,
+        x.rowKeyOf(e),
         '',
         mine: parent.mine,
         color: parent.color,
@@ -301,6 +302,14 @@ class _OtherSheetState extends State<OtherSheet> {
     return (e.createdAt, 'Lançado');
   }
 
+  /// Dia do vencimento (o mesmo em todos os meses de uma série).
+  static int? _dueDay(OtherEntry e, OtherExtras x) {
+    final meta = x.meta(e);
+    if (meta != null)
+      return (meta.expense.dueDate ?? meta.expense.cashDate).day;
+    return e.dueDate?.day;
+  }
+
   static String? _leafDetail(OtherEntry e, OtherExtras x) {
     final meta = x.meta(e);
     final parts = <String>[
@@ -324,7 +333,12 @@ class _OtherSheetState extends State<OtherSheet> {
         ..sort((a, b) => a.$1.compareTo(b.$1));
       final (d, kind) = dates.first;
       l.when = d;
-      l.label = dates.length > 1
+      final first = l.entries.values.first;
+      final series = x.meta(first)?.seriesLabel ?? first.seriesKind?.label;
+      final due = _dueDay(first, x);
+      l.label = series != null && l.all.length > 1
+          ? (due == null ? series : 'Vence dia $due')
+          : dates.length > 1
           ? '$kind ${Dates.format(d)} a ${Dates.format(dates.last.$1)}'
           : '$kind ${Dates.format(d)}';
     }
@@ -349,6 +363,26 @@ class _OtherSheetState extends State<OtherSheet> {
     () => expanded.contains(key) ? expanded.remove(key) : expanded.add(key),
   );
 
+  /// Abre/fecha [r]. Ao abrir (por pessoa/categoria), já abre os níveis de
+  /// baixo enquanto só tiverem um item: eles ficam na mesma linha.
+  void _toggleRow(SheetRow r) {
+    final multi = widget.byPerson || widget.byCategory;
+    if (expanded.contains(r.key) || !multi) return _toggle(r.key);
+    setState(() {
+      expanded.add(r.key);
+      var cur = r;
+      while (cur.children.length == 1) {
+        cur = cur.children.values.single;
+        if (cur.children.isEmpty) break;
+        expanded.add(cur.key);
+      }
+    });
+  }
+
+  /// Despesa com uma compra só (ou uma série): a compra fica ao lado.
+  static bool _inlineLeaf(SheetRow r) =>
+      r.children.length == 1 && r.children.values.single.leaf;
+
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
@@ -367,21 +401,41 @@ class _OtherSheetState extends State<OtherSheet> {
     final allOpen =
         rows.isNotEmpty &&
         rows.every((r) => r.children.isEmpty || expanded.contains(r.key));
-    // Linhas visíveis (principal + abertas, em até 3 níveis), na ordem.
-    final visible = <(SheetRow, int)>[];
+    final multi = widget.byPerson || widget.byCategory;
+    List<SheetRow> kidsOf(SheetRow r, int depth) {
+      var kids = r.children.values.toList();
+      // Níveis abertos: só o que cai nos meses mostrados.
+      if (depth >= 1) {
+        kids = kids.where((k) => months.any(k.values.containsKey)).toList();
+      }
+      if (kids.every((k) => k.when != null)) {
+        kids.sort((a, b) => a.when!.compareTo(b.when!));
+      }
+      return kids;
+    }
+
+    // Linhas visíveis, na ordem. Por pessoa/categoria, um nível aberto com
+    // um item só fica na mesma linha (na coluna ao lado), e a despesa com
+    // uma compra (ou série) só mostra a compra ao lado: [chain] são os
+    // níveis de uma linha, a partir da coluna [depth].
+    final visible = <(List<SheetRow>, int)>[];
     void addRows(Iterable<SheetRow> list, int depth) {
       for (final r in list) {
-        visible.add((r, depth));
-        if (r.children.isNotEmpty && expanded.contains(r.key)) {
-          var kids = r.children.values.toList();
-          // Níveis abertos: só o que cai nos meses mostrados.
-          if (depth >= 1) {
-            kids = kids.where((k) => months.any(k.values.containsKey)).toList();
-          }
-          if (kids.every((k) => k.when != null)) {
-            kids.sort((a, b) => a.when!.compareTo(b.when!));
-          }
-          addRows(kids, depth + 1);
+        final chain = [r];
+        var cur = r;
+        while (multi) {
+          final open = expanded.contains(cur.key) || _inlineLeaf(cur);
+          if (!open || cur.children.isEmpty) break;
+          final kids = kidsOf(cur, depth + chain.length - 1);
+          if (kids.length != 1) break;
+          cur = kids.single;
+          chain.add(cur);
+        }
+        visible.add((chain, depth));
+        if (cur.children.isNotEmpty && expanded.contains(cur.key)) {
+          final d = depth + chain.length;
+          final kids = kidsOf(cur, d - 1);
+          if (kids.length > 1 || !multi) addRows(kids, d);
         }
       }
     }
@@ -413,7 +467,10 @@ class _OtherSheetState extends State<OtherSheet> {
               : widget.byCategory
               ? const ['CATEGORIA', 'CARTÃO/CONTA', 'DESPESA', 'COMPRA']
               : const ['LANÇAMENTO'];
-          final maxDepth = visible.fold(0, (a, v) => v.$2 > a ? v.$2 : a);
+          final maxDepth = visible.fold(0, (a, v) {
+            final d = v.$2 + v.$1.length - 1;
+            return d > a ? d : a;
+          });
           final cols = multi ? (maxDepth + 1).clamp(1, titles.length) : 1;
           double colW(int c) => c == 0
               ? (cols > 1 ? (narrow ? 112.0 : 170.0) : (narrow ? 150.0 : 240.0))
@@ -478,8 +535,8 @@ class _OtherSheetState extends State<OtherSheet> {
                     depth,
                     InkWell(
                       key: ValueKey('oe-sheet-row-${r.key}'),
-                      onTap: r.children.isNotEmpty
-                          ? () => _toggle(r.key)
+                      onTap: r.children.isNotEmpty && !(multi && _inlineLeaf(r))
+                          ? () => _toggleRow(r)
                           : leafEntry == null
                           ? null
                           : () => _open(leafEntry),
@@ -494,13 +551,15 @@ class _OtherSheetState extends State<OtherSheet> {
                           children: [
                             if (depth < 2 || (multi && !r.leaf))
                               Icon(
-                                r.children.isEmpty
+                                r.children.isEmpty || (multi && _inlineLeaf(r))
                                     ? Icons.remove
                                     : open
                                     ? Icons.expand_less
                                     : Icons.expand_more,
                                 size: sub ? 16 : 18,
-                                color: r.children.isEmpty
+                                color:
+                                    r.children.isEmpty ||
+                                        (multi && _inlineLeaf(r))
                                     ? Colors.transparent
                                     : sub
                                     ? accent
@@ -548,15 +607,19 @@ class _OtherSheetState extends State<OtherSheet> {
 
           // Célula da coluna [c] na linha [r]: o nome fica na coluna do
           // nível dela; antes, só a faixa da cor; depois, vazio.
-          Widget cellFor(SheetRow r, int depth, int c) {
-            if (!multi) return labelCell(r, depth);
-            if (c == depth) return labelCell(r, depth);
+          Widget cellFor(List<SheetRow> chain, int depth, int c) {
+            if (!multi) return labelCell(chain.first, depth);
+            final at = c - depth;
+            if (at >= 0 && at < chain.length) return labelCell(chain[at], c);
+            final r = chain.last;
             final accent = Color(r.color ?? p.neon2.toARGB32());
             return _withMenu(
               r,
               depth,
               InkWell(
-                onTap: r.children.isNotEmpty ? () => _toggle(r.key) : null,
+                onTap: r.children.isNotEmpty && !_inlineLeaf(r)
+                    ? () => _toggleRow(r)
+                    : null,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -601,7 +664,7 @@ class _OtherSheetState extends State<OtherSheet> {
             ),
           );
 
-          Widget fixedRow(SheetRow r, int depth) => Row(
+          Widget fixedRow(List<SheetRow> r, int depth) => Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var c = 0; c < fixedCols; c++)
@@ -770,7 +833,16 @@ class _OtherSheetState extends State<OtherSheet> {
                                 if (allOpen) {
                                   expanded.clear();
                                 } else {
-                                  expanded.addAll(rows.map((r) => r.key));
+                                  for (final r in rows) {
+                                    expanded.add(r.key);
+                                    // Níveis com um item só: mesma linha.
+                                    var cur = r;
+                                    while (multi && cur.children.length == 1) {
+                                      cur = cur.children.values.single;
+                                      if (cur.children.isEmpty) break;
+                                      expanded.add(cur.key);
+                                    }
+                                  }
                                 }
                               }),
                             ),
@@ -781,8 +853,8 @@ class _OtherSheetState extends State<OtherSheet> {
                     for (var c = 1; c < fixedCols; c++) colHeader(c),
                   ],
                 ),
-                for (final (i, (r, depth)) in visible.indexed)
-                  rowBg(i, depth, fixedRow(r, depth)),
+                for (final (i, (chain, depth)) in visible.indexed)
+                  rowBg(i, depth, fixedRow(chain, depth)),
                 Container(
                   height: _rowH,
                   decoration: footerDeco,
@@ -858,17 +930,21 @@ class _OtherSheetState extends State<OtherSheet> {
                       ),
                     ],
                   ),
-                  for (final (i, (r, depth)) in visible.indexed)
+                  for (final (i, (chain, depth)) in visible.indexed)
                     rowBg(
                       i,
                       depth,
                       Row(
                         children: [
                           for (var c = fixedCols; c < cols; c++)
-                            sized(c, cellFor(r, depth, c)),
-                          for (final m in months) valueCell(r, depth, m),
+                            sized(c, cellFor(chain, depth, c)),
+                          for (final m in months)
+                            valueCell(chain.last, depth, m),
                           totalCell(
-                            months.fold(0, (a, m) => a + (r.values[m] ?? 0)),
+                            months.fold(
+                              0,
+                              (a, m) => a + (chain.last.values[m] ?? 0),
+                            ),
                           ),
                         ],
                       ),
