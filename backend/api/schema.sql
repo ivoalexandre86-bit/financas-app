@@ -595,3 +595,12 @@ create table if not exists email_reminders_sent (
   provider_id text,
   primary key (user_id, key)
 );
+
+-- Telefone de contato ---------------------------------------------------------
+-- Só dígitos com DDI. Obrigatório nos cadastros novos (conferido na API);
+-- contas antigas podem ficar sem (null = nunca informado, '' = apagado).
+-- phone_verified guarda o número confirmado (como email_verified): hoje,
+-- o WhatsApp que a pessoa já usa com o bot.
+alter table users add column if not exists phone text;
+alter table users add column if not exists phone_verified text;
+alter table users add column if not exists phone_verified_at timestamptz;

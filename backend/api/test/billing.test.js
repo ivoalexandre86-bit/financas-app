@@ -89,7 +89,7 @@ test('assinatura pela API', { skip: !url && 'TEST_DATABASE_URL não definido' },
     return { status: res.status, body: text ? JSON.parse(text) : null };
   }
   const signup = (name, email) =>
-    call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', freeAccess: true } });
+    call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', phone: '(47) 99999-0000', freeAccess: true } });
 
   const owner = (await signup('Ivo', 'ivo@x.com')).body;
   assert.equal(owner.user.access.status, 'admin');
@@ -136,7 +136,7 @@ test('assinatura pela API', { skip: !url && 'TEST_DATABASE_URL não definido' },
   // Conta criada pelo administrador é cortesia.
   const guest = await call('POST', '/users', {
     token: owner.token,
-    body: { name: 'Bia', email: 'bia@x.com', password: 'Senha1234' },
+    body: { name: 'Bia', email: 'bia@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
   });
   assert.equal(guest.body.user?.access?.status ?? guest.body.access?.status, 'free');
 });

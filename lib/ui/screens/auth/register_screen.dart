@@ -3,10 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../../../core/cloud_config.dart';
 import '../../../core/legal_links.dart';
+import '../../../core/phone.dart';
 import '../../../data/auth_service.dart';
 import '../../../data/cloud/invite_api.dart';
 import '../../../state/auth_controller.dart';
 import '../../theme.dart';
+import '../users/users_screen.dart' show PhoneField;
 
 class RegisterScreen extends StatefulWidget {
   /// Convite pelo WhatsApp que trouxe a pessoa (nome já preenchido).
@@ -20,6 +22,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _form = GlobalKey<FormState>();
   late final name = TextEditingController(text: widget.invite?.name ?? '');
   final email = TextEditingController();
+  // Convite pelo WhatsApp: o número convidado já vem preenchido.
+  late final phone = TextEditingController(
+    text: BrPhone.editText(widget.invite?.phone ?? ''),
+  );
   final password = TextEditingController();
   final confirm = TextEditingController();
   bool accepted = false;
@@ -96,6 +102,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
               validator: (v) => LocalAuthService.validateEmail(v ?? ''),
             ),
             const SizedBox(height: 12),
+            PhoneField(
+              key: const ValueKey('register-phone'),
+              controller: phone,
+              label: 'Telefone de contato (WhatsApp)',
+            ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: password,
               obscureText: true,
@@ -158,6 +170,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         name.text,
                         email.text,
                         password.text,
+                        phone: phone.text,
                       );
                       if (ok && context.mounted) Navigator.pop(context);
                     },

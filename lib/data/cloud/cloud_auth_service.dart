@@ -55,6 +55,8 @@ class CloudAuthService implements AuthService {
       accountId: account is Map ? account['id'] as String? : null,
       accountOwnerName: account is Map ? account['ownerName'] as String? : null,
       pendingInvites: (u['pendingInvites'] as num?)?.toInt() ?? 0,
+      phone: (u['phone'] as String?) ?? '',
+      phoneVerified: u['phoneVerified'] == true,
     );
   }
 
@@ -145,12 +147,18 @@ class CloudAuthService implements AuthService {
   }
 
   @override
-  Future<AppUser> register(String name, String email, String password) async {
+  Future<AppUser> register(
+    String name,
+    String email,
+    String password, {
+    String phone = '',
+  }) async {
     final user = await _start(
       await api.post('auth/register', {
         'name': name,
         'email': email,
         'password': password,
+        'phone': phone,
         // Canal de aquisição, convite e aparelho (funil e indicação).
         ...Growth.signupExtras(),
         // Convite pelo WhatsApp (link com ?cadastro=).
@@ -203,6 +211,24 @@ class CloudAuthService implements AuthService {
     });
   }
 
+  /// Grava a conta devolvida pelo servidor na sessão guardada.
+  Future<void> _cacheUser(Map<String, Object?> user) async {
+    final s = await _session.record('current').get(await _database);
+    if (s == null || (s['user'] as Map?)?['id'] != user['id']) return;
+    await _session.record('current').put(await _database, {
+      ...s,
+      'user': {...(s['user'] as Map).cast<String, Object?>(), ...user},
+    });
+  }
+
+  @override
+  Future<AppUser> updateMyPhone(String phone) async {
+    final user = ((await api.patch('me', {'phone': phone}))['user'] as Map)
+        .cast<String, Object?>();
+    await _cacheUser(user);
+    return _toUser(user);
+  }
+
   @override
   Future<List<AppUser>> listUsers() async => [
     for (final u in (await api.get('users'))['users'] as List)
@@ -215,12 +241,14 @@ class CloudAuthService implements AuthService {
     String email,
     String password, {
     bool isAdmin = false,
+    String phone = '',
   }) async => _toUser(
     ((await api.post('users', {
               'name': name,
               'email': email,
               'password': password,
               'isAdmin': isAdmin,
+              'phone': phone,
             }))['user']
             as Map)
         .cast<String, Object?>(),
@@ -232,30 +260,31 @@ class CloudAuthService implements AuthService {
     required String name,
     required String email,
     required bool isAdmin,
+    String? phone,
   }) async {
-    final u = _toUser(
-      ((await api.patch('users/$id', {
-                'name': name,
-                'email': email,
-                'isAdmin': isAdmin,
-              }))['user']
-              as Map)
-          .cast<String, Object?>(),
-    );
-    final s = await _session.record('current').get(await _database);
-    if (s != null && (s['user'] as Map)['id'] == id) {
-      await _session.record('current').put(await _database, {
-        ...s,
-        'user': {
-          ...(s['user'] as Map).cast<String, Object?>(),
-          'id': u.id,
-          'name': u.name,
-          'email': u.email,
-          'isAdmin': u.isAdmin,
-        },
-      });
-    }
-    return u;
+    final user =
+        ((await api.patch('users/$id', {
+                  'name': name,
+                  'email': email,
+                  'isAdmin': isAdmin,
+                  if (phone != null) 'phone': phone,
+                }))['user']
+                as Map)
+            .cast<String, Object?>();
+    await _cacheUser({
+      for (final k in const [
+        'id',
+        'name',
+        'email',
+        'isAdmin',
+        'phone',
+        'phoneLabel',
+        'phoneStatus',
+        'phoneVerified',
+      ])
+        k: user[k],
+    });
+    return _toUser(user);
   }
 
   @override

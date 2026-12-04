@@ -186,7 +186,7 @@ test('boleto pelo WhatsApp: lembrete, pagar e dar baixa', { skip: !url && 'TEST_
   const reg = await fetch(`${base}/auth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Ivo', email: 'ivo@x.com', password: 'Senha1234' }),
+    body: JSON.stringify({ name: 'Ivo', email: 'ivo@x.com', password: 'Senha1234', phone: '(47) 99999-0000' }),
   }).then((r) => r.json());
   const userId = reg.user.id;
   await pool.query(

@@ -99,7 +99,7 @@ test('Open Finance automático', { skip: !url && 'TEST_DATABASE_URL não definid
     return { status: res.status, body: text ? JSON.parse(text) : null };
   }
   const signup = async (name, email) =>
-    (await call('POST', '/auth/register', { body: { name, email, password: 'Senha1234' } })).body;
+    (await call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', phone: '(47) 99999-0000' } })).body;
   const owner = await signup('Dono', 'dono@exemplo.test');
   const guest = await signup('Convidada', 'convidada@exemplo.test');
   const stranger = await signup('Outra', 'outra@exemplo.test');

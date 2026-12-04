@@ -232,6 +232,24 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => LegalLinks.open(LegalLinks.terms),
           ),
           if (!fc.isDemo)
+            Builder(
+              builder: (context) {
+                final me = context.watch<AuthController>().user;
+                return ListTile(
+                  key: const ValueKey('my-phone-tile'),
+                  leading: const Icon(Icons.phone_outlined),
+                  title: const Text('Meu telefone de contato'),
+                  subtitle: Text(
+                    me == null || !me.hasPhone
+                        ? 'Não informado. Toque para cadastrar.'
+                        : '${me.phoneLabel} · ${me.phoneStatus.label}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => changeOwnPhone(context),
+                );
+              },
+            ),
+          if (!fc.isDemo)
             ListTile(
               key: const ValueKey('change-password'),
               leading: const Icon(Icons.password),

@@ -47,12 +47,12 @@ test('participante sem login', { skip: !url && 'TEST_DATABASE_URL não definido'
   }
 
   const reg = await call('POST', '/auth/register', null, {
-    name: 'Ana', email: 'ana@x.com', password: 'Senha1234',
+    name: 'Ana', email: 'ana@x.com', password: 'Senha1234', phone: '(47) 99999-0000',
   });
   const ana = { token: reg.body.token, id: reg.body.user.id };
   async function newUser(name) {
     const email = `${name.toLowerCase()}@x.com`;
-    const r = await call('POST', '/users', ana.token, { name, email, password: 'Senha1234' });
+    const r = await call('POST', '/users', ana.token, { name, email, password: 'Senha1234', phone: '(47) 99999-0000' });
     const l = await call('POST', '/auth/login', null, { email, password: 'Senha1234' });
     return { token: l.body.token, id: r.body.user.id };
   }

@@ -16,6 +16,9 @@ const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
 const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
+const {
+  parsePhone, phoneFields, syncFromWhatsApp, backfillFromWhatsApp, requestConfirmation, PhoneError,
+} = require('./phone');
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const TOKEN_DAYS = 30;
@@ -58,6 +61,8 @@ const toUser = (r) => ({
   account: accountOf(r),
   pendingInvites: r.pending_invites ?? 0,
   emailVerified: !!r.email_verified && r.email_verified === r.email,
+  // Telefone de contato: phone, phoneLabel, phoneStatus, phoneVerified.
+  ...phoneFields(r),
 });
 
 /// Limita tentativas de login por IP + e-mail (proteção contra força bruta).
@@ -194,17 +199,19 @@ function createApp({
     growth,
   });
 
-  async function insertUser(client, { name, email, password, isAdmin, freeAccess = false }) {
+  async function insertUser(client, { name, email, password, phone, isAdmin, freeAccess = false }) {
     checkName(name);
     const e = normEmail(email);
     checkEmail(e);
+    // Cadastros novos informam o telefone de contato.
+    const p = parsePhone(phone, { required: true });
     checkPassword(password);
     const hash = await bcrypt.hash(String(password), 10);
     try {
       const { rows } = await client.query(
-        `insert into users (name, email, password_hash, is_admin, free_access)
-         values ($1, $2, $3, $4, $5) returning *`,
-        [String(name).trim(), e, hash, !!isAdmin, !!freeAccess],
+        `insert into users (name, email, password_hash, is_admin, free_access, phone)
+         values ($1, $2, $3, $4, $5, $6) returning *`,
+        [String(name).trim(), e, hash, !!isAdmin, !!freeAccess, p],
       );
       return rows[0];
     } catch (err) {
@@ -287,8 +294,14 @@ function createApp({
             : 'Novas contas são criadas pelo administrador, em Usuários.',
         );
       }
-      const u = await insertUser(c, { ...req.body, isAdmin: !rows[0].e, freeAccess: invited });
-      if (invited) await app.locals.invites?.acceptOnSignup(c, inviteToken, u);
+      let u = await insertUser(c, { ...req.body, isAdmin: !rows[0].e, freeAccess: invited });
+      if (invited) {
+        await app.locals.invites?.acceptOnSignup(c, inviteToken, u);
+        // O WhatsApp do convite ficou ligado ao bot: mesmo número = confirmado.
+        if (await syncFromWhatsApp(c, u.id)) {
+          u = (await c.query('select * from users where id = $1', [u.id])).rows[0];
+        }
+      }
       // Canal de aquisição, convite (indicação) e eventos do funil.
       const b = req.body ?? {};
       return growth.onSignup(c, u, {
@@ -332,6 +345,22 @@ function createApp({
     res.status(204).end();
   }));
 
+  /// A própria pessoa informa ou troca o telefone de contato.
+  app.patch('/me', authed, wrap(async (req, res) => {
+    const p = parsePhone(req.body?.phone);
+    if (p !== undefined) {
+      await pool.query('update users set phone = $2 where id = $1', [req.user.id, p]);
+      await syncFromWhatsApp(pool, req.user.id);
+    }
+    const { rows } = await pool.query('select * from users where id = $1', [req.user.id]);
+    res.json({ user: toUser(await attachAccount(pool, rows[0])) });
+  }));
+
+  /// Confirmação do telefone pelo WhatsApp: ainda não ligada (só a situação).
+  app.post('/me/phone/confirm', authed, wrap(async (req, res) => {
+    res.json(await requestConfirmation(pool, req.user.id));
+  }));
+
   app.delete('/me', authed, wrap(async (req, res) => {
     await inTx(async (c) => {
       await checkNotLastAdmin(c, req.user.id);
@@ -354,20 +383,24 @@ function createApp({
   }));
 
   app.patch('/users/:id', admin, wrap(async (req, res) => {
-    const { name, email, isAdmin } = req.body ?? {};
+    const { name, email, isAdmin, phone } = req.body ?? {};
     checkName(name);
     const e = normEmail(email);
     checkEmail(e);
+    // Opcional para quem já existia; ausente (app antigo) = não mexe.
+    const p = parsePhone(phone);
     const u = await inTx(async (c) => {
       if (!isAdmin) await checkNotLastAdmin(c, req.params.id);
       try {
         const { rows } = await c.query(
-          `update users set name = $2, email = $3, is_admin = $4
+          `update users set name = $2, email = $3, is_admin = $4,
+             phone = case when $5::boolean then $6 else phone end
            where id = $1 returning *`,
-          [req.params.id, String(name).trim(), e, !!isAdmin],
+          [req.params.id, String(name).trim(), e, !!isAdmin, p !== undefined, p ?? null],
         );
         if (!rows.length) throw new HttpError(404, 'Usuário não encontrado');
-        return rows[0];
+        if (p) await syncFromWhatsApp(c, req.params.id);
+        return (await c.query('select * from users where id = $1', [req.params.id])).rows[0];
       } catch (err) {
         if (err.code === '23505') {
           throw new HttpError(409, 'Já existe uma conta com este e-mail');
@@ -471,7 +504,7 @@ function createApp({
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
-    if (err instanceof HttpError) {
+    if (err instanceof HttpError || err instanceof PhoneError) {
       return res.status(err.status).json({ error: err.message });
     }
     if (err?.type === 'entity.too.large') {
@@ -490,6 +523,8 @@ function createApp({
 async function migrate(pool) {
   const sql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   await pool.query(sql);
+  // Contas antigas já ligadas ao bot ganham o telefone de contato.
+  await backfillFromWhatsApp(pool);
 }
 
 module.exports = { createApp, migrate };
