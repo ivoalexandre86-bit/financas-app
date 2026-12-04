@@ -76,14 +76,14 @@ test('API', { skip: !url && 'TEST_DATABASE_URL não definido' }, async (t) => {
     });
     assert.equal(weak.status, 400);
     const r = await call('POST', '/auth/register', {
-      body: { name: 'Ivo', email: ' Ivo@X.com ', password: 'Senha1234' },
+      body: { name: 'Ivo', email: ' Ivo@X.com ', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     assert.equal(r.status, 201);
     assert.equal(r.body.user.isAdmin, true);
     assert.equal(r.body.user.email, 'ivo@x.com');
     adminToken = r.body.token;
     const again = await call('POST', '/auth/register', {
-      body: { name: 'Eva', email: 'eva@x.com', password: 'Senha1234' },
+      body: { name: 'Eva', email: 'eva@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     assert.equal(again.status, 403);
   });
@@ -98,7 +98,7 @@ test('API', { skip: !url && 'TEST_DATABASE_URL não definido' }, async (t) => {
       const res = await fetch(`${url}/auth/register`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'Eva', email: 'eva@x.com', password: 'Senha1234' }),
+        body: JSON.stringify({ name: 'Eva', email: 'eva@x.com', password: 'Senha1234', phone: '(47) 99999-0000' }),
       });
       assert.equal(res.status, 201);
       const body = await res.json();
@@ -131,13 +131,13 @@ test('API', { skip: !url && 'TEST_DATABASE_URL não definido' }, async (t) => {
   await t.test('admin cria usuário; não-admin não gerencia', async () => {
     const r = await call('POST', '/users', {
       token: adminToken,
-      body: { name: 'Bob', email: 'bob@x.com', password: 'Senha1234' },
+      body: { name: 'Bob', email: 'bob@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     assert.equal(r.status, 201);
     bob = r.body.user;
     const dup = await call('POST', '/users', {
       token: adminToken,
-      body: { name: 'B2', email: 'bob@x.com', password: 'Senha1234' },
+      body: { name: 'B2', email: 'bob@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     assert.equal(dup.status, 409);
     bobToken = (await call('POST', '/auth/login', {

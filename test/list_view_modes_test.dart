@@ -20,7 +20,14 @@ import 'controller_test.dart' show MemoryRepo;
 class _FakeAuth extends Fake implements AuthService {
   @override
   Future<List<AppUser>> listUsers() async => const [
-    AppUser(id: 'u1', name: 'Ana', email: 'ana@x.com', isAdmin: true),
+    AppUser(
+      id: 'u1',
+      name: 'Ana',
+      email: 'ana@x.com',
+      isAdmin: true,
+      phone: '5547991892931',
+      phoneVerified: true,
+    ),
     AppUser(id: 'u2', name: 'Bruno', email: 'bruno@x.com'),
   ];
 }
@@ -143,6 +150,9 @@ void main() {
     expect(find.byKey(const ValueKey('users-row-ana@x.com')), findsOneWidget);
     expect(find.byKey(const ValueKey('users-row-bruno@x.com')), findsOneWidget);
     expect(find.text('1 administrador'), findsOneWidget);
+    // Coluna Telefone: número formatado; quem não tem mostra "—".
+    expect(find.text('+55 (47) 99189-2931'), findsOneWidget);
+    expect(find.text('1 sem telefone'), findsOneWidget);
     expect(fc.gridFilter('users'), {'view': 'grid'});
     expect(tester.takeException(), isNull);
   });

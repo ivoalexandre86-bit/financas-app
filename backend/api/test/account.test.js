@@ -34,7 +34,7 @@ test('conta com vários usuários', { skip: !url && 'TEST_DATABASE_URL não defi
     return { status: res.status, body: text ? JSON.parse(text) : null };
   }
   const signup = async (name, email) =>
-    (await call('POST', '/auth/register', { body: { name, email, password: 'Senha1234' } })).body;
+    (await call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', phone: '(47) 99999-0000' } })).body;
   const save = (token, id, name) =>
     call('POST', '/docs/batch', {
       token,

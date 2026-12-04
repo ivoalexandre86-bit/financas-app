@@ -137,7 +137,7 @@ test('lembretes por e-mail de ponta a ponta', { skip: !url && 'TEST_DATABASE_URL
     return { status: res.status, body: json };
   }
   const signup = async (name, email) =>
-    (await call('POST', '/auth/register', { body: { name, email, password: 'Senha1234' } })).body;
+    (await call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', phone: '(47) 99999-0000' } })).body;
   const push = (token, list) => call('POST', '/docs/batch', { token, body: { docs: list } });
   const job = app.locals.invoiceEmails;
   const run = () => job.runOnce();

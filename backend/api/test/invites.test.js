@@ -92,7 +92,7 @@ test('convite pelo WhatsApp', { skip: !url && 'TEST_DATABASE_URL não definido' 
   const tokenOf = (link) => new URL(link).searchParams.get('cadastro');
 
   const ivo = (await call('POST', '/auth/register', {
-    body: { name: 'Ivo Alexandre', email: 'ivo@x.com', password: 'Senha1234' },
+    body: { name: 'Ivo Alexandre', email: 'ivo@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
   })).body;
 
   let first;
@@ -162,16 +162,21 @@ test('convite pelo WhatsApp', { skip: !url && 'TEST_DATABASE_URL não definido' 
       [info.body.name, info.body.inviterName, info.body.joinAccount],
       ['Ana Souza', 'Ivo Alexandre', true],
     );
+    // O número do convite vem para o telefone de contato.
+    assert.equal(info.body.phone, '5547991892931');
     // Sem convite o cadastro está fechado.
     assert.equal(
-      (await call('POST', '/auth/register', { body: { name: 'Zé', email: 'ze@x.com', password: 'Senha1234' } })).status,
+      (await call('POST', '/auth/register', { body: { name: 'Zé', email: 'ze@x.com', password: 'Senha1234', phone: '(47) 99999-0000' } })).status,
       403,
     );
     const r = await call('POST', '/auth/register', {
-      body: { name: 'Ana Souza', email: 'ana@x.com', password: 'Senha1234', inviteToken: token },
+      body: { name: 'Ana Souza', email: 'ana@x.com', password: 'Senha1234', phone: info.body.phone, inviteToken: token },
     });
     assert.equal(r.status, 201);
     ana = r.body;
+    // Mesmo número do WhatsApp do convite: telefone já confirmado.
+    assert.equal(ana.user.phoneStatus, 'verified');
+    assert.equal(ana.user.phoneLabel, '+55 (47) 99189-2931');
     assert.equal(ana.user.account.ownerName, 'Ivo Alexandre');
     assert.deepEqual(ana.user.account.scope, { cards: ['nubank'], accounts: [] });
     assert.equal(ana.user.access.status, 'free');
@@ -180,7 +185,7 @@ test('convite pelo WhatsApp', { skip: !url && 'TEST_DATABASE_URL não definido' 
     // O convite não vale de novo.
     assert.equal((await call('GET', `/auth/invites/${token}`)).status, 404);
     const again = await call('POST', '/auth/register', {
-      body: { name: 'Outro', email: 'outro@x.com', password: 'Senha1234', inviteToken: token },
+      body: { name: 'Outro', email: 'outro@x.com', password: 'Senha1234', phone: '(47) 99999-0000', inviteToken: token },
     });
     assert.equal(again.status, 403);
     const list = (await call('GET', '/invites', { token: ivo.token })).body.invites;

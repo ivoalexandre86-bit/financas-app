@@ -73,7 +73,7 @@ test('funil, indicação e painel pela API', { skip: !url && 'TEST_DATABASE_URL 
     return { status: res.status, body: text ? JSON.parse(text) : null };
   }
   const signup = (name, email, extra = {}) =>
-    call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', ...extra } });
+    call('POST', '/auth/register', { body: { name, email, password: 'Senha1234', phone: '(47) 99999-0000', ...extra } });
   const hook = (event) =>
     call('POST', '/billing/revenuecat', { body: { event }, headers: { authorization: 'Bearer segredo' } });
 

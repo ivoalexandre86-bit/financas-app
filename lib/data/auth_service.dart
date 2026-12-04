@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:sembast/sembast.dart';
 
 import '../core/ids.dart';
+import '../core/phone.dart';
 import 'db_factory.dart';
 
 class AppUser {
@@ -27,6 +28,13 @@ class AppUser {
 
   /// Convites pendentes para entrar na conta de outra pessoa.
   final int pendingInvites;
+
+  /// Telefone de contato (só dígitos com DDI; vazio = não informado).
+  /// Obrigatório nos cadastros novos; contas antigas podem não ter.
+  final String phone;
+
+  /// Telefone confirmado pelo WhatsApp (hoje: é o número ligado ao bot).
+  final bool phoneVerified;
   const AppUser({
     required this.id,
     required this.name,
@@ -37,13 +45,38 @@ class AppUser {
     this.accountId,
     this.accountOwnerName,
     this.pendingInvites = 0,
+    this.phone = '',
+    this.phoneVerified = false,
   });
+
+  bool get hasPhone => phone.isNotEmpty;
+
+  /// "+55 (47) 99999-1234" (vazio sem telefone).
+  String get phoneLabel => BrPhone.format(phone);
+
+  /// Situação do telefone.
+  PhoneStatus get phoneStatus => !hasPhone
+      ? PhoneStatus.none
+      : phoneVerified
+      ? PhoneStatus.verified
+      : PhoneStatus.pending;
 
   /// Usa a conta de outra pessoa?
   bool get inSharedAccount => accountId != null && accountId != id;
 
   /// Chave dos dados no aparelho: muda ao entrar ou sair de uma conta.
   String get dataKey => inSharedAccount ? '${id}_$accountId' : id;
+}
+
+/// Telefone de contato: sem telefone, não confirmado ou confirmado pelo
+/// WhatsApp.
+enum PhoneStatus {
+  none('Sem telefone'),
+  pending('Não confirmado'),
+  verified('Confirmado');
+
+  final String label;
+  const PhoneStatus(this.label);
 }
 
 /// Situação da assinatura vinda do servidor.
@@ -153,12 +186,21 @@ abstract class AuthService {
   Future<AppUser?> refreshSubscription();
 
   /// Cadastro aberto: só permitido no primeiro acesso, e cria um admin.
-  Future<AppUser> register(String name, String email, String password);
+  /// [phone]: telefone de contato (obrigatório nos cadastros novos).
+  Future<AppUser> register(
+    String name,
+    String email,
+    String password, {
+    String phone = '',
+  });
   Future<AppUser> login(String email, String password);
   Future<AppUser> demoUser();
   Future<void> logout();
   Future<void> deleteAccount(String userId);
   Future<void> changePassword(String current, String newPassword);
+
+  /// A própria pessoa informa ou troca o telefone de contato ('' apaga).
+  Future<AppUser> updateMyPhone(String phone);
 
   // Gestão de usuários (somente administradores).
   Future<List<AppUser>> listUsers();
@@ -167,12 +209,16 @@ abstract class AuthService {
     String email,
     String password, {
     bool isAdmin = false,
+    String phone = '',
   });
+
+  /// [phone] nulo = não mexe; '' = sem telefone (contas antigas).
   Future<AppUser> updateUser(
     String id, {
     required String name,
     required String email,
     required bool isAdmin,
+    String? phone,
   });
   Future<void> resetPassword(String id, String newPassword);
   Future<void> deleteUser(String id);
@@ -261,14 +307,26 @@ class LocalAuthService implements AuthService {
   @override
   Future<AppUser?> refreshSubscription() => restoreSession();
 
+  /// Telefone digitado → dígitos com DDI ('' = sem telefone).
+  static String _phone(String raw, {required bool required}) {
+    final err = BrPhone.validate(raw, required: required);
+    if (err != null) throw AuthException(err);
+    return raw.trim().isEmpty ? '' : BrPhone.normalize(raw)!;
+  }
+
   @override
-  Future<AppUser> register(String name, String email, String password) async {
+  Future<AppUser> register(
+    String name,
+    String email,
+    String password, {
+    String phone = '',
+  }) async {
     if (await hasUsers()) {
       throw const AuthException(
         'Novas contas são criadas pelo administrador, em Usuários.',
       );
     }
-    final u = await _insert(name, email, password, isAdmin: true);
+    final u = await _insert(name, email, password, isAdmin: true, phone: phone);
     await _startSession(u.id);
     return u;
   }
@@ -278,10 +336,14 @@ class LocalAuthService implements AuthService {
     String email,
     String password, {
     required bool isAdmin,
+    String phone = '',
   }) async {
     final normalized = email.trim().toLowerCase();
     final emailErr = validateEmail(normalized);
     if (emailErr != null) throw AuthException(emailErr);
+    // Contas locais não exigem (testes e o 1º acesso antigo); o app pede
+    // o telefone nos formulários de cadastro.
+    final digits = _phone(phone, required: false);
     final pwErr = validatePassword(password);
     if (pwErr != null) throw AuthException(pwErr);
     if (name.trim().isEmpty) throw const AuthException('Informe o nome');
@@ -295,6 +357,7 @@ class LocalAuthService implements AuthService {
       ..._passwordFields(password),
       'isDemo': false,
       'isAdmin': isAdmin,
+      if (digits.isNotEmpty) 'phone': digits,
       'createdAt': DateTime.now().toIso8601String(),
     };
     await _users.record(id).put(d, record);
@@ -418,6 +481,19 @@ class LocalAuthService implements AuthService {
   }
 
   @override
+  Future<AppUser> updateMyPhone(String phone) async {
+    final d = await db;
+    final me = await _currentRecord(d);
+    if (me == null || me['isDemo'] == true) {
+      throw const AuthException('Sessão inválida');
+    }
+    final updated = await _users.record(me['id'] as String).update(d, {
+      'phone': _phone(phone, required: false),
+    });
+    return _toUser(updated!);
+  }
+
+  @override
   Future<List<AppUser>> listUsers() async {
     final d = await _requireAdmin();
     final list = [for (final r in await _realUsers(d)) _toUser(r.value)];
@@ -431,9 +507,10 @@ class LocalAuthService implements AuthService {
     String email,
     String password, {
     bool isAdmin = false,
+    String phone = '',
   }) async {
     await _requireAdmin();
-    return _insert(name, email, password, isAdmin: isAdmin);
+    return _insert(name, email, password, isAdmin: isAdmin, phone: phone);
   }
 
   @override
@@ -442,6 +519,7 @@ class LocalAuthService implements AuthService {
     required String name,
     required String email,
     required bool isAdmin,
+    String? phone,
   }) async {
     final d = await _requireAdmin();
     final rec = await _users.record(id).get(d);
@@ -458,6 +536,7 @@ class LocalAuthService implements AuthService {
       'name': name.trim(),
       'email': normalized,
       'isAdmin': isAdmin,
+      if (phone != null) 'phone': _phone(phone, required: false),
     });
     return _toUser(updated!);
   }
@@ -531,6 +610,8 @@ class LocalAuthService implements AuthService {
     email: u['email'] as String,
     isDemo: (u['isDemo'] as bool?) ?? false,
     isAdmin: (u['isAdmin'] as bool?) ?? false,
+    // Sem WhatsApp no modo local: o telefone nunca fica confirmado.
+    phone: (u['phone'] as String?) ?? '',
   );
 
   static Uint8List _randomBytes(int n) {

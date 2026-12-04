@@ -320,7 +320,7 @@ function mountInvites(app, { pool, authed, wrap, HttpError, getMeta, template, a
   /// Dados do convite para a tela de cadastro (sem login).
   app.get('/auth/invites/:token', wrap(async (req, res) => {
     const { rows } = await pool.query(
-      `select i.name, i.join_account, i.scope, i.expires_at, u.name as inviter_name
+      `select i.name, i.phone, i.join_account, i.scope, i.expires_at, u.name as inviter_name
          from user_invites i join users u on u.id = i.invited_by
         where i.token = $1 and i.status = 'pending' and i.expires_at > now()`,
       [String(req.params.token ?? '')],
@@ -329,6 +329,8 @@ function mountInvites(app, { pool, authed, wrap, HttpError, getMeta, template, a
     const r = rows[0];
     res.json({
       name: r.name,
+      // Já vem no cadastro como telefone de contato.
+      phone: r.phone,
       inviterName: r.inviter_name,
       joinAccount: r.join_account,
       limited: !!r.scope,
