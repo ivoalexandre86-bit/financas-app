@@ -10,12 +10,14 @@ import '../../../domain/models/other_entry.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
+import '../../appearance.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
 import 'other_entries.dart' show OtherEntryScreen, payStatusColor;
 import 'other_shared.dart';
 import 'other_sheet_menu.dart';
+import 'sheet_look.dart';
 
 /// Visão mês a mês (como a Projeção): linhas = lançamento/série ou pessoa,
 /// colunas = meses, com total por linha e por mês. Cada linha abre ali
@@ -53,7 +55,12 @@ class _OtherSheetState extends State<OtherSheet> {
   final expanded = <String>{};
   final hScroll = ScrollController();
 
-  static const _headerH = 44.0, _rowH = 48.0, _subH = 40.0;
+  static const _headerH = 44.0;
+
+  /// Aparência da grade escolhida pelo usuário (altura, fonte, cores...).
+  SheetLook _look = const SheetLook();
+  double get _rowH => _look.rowHeight(48);
+  double get _subH => _look.rowHeight(40);
   static const _minCellW = 92.0, _totalW = 124.0;
 
   @override
@@ -61,6 +68,13 @@ class _OtherSheetState extends State<OtherSheet> {
     super.initState();
     // No navegador, o botão direito abre o nosso menu (e não o do browser).
     if (kIsWeb) BrowserContextMenu.disableContextMenu();
+    // Fonte escolhida para a grade: carrega e redesenha.
+    final look = SheetLook.of(context.read<FinanceController>());
+    if (!sheetFontReady(look.font)) {
+      loadSheetFont(look.font).then((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
@@ -363,19 +377,19 @@ class _OtherSheetState extends State<OtherSheet> {
     () => expanded.contains(key) ? expanded.remove(key) : expanded.add(key),
   );
 
-  /// Abre/fecha [r]. Ao abrir (por pessoa/categoria), já abre os níveis de
-  /// baixo enquanto só tiverem um item: eles ficam na mesma linha.
+  /// Abre/fecha [r]. Ao abrir (por pessoa/categoria), já abre todos os
+  /// níveis de baixo (o 1º item de cada um fica na mesma linha).
   void _toggleRow(SheetRow r) {
     final multi = widget.byPerson || widget.byCategory;
     if (expanded.contains(r.key) || !multi) return _toggle(r.key);
     setState(() {
-      expanded.add(r.key);
-      var cur = r;
-      while (cur.children.length == 1) {
-        cur = cur.children.values.single;
-        if (cur.children.isEmpty) break;
-        expanded.add(cur.key);
+      void open(SheetRow x) {
+        if (x.children.isEmpty) return;
+        expanded.add(x.key);
+        x.children.values.forEach(open);
       }
+
+      open(r);
     });
   }
 
@@ -386,8 +400,50 @@ class _OtherSheetState extends State<OtherSheet> {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
+    if (widget.months.isEmpty) return const SizedBox.shrink();
+    _look = SheetLook.of(fc);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              key: const ValueKey('oe-sheet-theme-toggle'),
+              tooltip: dark ? 'Modo claro' : 'Modo escuro',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              ),
+              onPressed: () {
+                final s = fc.data.settings.copyWith(
+                  themeMode: dark ? 'light' : 'dark',
+                );
+                appearance.value = Appearance.fromSettings(s);
+                fc.saveSettings(s);
+              },
+            ),
+            TextButton.icon(
+              key: const ValueKey('oe-sheet-look'),
+              onPressed: () =>
+                  showSheetLook(context, onChanged: () => setState(() {})),
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('Aparência da grade'),
+            ),
+          ],
+        ),
+        SheetLookScope(
+          look: _look,
+          child: Builder(builder: _sheet),
+        ),
+      ],
+    );
+  }
+
+  Widget _sheet(BuildContext context) {
+    final fc = context.watch<FinanceController>();
     final months = widget.months;
-    if (months.isEmpty) return const SizedBox.shrink();
     final rows = _rows(fc, sharedControllerOf(context));
     final p = GridPalette.of(context);
     final now = YearMonth.now();
@@ -418,25 +474,45 @@ class _OtherSheetState extends State<OtherSheet> {
     // um item só fica na mesma linha (na coluna ao lado), e a despesa com
     // uma compra (ou série) só mostra a compra ao lado: [chain] são os
     // níveis de uma linha, a partir da coluna [depth].
-    final visible = <(List<SheetRow>, int)>[];
+    // Como numa tabela dinâmica: o 1º item de cada nível aberto ocupa a
+    // linha do pai (na coluna ao lado) e só os seguintes descem. Uma linha
+    // é [chain] (os níveis dela, a partir da coluna [depth]); os valores
+    // são os do último. A pessoa (ou categoria) aberta em mais de uma
+    // linha ganha no fim a linha "Total <nome>" ([total]).
+    final visible = <(List<SheetRow>, int, bool)>[];
+    void emit(SheetRow r, int depth) {
+      final before = visible.length;
+      final chain = [r];
+      final rest = <(int, List<SheetRow>)>[];
+      var cur = r;
+      while (multi) {
+        final open = expanded.contains(cur.key) || _inlineLeaf(cur);
+        if (!open || cur.children.isEmpty) break;
+        final kids = kidsOf(cur, depth + chain.length - 1);
+        if (kids.isEmpty) break;
+        if (kids.length > 1) rest.add((depth + chain.length, kids.sublist(1)));
+        cur = kids.first;
+        chain.add(cur);
+      }
+      visible.add((chain, depth, false));
+      for (final (d, sibs) in rest.reversed) {
+        for (final k in sibs) {
+          emit(k, d);
+        }
+      }
+      if (!multi && r.children.isNotEmpty && expanded.contains(r.key)) {
+        for (final k in kidsOf(r, depth)) {
+          emit(k, depth + 1);
+        }
+      }
+      if (multi && depth == 0 && visible.length - before > 1) {
+        visible.add(([r], 0, true));
+      }
+    }
+
     void addRows(Iterable<SheetRow> list, int depth) {
       for (final r in list) {
-        final chain = [r];
-        var cur = r;
-        while (multi) {
-          final open = expanded.contains(cur.key) || _inlineLeaf(cur);
-          if (!open || cur.children.isEmpty) break;
-          final kids = kidsOf(cur, depth + chain.length - 1);
-          if (kids.length != 1) break;
-          cur = kids.single;
-          chain.add(cur);
-        }
-        visible.add((chain, depth));
-        if (cur.children.isNotEmpty && expanded.contains(cur.key)) {
-          final d = depth + chain.length;
-          final kids = kidsOf(cur, d - 1);
-          if (kids.length > 1 || !multi) addRows(kids, d);
-        }
+        emit(r, depth);
       }
     }
 
@@ -587,7 +663,11 @@ class _OtherSheetState extends State<OtherSheet> {
                                   ),
                                   if (r.detail != null)
                                     Text(
-                                      r.detail!,
+                                      multi &&
+                                              r.children.length > 1 &&
+                                              expanded.contains(r.key)
+                                          ? '${r.detail} · ${_plain(months.fold(0, (a, m) => a + (r.values[m] ?? 0)))}'
+                                          : r.detail!,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: subtle?.copyWith(fontSize: 11),
@@ -714,8 +794,15 @@ class _OtherSheetState extends State<OtherSheet> {
                 ),
               );
             }
-            return SizedBox(
+            return Container(
               width: cellW,
+              decoration: _look.vlines
+                  ? BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: p.line, width: 0.6),
+                      ),
+                    )
+                  : null,
               child: Material(
                 color: current
                     ? p.neon.withValues(alpha: 0.06)
@@ -793,6 +880,57 @@ class _OtherSheetState extends State<OtherSheet> {
             ),
           );
 
+          final subDeco = BoxDecoration(
+            color: p.neon.withValues(alpha: 0.05),
+            border: Border(
+              bottom: BorderSide(color: p.neon.withValues(alpha: 0.35)),
+            ),
+          );
+
+          // "Total Eder": soma da pessoa aberta em várias linhas.
+          Widget subtotalLabel(SheetRow r) => Container(
+            key: ValueKey('oe-sheet-subtotal-${r.key}'),
+            height: _subH,
+            decoration: subDeco,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.only(left: 13),
+            child: Text(
+              'Total ${r.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          );
+
+          Widget subtotalValues(SheetRow r) => Container(
+            height: _subH,
+            decoration: subDeco,
+            child: Row(
+              children: [
+                if (scrollExtra > 0) SizedBox(width: scrollExtra),
+                for (final m in months)
+                  SizedBox(
+                    width: cellW,
+                    child: GridCell(
+                      right: true,
+                      child: Text(
+                        r.values[m] == null ? '—' : _plain(r.values[m]!),
+                        key: ValueKey('oe-sheet-subtotal-${r.key}-${m.key}'),
+                        maxLines: 1,
+                        style: context.text.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: tab,
+                        ),
+                      ),
+                    ),
+                  ),
+                totalCell(months.fold(0, (a, m) => a + (r.values[m] ?? 0))),
+              ],
+            ),
+          );
+
           final labels = Container(
             width: fixedW,
             decoration: BoxDecoration(
@@ -834,13 +972,16 @@ class _OtherSheetState extends State<OtherSheet> {
                                   expanded.clear();
                                 } else {
                                   for (final r in rows) {
-                                    expanded.add(r.key);
-                                    // Níveis com um item só: mesma linha.
-                                    var cur = r;
-                                    while (multi && cur.children.length == 1) {
-                                      cur = cur.children.values.single;
-                                      if (cur.children.isEmpty) break;
-                                      expanded.add(cur.key);
+                                    if (multi) {
+                                      void open(SheetRow x) {
+                                        if (x.children.isEmpty) return;
+                                        expanded.add(x.key);
+                                        x.children.values.forEach(open);
+                                      }
+
+                                      open(r);
+                                    } else {
+                                      expanded.add(r.key);
                                     }
                                   }
                                 }
@@ -853,8 +994,10 @@ class _OtherSheetState extends State<OtherSheet> {
                     for (var c = 1; c < fixedCols; c++) colHeader(c),
                   ],
                 ),
-                for (final (i, (chain, depth)) in visible.indexed)
-                  rowBg(i, depth, fixedRow(chain, depth)),
+                for (final (i, (chain, depth, total)) in visible.indexed)
+                  total
+                      ? subtotalLabel(chain.single)
+                      : rowBg(i, depth, fixedRow(chain, depth)),
                 Container(
                   height: _rowH,
                   decoration: footerDeco,
@@ -930,25 +1073,28 @@ class _OtherSheetState extends State<OtherSheet> {
                       ),
                     ],
                   ),
-                  for (final (i, (chain, depth)) in visible.indexed)
-                    rowBg(
-                      i,
-                      depth,
-                      Row(
-                        children: [
-                          for (var c = fixedCols; c < cols; c++)
-                            sized(c, cellFor(chain, depth, c)),
-                          for (final m in months)
-                            valueCell(chain.last, depth, m),
-                          totalCell(
-                            months.fold(
-                              0,
-                              (a, m) => a + (chain.last.values[m] ?? 0),
+                  for (final (i, (chain, depth, total)) in visible.indexed)
+                    if (total)
+                      subtotalValues(chain.single)
+                    else
+                      rowBg(
+                        i,
+                        depth,
+                        Row(
+                          children: [
+                            for (var c = fixedCols; c < cols; c++)
+                              sized(c, cellFor(chain, depth, c)),
+                            for (final m in months)
+                              valueCell(chain.last, depth, m),
+                            totalCell(
+                              months.fold(
+                                0,
+                                (a, m) => a + (chain.last.values[m] ?? 0),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
                   Container(
                     height: _rowH,
                     decoration: footerDeco,

@@ -841,27 +841,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('oe-sheet-group-person')));
     await tester.pumpAndSettle();
-    // Abrir a pessoa já abre cartão/conta e categoria (um item só cada),
-    // na mesma linha.
+    // Abrir a pessoa abre todos os níveis; o 1º item de cada um fica na
+    // linha da pessoa (como numa tabela dinâmica).
     await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
     await tester.pumpAndSettle();
     const group = 'mae/a:-/c:outras despesas/d:casa do queijo';
-    // Uma linha só para "casa do queijo", somando os três.
-    expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsOneWidget);
-    expect(find.text('3 compras'), findsOneWidget);
-    // Cada nível aberto ganha a sua coluna (até DESPESA).
+    // Uma linha só para "casa do queijo" (3 compras), na linha da Mãe.
+    final mae = find.byKey(const ValueKey('oe-sheet-row-mae'));
+    final grp = find.byKey(const ValueKey('oe-sheet-row-$group'));
+    expect(grp, findsOneWidget);
+    expect(tester.getTopLeft(grp).dy, tester.getTopLeft(mae).dy);
+    expect(find.textContaining('3 compras'), findsOneWidget);
     expect(find.text('DESPESA'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(ValueKey('oe-sheet-cell-sub-$group-${_m.key}')),
-        matching: find.textContaining('75,14'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byKey(ValueKey('oe-sheet-row-$group/q1')), findsNothing);
-    // Abre o subnível: cada lançamento com a data.
-    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-$group')));
-    await tester.pumpAndSettle();
+    // Pessoa em várias linhas: linha "Total Mãe" no fim.
+    expect(find.byKey(const ValueKey('oe-sheet-subtotal-mae')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('oe-sheet-row-$group/q1')),
       findsOneWidget,
@@ -874,6 +867,17 @@ void main() {
       find.descendant(
         of: find.byKey(ValueKey('oe-sheet-cell-sub-$group/q1-${_m.key}')),
         matching: find.textContaining('41,06'),
+      ),
+      findsOneWidget,
+    );
+    // Recolher a despesa: some o subnível e a linha mostra a soma.
+    await tester.tap(grp);
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('oe-sheet-row-$group/q1')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('oe-sheet-cell-$group-${_m.key}')),
+        matching: find.textContaining('75,14'),
       ),
       findsOneWidget,
     );
@@ -952,7 +956,7 @@ void main() {
       expect(find.text('Sem cartão/conta'), findsOneWidget);
       // Cartão/conta e categoria com um item só: mesma linha da pessoa.
       expect(find.text('CATEGORIA'), findsOneWidget);
-      expect(find.text('2 despesas'), findsOneWidget);
+      expect(find.textContaining('2 despesas'), findsOneWidget);
       // "Luz" tem uma compra só: a compra fica ao lado, sem abrir.
       expect(find.text('COMPRA'), findsOneWidget);
       expect(
@@ -972,7 +976,7 @@ void main() {
       expect(find.text('CATEGORIA'), findsOneWidget);
       expect(find.text('DESPESA'), findsOneWidget);
       expect(find.text('COMPRA'), findsOneWidget);
-      expect(find.text('2 despesas'), findsOneWidget);
+      expect(find.textContaining('2 despesas'), findsOneWidget);
 
       // Botão direito na linha "casa do queijo" > Excluir a linha inteira.
       const group = 'mae/a:-/c:outras despesas/d:casa do queijo';
@@ -1131,4 +1135,69 @@ void main() {
       );
     },
   );
+
+  testWidgets('mês a mês: aparência da grade salva no usuário', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.saveOtherEntry(
+        OtherEntry(
+          id: 'x1',
+          type: TransactionType.expense,
+          description: 'Mercado',
+          amount: 5000,
+          month: _m,
+          allocations: const [Allocation('mae', AllocMode.percent, 100)],
+        ),
+      );
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SimulationsScreen(initialTab: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('oe-sheet-row-x1'));
+    final before = tester.getSize(row).height;
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-look')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confortável'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GG'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('sheet-look-header')),
+        matching: find.text('Claro'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('sheet-look-zebra')));
+    await tester.tap(find.byKey(const ValueKey('sheet-look-zebra')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('sheet-look-vlines')));
+    await tester.tap(find.byKey(const ValueKey('sheet-look-vlines')));
+    await tester.pumpAndSettle();
+    final saved = fc.gridFilter('oe-sheet-look')!;
+    expect(saved['density'], 'comfortable');
+    expect(saved['fontScale'], 1.25);
+    expect(saved['header'], 'light');
+    expect(saved['zebra'], false);
+    expect(saved['vlines'], true);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    // Linhas mais altas com a densidade e o texto maiores.
+    expect(tester.getSize(row).height, greaterThan(before));
+  });
 }

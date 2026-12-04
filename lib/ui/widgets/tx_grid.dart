@@ -28,7 +28,30 @@ class GridPalette {
     required this.hover,
   });
 
-  static GridPalette of(BuildContext context) {
+  /// Cópia com outras cores (aparência da grade escolhida pelo usuário).
+  GridPalette copyWith({
+    Color? line,
+    Color? zebra,
+    Color? neon,
+    Color? neon2,
+    Color? headerText,
+    List<Color>? header,
+    Color? valueBg,
+    Color? hover,
+  }) => GridPalette._(
+    panel: panel,
+    line: line ?? this.line,
+    zebra: zebra ?? this.zebra,
+    valueBg: valueBg ?? this.valueBg,
+    neon: neon ?? this.neon,
+    neon2: neon2 ?? this.neon2,
+    headerText: headerText ?? this.headerText,
+    header: header ?? this.header,
+    hover: hover ?? this.hover,
+  );
+
+  /// Cores padrão do tema, sem a aparência própria da tela.
+  static GridPalette base(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return dark
         ? const GridPalette._(
@@ -54,6 +77,23 @@ class GridPalette {
             hover: Color(0x140891B2),
           );
   }
+
+  static GridPalette of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<GridPaletteScope>()?.palette ??
+      base(context);
+}
+
+/// Troca as cores das grades abaixo (aparência escolhida numa tela).
+class GridPaletteScope extends InheritedWidget {
+  final GridPalette palette;
+  const GridPaletteScope({
+    super.key,
+    required this.palette,
+    required super.child,
+  });
+
+  @override
+  bool updateShouldNotify(GridPaletteScope old) => old.palette != palette;
 }
 
 /// Colunas da grade. Cada uma pode ser ordenada, ocultada, reordenada e
