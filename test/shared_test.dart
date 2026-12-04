@@ -939,8 +939,20 @@ void main() {
     expect(find.text('Outra despesa'), findsOneWidget);
     // Bia deve a parte dela (R\$ 120,00) para a Ana.
     expect(find.textContaining(RegExp(r'devo R\$\s120,00')), findsOneWidget);
+    // Ações secundárias no menu ⋯.
+    await tester.tap(find.byKey(const ValueKey('oe-more')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('oe-shared-groups')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-menu-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('oe-people')), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    // Resumo completo recolhido; abre com o botão.
+    expect(find.byKey(const ValueKey('oe-shared-summary')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('oe-summary-toggle')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('oe-shared-summary')), findsOneWidget);
+    expect(find.text('Atribuído a outras pessoas'), findsOneWidget);
 
     // Filtro: só compartilhadas, com os indicadores do grupo.
     await tester.tap(
@@ -975,7 +987,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mês a mês'));
+    await tester.tap(find.byKey(const ValueKey('oe-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-period')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('oe-sheet-preset-3')));
     await tester.pumpAndSettle();
@@ -984,7 +1000,9 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('oe-sheet-range'))).data,
       '${m.shortLabel} – ${m.add(2).shortLabel}',
     );
-    await tester.tap(find.text('Por categoria'));
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group-category')));
     await tester.pumpAndSettle();
     expect(find.text('Luz e água'), findsOneWidget);
     expect(find.text('Outras despesas'), findsWidgets);

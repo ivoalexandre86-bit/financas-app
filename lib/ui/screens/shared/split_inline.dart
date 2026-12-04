@@ -317,11 +317,16 @@ class SplitSummary extends StatefulWidget {
 
   /// "Compras do CARTÃO CASA em dezembro" etc.
   final String title;
+
+  /// Começa recolhido (só nome, período e total); toca para abrir as
+  /// pessoas, os percentuais e os valores.
+  final bool collapsible;
   const SplitSummary({
     super.key,
     required this.group,
     required this.expenses,
     required this.title,
+    this.collapsible = false,
   });
 
   @override
@@ -331,6 +336,7 @@ class SplitSummary extends StatefulWidget {
 class _SplitSummaryState extends State<SplitSummary> {
   Map<String, int>? _draft;
   bool _saving = false;
+  bool _open = false;
 
   ShareGroup get g => widget.group;
 
@@ -472,6 +478,64 @@ class _SplitSummaryState extends State<SplitSummary> {
       fontFeatures: const [FontFeature.tabularFigures()],
       fontWeight: FontWeight.w700,
     );
+    // Rascunho que não fecha 100% fica sempre à vista.
+    final open = !widget.collapsible || _open || _draft != null;
+    final headerRow = Row(
+      children: [
+        if (widget.collapsible) ...[
+          AnimatedRotation(
+            turns: open ? 0 : -0.25,
+            duration: const Duration(milliseconds: 150),
+            child: Icon(
+              Icons.expand_more,
+              size: 20,
+              color: context.colors.primary,
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+        Icon(Icons.groups_outlined, size: 18, color: context.colors.primary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            '${widget.title} · ${g.name}',
+            style: context.text.titleSmall,
+          ),
+        ),
+        if (widget.collapsible && !open && !isPhone(context))
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Text(
+              '${ids.length} ${ids.length == 1 ? 'pessoa' : 'pessoas'}',
+              style: context.text.bodySmall?.copyWith(
+                color: context.fin.subtle,
+              ),
+            ),
+          ),
+        Text(Money(total).format(), style: tab),
+      ],
+    );
+    final header = !widget.collapsible
+        ? headerRow
+        : Semantics(
+            button: true,
+            expanded: open,
+            label: open
+                ? 'Recolher divisão de ${g.name}'
+                : 'Abrir divisão de ${g.name}',
+            child: Tooltip(
+              message: open ? 'Recolher divisão' : 'Ver divisão por pessoa',
+              child: InkWell(
+                key: ValueKey('split-summary-toggle-${g.id}'),
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => setState(() => _open = !open),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: ExcludeSemantics(child: headerRow),
+                ),
+              ),
+            ),
+          );
     return Card(
       key: ValueKey('split-summary-${g.id}'),
       margin: EdgeInsets.zero,
@@ -480,87 +544,73 @@ class _SplitSummaryState extends State<SplitSummary> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.groups_outlined,
-                  size: 18,
-                  color: context.colors.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    '${widget.title} · ${g.name}',
-                    style: context.text.titleSmall,
-                  ),
-                ),
-                Text(Money(total).format(), style: tab),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 18,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final id in ids)
-                  Row(
-                    key: ValueKey('split-summary-${g.id}-$id'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        g.splitLabel(id),
-                        style: context.text.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+            header,
+            if (open) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 18,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final id in ids)
+                    Row(
+                      key: ValueKey('split-summary-${g.id}-$id'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          g.splitLabel(id),
+                          style: context.text.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      PercentField(
-                        key: ValueKey('split-summary-pct-${g.id}-$id'),
-                        value: split[id] ?? 0,
-                        enabled: editable,
-                        width: 64,
-                        onCommit: (t) => _commit(id, t, split, list),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        Money(amounts[id] ?? 0).format(),
-                        key: ValueKey('split-summary-amt-${g.id}-$id'),
-                        style: tab,
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        PercentField(
+                          key: ValueKey('split-summary-pct-${g.id}-$id'),
+                          value: split[id] ?? 0,
+                          enabled: editable,
+                          width: 64,
+                          onCommit: (t) => _commit(id, t, split, list),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          Money(amounts[id] ?? 0).format(),
+                          key: ValueKey('split-summary-amt-${g.id}-$id'),
+                          style: tab,
+                        ),
+                      ],
+                    ),
+                  if (_saving)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+              if (sum != fullBp && list.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  sum < fullBp
+                      ? 'Faltam ${bpLabel(fullBp - sum)} para 100%.'
+                      : 'Passou ${bpLabel(sum - fullBp)} de 100%.',
+                  style: context.text.bodySmall?.copyWith(
+                    color: context.fin.negative,
                   ),
-                if (_saving)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ] else if (editable) ...[
+                const SizedBox(height: 6),
+                Text(
+                  mixed
+                      ? 'As despesas têm divisões diferentes: o % acima é a média '
+                            'pelo valor. Mudar aqui aplica o mesmo % a todas; '
+                            'para uma só, ajuste o % na linha dela.'
+                      : 'Mudar o % aqui aplica a todas as despesas deste '
+                            'quadro; para uma só, ajuste o % na linha dela.',
+                  style: context.text.bodySmall?.copyWith(
+                    color: context.fin.subtle,
                   ),
+                ),
               ],
-            ),
-            if (sum != fullBp && list.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                sum < fullBp
-                    ? 'Faltam ${bpLabel(fullBp - sum)} para 100%.'
-                    : 'Passou ${bpLabel(sum - fullBp)} de 100%.',
-                style: context.text.bodySmall?.copyWith(
-                  color: context.fin.negative,
-                ),
-              ),
-            ] else if (editable) ...[
-              const SizedBox(height: 6),
-              Text(
-                mixed
-                    ? 'As despesas têm divisões diferentes: o % acima é a média '
-                          'pelo valor. Mudar aqui aplica o mesmo % a todas; '
-                          'para uma só, ajuste o % na linha dela.'
-                    : 'Mudar o % aqui aplica a todas as despesas deste '
-                          'quadro; para uma só, ajuste o % na linha dela.',
-                style: context.text.bodySmall?.copyWith(
-                  color: context.fin.subtle,
-                ),
-              ),
             ],
           ],
         ),
@@ -573,10 +623,12 @@ class _SplitSummaryState extends State<SplitSummary> {
 class SplitSummaries extends StatelessWidget {
   final List<SharedExpense> expenses;
   final String title;
+  final bool collapsible;
   const SplitSummaries({
     super.key,
     required this.expenses,
     required this.title,
+    this.collapsible = false,
   });
 
   @override
@@ -594,7 +646,12 @@ class SplitSummaries extends StatelessWidget {
       children: [
         for (final (i, g) in groups.indexed) ...[
           if (i > 0) const SizedBox(height: 8),
-          SplitSummary(group: g, expenses: byGroup[g.id]!, title: title),
+          SplitSummary(
+            group: g,
+            expenses: byGroup[g.id]!,
+            title: title,
+            collapsible: collapsible,
+          ),
         ],
       ],
     );
