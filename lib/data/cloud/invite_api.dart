@@ -98,11 +98,15 @@ class InviteInfo {
   final String inviterName;
   final bool joinAccount;
 
+  /// Número convidado (dígitos com DDI): vira o telefone de contato.
+  final String phone;
+
   /// Acesso só a alguns cartões e contas de quem convidou.
   final bool limited;
   const InviteInfo({
     required this.token,
     required this.name,
+    this.phone = '',
     required this.inviterName,
     required this.joinAccount,
     this.limited = false,
@@ -167,6 +171,7 @@ class HttpInviteApi implements InviteApi {
     return InviteInfo(
       token: token,
       name: (r['name'] as String?) ?? '',
+      phone: (r['phone'] as String?) ?? '',
       inviterName: (r['inviterName'] as String?) ?? '',
       joinAccount: (r['joinAccount'] as bool?) ?? false,
       limited: (r['limited'] as bool?) ?? false,

@@ -67,8 +67,12 @@ class AuthController extends ChangeNotifier {
   Future<bool> login(String email, String password) =>
       _run(() => service.login(email, password));
 
-  Future<bool> register(String name, String email, String password) =>
-      _run(() => service.register(name, email, password));
+  Future<bool> register(
+    String name,
+    String email,
+    String password, {
+    String phone = '',
+  }) => _run(() => service.register(name, email, password, phone: phone));
 
   Future<bool> enterDemo() => _run(service.demoUser);
 
@@ -142,6 +146,28 @@ class AuthController extends ChangeNotifier {
   Future<void> changePassword(String current, String newPassword) =>
       service.changePassword(current, newPassword);
 
+  /// Telefone de contato da própria pessoa.
+  Future<void> updateMyPhone(String phone) async {
+    final u = await service.updateMyPhone(phone);
+    if (user != null && u.id == user!.id) {
+      // Mantém conta/assinatura já carregadas (a resposta local não traz).
+      user = AppUser(
+        id: user!.id,
+        name: user!.name,
+        email: user!.email,
+        isDemo: user!.isDemo,
+        isAdmin: user!.isAdmin,
+        access: user!.access,
+        accountId: user!.accountId,
+        accountOwnerName: user!.accountOwnerName,
+        pendingInvites: user!.pendingInvites,
+        phone: u.phone,
+        phoneVerified: u.phoneVerified,
+      );
+      notifyListeners();
+    }
+  }
+
   // Gestão de usuários (somente administradores).
 
   Future<List<AppUser>> listUsers() => service.listUsers();
@@ -151,19 +177,23 @@ class AuthController extends ChangeNotifier {
     String email,
     String password, {
     bool isAdmin = false,
-  }) => service.createUser(name, email, password, isAdmin: isAdmin);
+    String phone = '',
+  }) =>
+      service.createUser(name, email, password, isAdmin: isAdmin, phone: phone);
 
   Future<AppUser> updateUser(
     String id, {
     required String name,
     required String email,
     required bool isAdmin,
+    String? phone,
   }) async {
     final u = await service.updateUser(
       id,
       name: name,
       email: email,
       isAdmin: isAdmin,
+      phone: phone,
     );
     if (u.id == user?.id) {
       user = u;

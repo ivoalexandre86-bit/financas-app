@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/cloud_config.dart';
+import '../../../core/phone.dart';
 import '../../../data/auth_service.dart';
 import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
@@ -136,7 +137,9 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
                       ),
                     ),
                     title: Text(u.id == me?.id ? '${u.name} (você)' : u.name),
-                    subtitle: Text(u.email),
+                    subtitle: Text(
+                      u.hasPhone ? '${u.email} · ${u.phoneLabel}' : u.email,
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -229,6 +232,39 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
           ),
         ),
         SortCol(
+          id: 'phone',
+          label: 'Telefone',
+          width: 210,
+          minWidth: 150,
+          text: (a) => a.phoneLabel,
+          compare: (a, b) => a.phone.compareTo(b.phone),
+          cell: (context, u) => GridCell(
+            child: u.hasPhone
+                ? Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          u.phoneLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: subtle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      PhoneStatusIcon(u),
+                    ],
+                  )
+                : Text('—', style: subtle),
+          ),
+          footer: (context, l) {
+            final missing = l.where((u) => !u.hasPhone).length;
+            return Text(
+              missing == 0 ? 'Todos com telefone' : '$missing sem telefone',
+              style: context.text.bodySmall,
+            );
+          },
+        ),
+        SortCol(
           id: 'role',
           label: 'Perfil',
           width: 150,
@@ -261,7 +297,7 @@ class _UsersScreenState extends State<UsersScreen> with RememberedFilters {
                   ),
                 ),
                 Text(
-                  '${u.email} · ${role(u)}',
+                  [u.email, if (u.hasPhone) u.phoneLabel, role(u)].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: subtle,
@@ -295,6 +331,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
   final _form = GlobalKey<FormState>();
   late final name = TextEditingController(text: widget.user?.name);
   late final email = TextEditingController(text: widget.user?.email);
+  late final phone = TextEditingController(
+    text: BrPhone.editText(widget.user?.phone ?? ''),
+  );
   final password = TextEditingController();
   final confirm = TextEditingController();
   late bool isAdmin = widget.user?.isAdmin ?? false;
@@ -314,12 +353,14 @@ class _UserFormScreenState extends State<UserFormScreen> {
               name: name.text,
               email: email.text,
               isAdmin: isAdmin,
+              phone: phone.text,
             )
           : auth.createUser(
               name.text,
               email.text,
               password.text,
               isAdmin: isAdmin,
+              phone: phone.text,
             ),
       success: _editing ? 'Usuário atualizado' : 'Usuário criado',
     );
@@ -388,6 +429,21 @@ class _UserFormScreenState extends State<UserFormScreen> {
               decoration: const InputDecoration(labelText: 'E-mail (login)'),
               validator: (v) => LocalAuthService.validateEmail(v ?? ''),
             ),
+            const SizedBox(height: 12),
+            PhoneField(
+              key: const ValueKey('user-phone'),
+              controller: phone,
+              // Obrigatório para quem é cadastrado agora e para quem já
+              // tinha; quem é antigo e nunca informou pode seguir sem.
+              required: !_editing || widget.user!.hasPhone,
+              onChanged: (_) => setState(() {}),
+            ),
+            if (_editing && widget.user!.hasPhone)
+              PhoneStatusNote(
+                status: widget.user!.phone == BrPhone.normalize(phone.text)
+                    ? widget.user!.phoneStatus
+                    : PhoneStatus.pending,
+              ),
             if (!_editing) ...[
               const SizedBox(height: 12),
               TextFormField(
@@ -460,6 +516,155 @@ class _UserFormScreenState extends State<UserFormScreen> {
       ),
     );
   }
+}
+
+/// Campo do telefone de contato com máscara brasileira.
+class PhoneField extends StatelessWidget {
+  final TextEditingController controller;
+  final bool required;
+  final String label;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  const PhoneField({
+    super.key,
+    required this.controller,
+    this.required = true,
+    this.label = 'Telefone de contato (WhatsApp)',
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+    controller: controller,
+    keyboardType: TextInputType.phone,
+    inputFormatters: [BrPhoneInputFormatter()],
+    autofillHints: const [AutofillHints.telephoneNumber],
+    decoration: InputDecoration(
+      labelText: required ? label : '$label (opcional)',
+      hintText: '(47) 99999-1234',
+      prefixIcon: const Icon(Icons.phone_outlined),
+      helperText: 'DDD + número. Outro país: comece com +',
+    ),
+    validator: (v) => BrPhone.validate(v, required: required),
+    onChanged: onChanged,
+    onFieldSubmitted: onSubmitted,
+  );
+}
+
+/// Ícone da situação do telefone (confirmado ou não) com dica.
+class PhoneStatusIcon extends StatelessWidget {
+  final AppUser user;
+  const PhoneStatusIcon(this.user, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = user.phoneVerified;
+    return Tooltip(
+      message: ok ? 'Confirmado pelo WhatsApp' : 'Não confirmado pelo WhatsApp',
+      child: Icon(
+        ok ? Icons.verified : Icons.help_outline,
+        size: 16,
+        color: ok ? context.fin.income : context.fin.subtle,
+      ),
+    );
+  }
+}
+
+/// Linha abaixo do campo: telefone confirmado ou não. A confirmação por
+/// código no WhatsApp ainda não está ligada (ver backend/api/phone.js,
+/// requestConfirmation); hoje o número fica confirmado quando é o mesmo
+/// WhatsApp que a pessoa já usa com o bot.
+class PhoneStatusNote extends StatelessWidget {
+  final PhoneStatus status;
+  const PhoneStatusNote({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = status == PhoneStatus.verified;
+    return Padding(
+      key: const ValueKey('phone-status'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            ok ? Icons.verified : Icons.help_outline,
+            size: 16,
+            color: ok ? context.fin.income : context.fin.subtle,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              ok
+                  ? 'Confirmado: é o WhatsApp ligado ao bot.'
+                  : 'Não confirmado. Fica confirmado quando a pessoa liga '
+                        'este WhatsApp ao bot; a confirmação por código '
+                        'chega em breve.',
+              style: context.text.bodySmall?.copyWith(
+                color: context.fin.subtle,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Troca do próprio telefone de contato (qualquer usuário), em
+/// Configurações.
+Future<void> changeOwnPhone(BuildContext context) async {
+  final auth = context.read<AuthController>();
+  final me = auth.user;
+  if (me == null) return;
+  final ctrl = TextEditingController(text: BrPhone.editText(me.phone));
+  final form = GlobalKey<FormState>();
+  final value = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Telefone de contato'),
+      content: Form(
+        key: form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PhoneField(
+              key: const ValueKey('my-phone'),
+              controller: ctrl,
+              label: 'Seu telefone (WhatsApp)',
+              onSubmitted: (_) {
+                if (form.currentState!.validate()) {
+                  Navigator.pop(context, ctrl.text);
+                }
+              },
+            ),
+            if (me.hasPhone) PhoneStatusNote(status: me.phoneStatus),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const ValueKey('my-phone-save'),
+          onPressed: () {
+            if (!form.currentState!.validate()) return;
+            Navigator.pop(context, ctrl.text);
+          },
+          child: const Text('Salvar'),
+        ),
+      ],
+    ),
+  );
+  if (value == null || !context.mounted) return;
+  await runAction(
+    context,
+    () => auth.updateMyPhone(value),
+    success: 'Telefone salvo',
+  );
 }
 
 /// Pede uma nova senha (com confirmação) e, se [askCurrent], a senha atual.

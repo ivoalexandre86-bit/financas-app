@@ -42,6 +42,7 @@ const { learnedEstablishment, establishmentsOf } = require('./establishments');
 const { mountBoletoPayments } = require('./payments');
 const { isPayable } = require('./ledger');
 const { mountInvites } = require('./invites');
+const { syncFromWhatsApp } = require('../phone');
 
 const CODE_MINUTES = 10;
 /** Leituras da IA por mês por usuário (administradores não têm limite). */
@@ -500,6 +501,8 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
        on conflict (wa_id) do update set user_id = excluded.user_id`,
       [from, userId],
     );
+    // Mesmo número do telefone de contato = confirmado (ou preenche).
+    await syncFromWhatsApp(pool, userId).catch(() => {});
     const u = await pool.query('select name from users where id = $1', [userId]);
     return meta.sendText(
       from,

@@ -334,7 +334,7 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
   const listPick = (id) => ({ type: 'interactive', interactive: { type: 'list_reply', list_reply: { id } } });
 
   const reg = await call('POST', '/auth/register', {
-    body: { name: 'Ivo Alexandre', email: 'ivo@x.com', password: 'Senha1234' },
+    body: { name: 'Ivo Alexandre', email: 'ivo@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
   });
   const token = reg.body.token;
   await call('POST', '/docs/batch', {
@@ -524,7 +524,7 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
   await t.test('despesa compartilhada: escolha entre despesa e compartilhada', async () => {
     const created = await call('POST', '/users', {
       token,
-      body: { name: 'Bia Souza', email: 'bia@x.com', password: 'Senha1234' },
+      body: { name: 'Bia Souza', email: 'bia@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     assert.equal(created.status, 201);
     const bia = (await call('POST', '/auth/login', { body: { email: 'bia@x.com', password: 'Senha1234' } })).body;
@@ -886,7 +886,7 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
   await t.test('cadastro incorporado troca o número do bot', async () => {
     const other = await call('POST', '/users', {
       token,
-      body: { name: 'Ana', email: 'ana@x.com', password: 'Senha1234' },
+      body: { name: 'Ana', email: 'ana@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     assert.equal(other.status, 201);
     const login = await call('POST', '/auth/login', { body: { email: 'ana@x.com', password: 'Senha1234' } });

@@ -182,7 +182,7 @@ test('rotas da nota fiscal', { skip: !url && 'TEST_DATABASE_URL não definido' }
     return { status: res.status, body: text ? JSON.parse(text) : null };
   };
   const reg = await call('POST', '/auth/register', {
-    body: { name: 'Ivo', email: 'ivo@x.com', password: 'Senha1234' },
+    body: { name: 'Ivo', email: 'ivo@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
   });
   const token = reg.body.token;
   const sync = await call('POST', '/docs/batch', {
@@ -258,7 +258,7 @@ test('rotas da nota fiscal', { skip: !url && 'TEST_DATABASE_URL não definido' }
     const got = await call('GET', '/receipt-files/rcp_1', { token });
     assert.deepEqual(got.body, { mimeType: 'image/jpeg', media });
     const other = await call('POST', '/auth/register', {
-      body: { name: 'Bia', email: 'bia@x.com', password: 'Senha1234' },
+      body: { name: 'Bia', email: 'bia@x.com', password: 'Senha1234', phone: '(47) 99999-0000' },
     });
     if (other.body?.token) {
       const denied = await call('GET', '/receipt-files/rcp_1', { token: other.body.token });
