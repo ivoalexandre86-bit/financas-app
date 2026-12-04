@@ -10,6 +10,7 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
 import 'other_entries.dart' show OtherEntryScreen, payStatusColor;
+import 'other_sheet_actions.dart';
 import 'other_shared.dart';
 
 /// Visão mês a mês (como a Projeção): linhas = lançamento/série ou pessoa,
@@ -163,9 +164,10 @@ class _OtherSheetState extends State<OtherSheet> {
       mine: parent.mine,
     );
     g.add(e.month, value, paid, e);
+    // Cada compra (lançamento) numa linha própria, com a data e a origem.
     g
         .child(
-          x.rowKeyOf(e),
+          e.id,
           '',
           mine: parent.mine,
           color: parent.color,
@@ -210,7 +212,7 @@ class _OtherSheetState extends State<OtherSheet> {
           : '$kind ${Dates.format(d)}';
     }
     final n = g.children.length;
-    g.detail = n > 1 ? '$n lançamentos' : g.children.values.first.detail;
+    g.detail = n > 1 ? '$n compras' : g.children.values.first.detail;
   }
 
   /// Partes por pessoa; o que ninguém assumiu fica com o responsável
@@ -224,6 +226,104 @@ class _OtherSheetState extends State<OtherSheet> {
     final rest = e.amount - out.fold<int>(0, (a, s) => a + s.owed);
     if (rest > 0) out.add(PersonShare('~', null, rest, 0));
     return out;
+  }
+
+  /// Menu do botão direito (ou toque longo) numa linha ou célula: abrir e
+  /// as opções de excluir, inclusive a linha inteira.
+  Future<void> _menu(
+    BuildContext context,
+    Offset? at,
+    SheetRow r,
+    int depth,
+    OtherEntry? cell,
+  ) async {
+    final x = widget.extras;
+    final live = r.all.values.where((e) => !e.isDeleted).toList();
+    final anchor = cell ?? (live.length == 1 ? live.single : null);
+    // Linha de uma pessoa ou categoria inteira: só abrir/fechar.
+    final groupRow = depth == 0 && (widget.byPerson || widget.byCategory);
+    final canRow = !groupRow && live.isNotEmpty;
+    if (anchor == null && !canRow) return;
+    final size = MediaQuery.sizeOf(context);
+    final pos = at ?? Offset(size.width / 2, size.height / 2);
+    final v = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        pos.dx,
+        pos.dy,
+        size.width - pos.dx,
+        size.height - pos.dy,
+      ),
+      items: [
+        if (anchor != null) ...[
+          const PopupMenuItem(
+            key: ValueKey('oe-sheet-menu-open'),
+            value: 'open',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.open_in_new),
+              title: Text('Abrir lançamento'),
+            ),
+          ),
+          const PopupMenuItem(
+            key: ValueKey('oe-sheet-menu-one'),
+            value: 'one',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.delete_outline),
+              title: Text('Excluir este lançamento'),
+            ),
+          ),
+          if (sheetEntryRepeats(anchor, x))
+            const PopupMenuItem(
+              key: ValueKey('oe-sheet-menu-next'),
+              value: 'next',
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.delete_sweep_outlined),
+                title: Text('Excluir este e os próximos'),
+              ),
+            ),
+        ],
+        if (canRow)
+          PopupMenuItem(
+            key: const ValueKey('oe-sheet-menu-row'),
+            value: 'row',
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.delete_forever_outlined),
+              title: const Text('Excluir a linha inteira'),
+              subtitle: Text(
+                live.length == 1
+                    ? '1 lançamento'
+                    : '${live.length} lançamentos',
+              ),
+            ),
+          ),
+      ],
+    );
+    if (v == null || !context.mounted) return;
+    switch (v) {
+      case 'open':
+        widget.onOpen != null
+            ? widget.onOpen!(anchor!)
+            : push(context, OtherEntryScreen(entryId: anchor!.id));
+      case 'one' || 'next':
+        await deleteFromSheet(
+          context,
+          mode: v == 'one' ? SheetDelete.one : SheetDelete.next,
+          extras: x,
+          anchor: anchor,
+        );
+      case 'row':
+        await deleteFromSheet(
+          context,
+          mode: SheetDelete.row,
+          extras: x,
+          list: live,
+          rowLabel: r.label.isEmpty ? null : r.label,
+        );
+    }
   }
 
   void _toggle(String key) => setState(
@@ -254,7 +354,11 @@ class _OtherSheetState extends State<OtherSheet> {
       for (final r in list) {
         visible.add((r, depth));
         if (r.children.isNotEmpty && expanded.contains(r.key)) {
-          final kids = r.children.values.toList();
+          var kids = r.children.values.toList();
+          // Compras: só as que caem nos meses mostrados.
+          if (depth >= 1) {
+            kids = kids.where((k) => months.any(k.values.containsKey)).toList();
+          }
           if (kids.every((k) => k.when != null)) {
             kids.sort((a, b) => a.when!.compareTo(b.when!));
           }
@@ -275,7 +379,17 @@ class _OtherSheetState extends State<OtherSheet> {
     return GridPanel(
       child: LayoutBuilder(
         builder: (context, box) {
-          final labelW = box.maxWidth < 640 ? 150.0 : 240.0;
+          final narrow = box.maxWidth < 640;
+          // Pessoa/categoria aberta: coluna "Despesa" com os nomes e as
+          // compras, ao lado da coluna da pessoa.
+          final twoCols =
+              (widget.byPerson || widget.byCategory) &&
+              rows.any((r) => expanded.contains(r.key));
+          final personW = twoCols
+              ? (narrow ? 96.0 : 170.0)
+              : (narrow ? 150.0 : 240.0);
+          final despW = twoCols ? (narrow ? 150.0 : 240.0) : 0.0;
+          final labelW = personW + despW;
           final cellW = ((box.maxWidth - labelW - _totalW) / months.length)
               .clamp(_minCellW, double.infinity)
               .toDouble();
@@ -293,7 +407,7 @@ class _OtherSheetState extends State<OtherSheet> {
             child: child,
           );
 
-          Widget labelCell(SheetRow r, int depth) {
+          Widget labelCell(SheetRow r, int depth, {int shift = 0}) {
             final sub = depth > 0;
             final open = expanded.contains(r.key);
             final leafEntry = depth > 1 && r.children.isEmpty
@@ -319,6 +433,9 @@ class _OtherSheetState extends State<OtherSheet> {
                 Expanded(
                   child: InkWell(
                     key: ValueKey('oe-sheet-row-${r.key}'),
+                    onSecondaryTapDown: (d) =>
+                        _menu(context, d.globalPosition, r, depth, null),
+                    onLongPress: () => _menu(context, null, r, depth, null),
                     onTap: r.children.isNotEmpty
                         ? () => _toggle(r.key)
                         : leafEntry == null
@@ -331,7 +448,9 @@ class _OtherSheetState extends State<OtherSheet> {
                                 ),
                     child: Padding(
                       padding: EdgeInsets.only(
-                        left: depth == 0 ? 6 : (depth == 1 ? 10 : 34),
+                        left: (depth - shift) <= 0
+                            ? 6
+                            : (depth - shift == 1 ? 18 : 34),
                         right: 4,
                       ),
                       child: Row(
@@ -442,6 +561,9 @@ class _OtherSheetState extends State<OtherSheet> {
                     'oe-sheet-cell-${sub ? 'sub-' : ''}${r.key}-${m.key}',
                   ),
                   hoverColor: p.hover,
+                  onSecondaryTapDown: (d) =>
+                      _menu(context, d.globalPosition, r, depth, e),
+                  onLongPress: () => _menu(context, null, r, depth, e),
                   onTap: e == null
                       ? null
                       : () => widget.onOpen != null
@@ -509,6 +631,47 @@ class _OtherSheetState extends State<OtherSheet> {
             ),
           );
 
+          Widget twoColCell(SheetRow r, int depth) {
+            if (!twoCols) return labelCell(r, depth);
+            final kids = r.children.length;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: personW,
+                  child: depth == 0
+                      ? labelCell(r, depth)
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            width: GridLayout.stripeW,
+                            color: p.neon.withValues(alpha: 0.25),
+                          ),
+                        ),
+                ),
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      border: Border(left: BorderSide(color: p.line)),
+                    ),
+                    child: depth == 0
+                        ? Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 10),
+                              child: Text(
+                                kids == 1 ? '1 despesa' : '$kids despesas',
+                                style: subtle,
+                              ),
+                            ),
+                          )
+                        : labelCell(r, depth, shift: 1),
+                  ),
+                ),
+              ],
+            );
+          }
+
           final labels = Container(
             width: labelW,
             decoration: BoxDecoration(
@@ -521,12 +684,33 @@ class _OtherSheetState extends State<OtherSheet> {
                   child: Row(
                     children: [
                       const SizedBox(width: 13),
-                      Expanded(
-                        child: Text(
-                          widget.byPerson ? 'PESSOA' : 'LANÇAMENTO',
-                          style: headerStyle,
+                      if (twoCols) ...[
+                        SizedBox(
+                          width: personW - 13 - 40,
+                          child: Text(
+                            widget.byPerson ? 'PESSOA' : 'CATEGORIA',
+                            style: headerStyle,
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 40),
+                        Expanded(
+                          child: Text(
+                            'DESPESA',
+                            key: const ValueKey('oe-sheet-col-expense'),
+                            style: headerStyle,
+                          ),
+                        ),
+                      ] else
+                        Expanded(
+                          child: Text(
+                            widget.byPerson
+                                ? 'PESSOA'
+                                : widget.byCategory
+                                ? 'CATEGORIA'
+                                : 'LANÇAMENTO',
+                            style: headerStyle,
+                          ),
+                        ),
                       IconButton(
                         key: const ValueKey('oe-sheet-expand-all'),
                         tooltip: allOpen
@@ -552,7 +736,7 @@ class _OtherSheetState extends State<OtherSheet> {
                   ),
                 ),
                 for (final (i, (r, depth)) in visible.indexed)
-                  rowBg(i, depth, labelCell(r, depth)),
+                  rowBg(i, depth, twoColCell(r, depth)),
                 Container(
                   height: _rowH,
                   decoration: footerDeco,
@@ -735,6 +919,9 @@ class SheetRow {
   final paid = <YearMonth, int>{};
   final status = <YearMonth, PayStatus?>{};
   final entries = <YearMonth, OtherEntry>{};
+
+  /// Todos os lançamentos da linha (todos os meses), para excluir a linha.
+  final all = <String, OtherEntry>{};
   final children = <String, SheetRow>{};
   SheetRow(this.key, this.label, {this.detail, this.color, this.mine = false});
 
@@ -742,6 +929,7 @@ class SheetRow {
     values[m] = (values[m] ?? 0) + value;
     if (paidValue != null) paid[m] = (paid[m] ?? 0) + paidValue;
     entries[m] ??= e;
+    all[e.id] = e;
   }
 
   SheetRow child(
