@@ -7,7 +7,9 @@ import '../../../core/dates.dart';
 import '../../../core/money.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/other_entry.dart';
+import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
+import '../../../state/shared_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/tx_grid.dart';
@@ -85,6 +87,15 @@ class _OtherSheetState extends State<OtherSheet> {
         byPerson: widget.byPerson,
         expanded: expanded.contains(r.key),
         onToggle: () => _toggle(r.key),
+        onExpandDeep: () => setState(() {
+          void open(SheetRow x) {
+            if (x.children.isEmpty) return;
+            expanded.add(x.key);
+            x.children.values.forEach(open);
+          }
+
+          open(r);
+        }),
         onOpen: _open,
       );
 
@@ -97,7 +108,38 @@ class _OtherSheetState extends State<OtherSheet> {
         child: child,
       );
 
-  List<SheetRow> _rows(FinanceController fc) {
+  /// Cartão ou conta de onde saiu o dinheiro: nas compartilhadas que eu
+  /// paguei, o cartão/conta do lançamento de origem; pagas por outra
+  /// pessoa, "Pago por ..."; sem nada, o cartão do grupo, se houver.
+  (String, String) _accountOf(
+    OtherEntry e,
+    FinanceController fc,
+    SharedController? sc,
+  ) {
+    final meta = widget.extras.meta(e);
+    if (meta == null || sc == null) return ('-', 'Sem cartão/conta');
+    final w = sc.paidWith(meta.expense);
+    final card = fc.data.cardById[w?.cardId];
+    if (card != null) return ('k:${card.id}', card.name);
+    final acc = fc.data.accountById[w?.accountId];
+    if (acc != null) return ('c:${acc.id}', acc.name);
+    if (!meta.iPaid) {
+      return ('p:${meta.expense.ownerId}', 'Pago por ${meta.payerName}');
+    }
+    final gc = sc.groupCard(meta.expense.groupId);
+    if (gc != null) return ('k:${gc.id}', gc.name);
+    return ('-', 'Sem cartão/conta');
+  }
+
+  /// Categoria: a do grupo nas compartilhadas; as outras ficam em "Outras
+  /// despesas" (ou "Outras receitas").
+  String _categoryOf(OtherEntry e) =>
+      widget.extras.meta(e)?.expense.categoryName ??
+      (e.type == TransactionType.income
+          ? 'Outras receitas'
+          : 'Outras despesas');
+
+  List<SheetRow> _rows(FinanceController fc, SharedController? sc) {
     final live = widget.entries.where((e) => !e.isDeleted).toList();
     final meId = fc.meIds.firstOrNull;
     final x = widget.extras;
@@ -112,12 +154,13 @@ class _OtherSheetState extends State<OtherSheet> {
         : keyIds.putIfAbsent(who.keyOf(personId), () => personId);
     final rows = <String, SheetRow>{};
     if (widget.byCategory) {
+      // Categoria > Cartão/conta > Despesa > Compra.
       for (final e in live) {
-        final meta = x.meta(e);
-        final cat = meta?.expense.categoryName ?? 'Outras despesas';
+        final cat = _categoryOf(e);
         final r = rows['cat:$cat'] ??= SheetRow('cat:$cat', cat, mine: true);
         r.add(e.month, e.amount, null, e);
-        _addLeaf(r, e, x, e.amount, null);
+        final (ak, al) = _accountOf(e, fc, sc);
+        _addPath(r, [('a:$ak', al)], e, x, e.amount, null);
       }
     } else if (widget.byPerson) {
       for (final e in live) {
@@ -133,7 +176,17 @@ class _OtherSheetState extends State<OtherSheet> {
             mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           r.add(e.month, s.owed, s.paid, e);
-          _addLeaf(r, e, x, s.owed, s.paid);
+          // Pessoa > Cartão/conta > Categoria > Despesa > Compra.
+          final (ak, al) = _accountOf(e, fc, sc);
+          final cat = _categoryOf(e);
+          _addPath(
+            r,
+            [('a:$ak', al), ('c:${SharedBudgetSync.foldName(cat)}', cat)],
+            e,
+            x,
+            s.owed,
+            s.paid,
+          );
         }
       }
     } else {
@@ -170,9 +223,7 @@ class _OtherSheetState extends State<OtherSheet> {
     final list = rows.values.toList();
     if (widget.byCategory || widget.byPerson) {
       for (final r in list) {
-        for (final g in r.children.values) {
-          _finishGroup(g, x);
-        }
+        _finish(r, x);
       }
     }
     if (widget.byCategory) {
@@ -187,16 +238,22 @@ class _OtherSheetState extends State<OtherSheet> {
     return list;
   }
 
-  /// Linha do lançamento [e] dentro de [parent] (pessoa ou categoria):
-  /// lançamentos com o mesmo nome ficam numa linha só, que abre um
-  /// subnível com cada lançamento (data da compra, série, grupo...).
-  static void _addLeaf(
+  /// Níveis de [e] dentro de [parent] (pessoa ou categoria): cada nível de
+  /// [levels] (cartão/conta, categoria), depois a despesa (lançamentos com
+  /// o mesmo nome ficam numa linha só) e, no último nível, cada compra
+  /// (data da compra, série, grupo...).
+  static void _addPath(
     SheetRow parent,
+    List<(String, String)> levels,
     OtherEntry e,
     OtherExtras x,
     int value,
     int? paid,
   ) {
+    for (final (k, label) in levels) {
+      parent = parent.child(k, label, mine: parent.mine, color: parent.color)
+        ..add(e.month, value, paid, e);
+    }
     final g = parent.child(
       'd:${SharedBudgetSync.foldName(e.description)}',
       e.description.trim(),
@@ -204,15 +261,35 @@ class _OtherSheetState extends State<OtherSheet> {
       color: parent.color,
     );
     g.add(e.month, value, paid, e);
-    g
-        .child(
-          x.rowKeyOf(e),
-          '',
-          mine: parent.mine,
-          color: parent.color,
-          detail: _leafDetail(e, x),
-        )
-        .add(e.month, value, paid, e);
+    g.child(
+        x.rowKeyOf(e),
+        '',
+        mine: parent.mine,
+        color: parent.color,
+        detail: _leafDetail(e, x),
+      )
+      ..leaf = true
+      ..add(e.month, value, paid, e);
+  }
+
+  /// Rótulos e resumos de cada nível, de baixo para cima.
+  static void _finish(SheetRow r, OtherExtras x) {
+    for (final c in r.children.values) {
+      _finish(c, x);
+    }
+    if (r.children.isEmpty) return;
+    if (r.children.values.every((c) => c.leaf)) {
+      _finishGroup(r, x);
+      return;
+    }
+    final n = r.children.length;
+    final kids = r.children.values.first;
+    final noun = kids.key.split('/').last.startsWith('a:')
+        ? (n == 1 ? 'cartão/conta' : 'cartões/contas')
+        : kids.key.split('/').last.startsWith('c:')
+        ? (n == 1 ? 'categoria' : 'categorias')
+        : (n == 1 ? 'despesa' : 'despesas');
+    r.detail ??= '$n $noun';
   }
 
   /// Data da compra (compartilhada), o vencimento ou quando foi lançado.
@@ -276,7 +353,7 @@ class _OtherSheetState extends State<OtherSheet> {
     final fc = context.watch<FinanceController>();
     final months = widget.months;
     if (months.isEmpty) return const SizedBox.shrink();
-    final rows = _rows(fc);
+    final rows = _rows(fc, sharedControllerOf(context));
     final p = GridPalette.of(context);
     final now = YearMonth.now();
     final totals = <YearMonth, int>{};
@@ -317,21 +394,40 @@ class _OtherSheetState extends State<OtherSheet> {
       child: LayoutBuilder(
         builder: (context, box) {
           final narrow = box.maxWidth < 640;
-          // Pessoa (ou categoria) aberta: as despesas ganham uma coluna
-          // própria ao lado ("DESPESA"), com o subnível das compras.
-          final twoCols =
-              (widget.byPerson || widget.byCategory) &&
-              rows.any(
-                (r) => r.children.isNotEmpty && expanded.contains(r.key),
-              );
-          final labelW = twoCols
-              ? (narrow ? 112.0 : 190.0)
-              : (narrow ? 150.0 : 240.0);
-          final descW = narrow ? 170.0 : 250.0;
-          // No celular a coluna de despesas rola junto com os meses.
-          final descFixed = twoCols && !narrow;
-          final fixedW = labelW + (descFixed ? descW : 0);
-          final scrollExtra = twoCols && !descFixed ? descW : 0.0;
+          // Por pessoa/categoria: cada nível aberto ganha uma coluna própria
+          // (pessoa > cartão/conta > categoria > despesa > compra).
+          final multi = widget.byPerson || widget.byCategory;
+          final titles = widget.byPerson
+              ? const [
+                  'PESSOA',
+                  'CARTÃO/CONTA',
+                  'CATEGORIA',
+                  'DESPESA',
+                  'COMPRA',
+                ]
+              : widget.byCategory
+              ? const ['CATEGORIA', 'CARTÃO/CONTA', 'DESPESA', 'COMPRA']
+              : const ['LANÇAMENTO'];
+          final maxDepth = visible.fold(0, (a, v) => v.$2 > a ? v.$2 : a);
+          final cols = multi ? (maxDepth + 1).clamp(1, titles.length) : 1;
+          double colW(int c) => c == 0
+              ? (cols > 1 ? (narrow ? 112.0 : 170.0) : (narrow ? 150.0 : 240.0))
+              : c == titles.length - 1
+              ? (narrow ? 170.0 : 210.0)
+              : (narrow ? 140.0 : 170.0);
+          var allW = 0.0;
+          for (var c = 0; c < cols; c++) {
+            allW += colW(c);
+          }
+          // Todas as colunas ficam fixas quando cabem; senão só a 1ª fica
+          // e as outras rolam junto com os meses (ex.: no celular).
+          final fixedCols =
+              cols == 1 || (!narrow && allW <= box.maxWidth * 0.55) ? cols : 1;
+          var fixedW = 0.0;
+          for (var c = 0; c < fixedCols; c++) {
+            fixedW += colW(c);
+          }
+          final scrollExtra = allW - fixedW;
           final cellW =
               ((box.maxWidth - fixedW - scrollExtra - _totalW) / months.length)
                   .clamp(_minCellW, double.infinity)
@@ -353,9 +449,7 @@ class _OtherSheetState extends State<OtherSheet> {
           Widget labelCell(SheetRow r, int depth) {
             final sub = depth > 0;
             final open = expanded.contains(r.key);
-            final leafEntry = depth > 1 && r.children.isEmpty
-                ? r.entries.values.firstOrNull
-                : null;
+            final leafEntry = r.leaf ? r.entries.values.firstOrNull : null;
             final accent = sub ? Color(r.color ?? p.neon2.toARGB32()) : p.neon;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -386,12 +480,14 @@ class _OtherSheetState extends State<OtherSheet> {
                           : () => _open(leafEntry),
                       child: Padding(
                         padding: EdgeInsets.only(
-                          left: depth == 0 ? 6 : (depth == 1 ? 10 : 34),
+                          left: depth == 0 || multi
+                              ? 6
+                              : (depth == 1 ? 10 : 34),
                           right: 4,
                         ),
                         child: Row(
                           children: [
-                            if (depth < 2)
+                            if (depth < 2 || (multi && !r.leaf))
                               Icon(
                                 r.children.isEmpty
                                     ? Icons.remove
@@ -445,9 +541,11 @@ class _OtherSheetState extends State<OtherSheet> {
             );
           }
 
-          // Coluna PESSOA nas linhas de despesa: só a faixa da cor da pessoa.
-          Widget personCell(SheetRow r, int depth) {
-            if (depth == 0) return labelCell(r, 0);
+          // Célula da coluna [c] na linha [r]: o nome fica na coluna do
+          // nível dela; antes, só a faixa da cor; depois, vazio.
+          Widget cellFor(SheetRow r, int depth, int c) {
+            if (!multi) return labelCell(r, depth);
+            if (c == depth) return labelCell(r, depth);
             final accent = Color(r.color ?? p.neon2.toARGB32());
             return _withMenu(
               r,
@@ -457,10 +555,11 @@ class _OtherSheetState extends State<OtherSheet> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: GridLayout.stripeW,
-                      color: accent.withValues(alpha: 0.35),
-                    ),
+                    if (c < depth)
+                      Container(
+                        width: GridLayout.stripeW,
+                        color: accent.withValues(alpha: 0.3),
+                      ),
                     const Spacer(),
                   ],
                 ),
@@ -468,60 +567,41 @@ class _OtherSheetState extends State<OtherSheet> {
             );
           }
 
-          // Coluna DESPESA: nome agrupado e, abaixo, cada compra.
-          Widget descCell(SheetRow r, int depth) {
-            final Widget child;
-            if (depth > 0) {
-              child = labelCell(r, depth);
-            } else {
-              final open = r.children.isNotEmpty && expanded.contains(r.key);
-              child = _withMenu(
-                r,
-                depth,
-                InkWell(
-                  onTap: r.children.isNotEmpty ? () => _toggle(r.key) : null,
-                  child: Container(
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.only(left: 12),
-                    child: open
-                        ? Text(
-                            r.children.length == 1
-                                ? '1 despesa'
-                                : '${r.children.length} despesas',
-                            key: ValueKey('oe-sheet-desc-count-${r.key}'),
-                            style: subtle,
-                          )
-                        : null,
-                  ),
-                ),
-              );
-            }
-            return Container(
-              width: descW,
-              decoration: BoxDecoration(
-                border: Border(left: BorderSide(color: p.line, width: 0.6)),
-              ),
+          Widget sized(int c, Widget child, {bool expand = false}) {
+            final box = Container(
+              width: expand ? null : colW(c),
+              decoration: c == 0
+                  ? null
+                  : BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: p.line, width: 0.6),
+                      ),
+                    ),
               child: child,
             );
+            return expand ? Expanded(child: box) : box;
           }
 
-          Widget fixedRow(SheetRow r, int depth) => !twoCols
-              ? labelCell(r, depth)
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: personCell(r, depth)),
-                    if (descFixed) descCell(r, depth),
-                  ],
-                );
-
-          Widget descHeader() => Container(
-            key: const ValueKey('oe-sheet-desc-header'),
-            width: descW,
+          Widget colHeader(int c) => Container(
+            key: ValueKey('oe-sheet-col-header-$c'),
+            width: colW(c),
             height: _headerH,
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.only(left: 12),
-            child: Text('DESPESA', style: headerStyle),
+            child: Text(
+              titles[c],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: headerStyle,
+            ),
+          );
+
+          Widget fixedRow(SheetRow r, int depth) => Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var c = 0; c < fixedCols; c++)
+                sized(c, cellFor(r, depth, c), expand: c == 0),
+            ],
           );
 
           Widget valueCell(SheetRow r, int depth, YearMonth m) {
@@ -662,11 +742,7 @@ class _OtherSheetState extends State<OtherSheet> {
                             const SizedBox(width: 13),
                             Expanded(
                               child: Text(
-                                widget.byPerson
-                                    ? 'PESSOA'
-                                    : widget.byCategory
-                                    ? 'CATEGORIA'
-                                    : 'LANÇAMENTO',
+                                titles[0],
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: headerStyle,
@@ -697,7 +773,7 @@ class _OtherSheetState extends State<OtherSheet> {
                         ),
                       ),
                     ),
-                    if (descFixed) descHeader(),
+                    for (var c = 1; c < fixedCols; c++) colHeader(c),
                   ],
                 ),
                 for (final (i, (r, depth)) in visible.indexed)
@@ -731,7 +807,7 @@ class _OtherSheetState extends State<OtherSheet> {
                 children: [
                   Row(
                     children: [
-                      if (scrollExtra > 0) descHeader(),
+                      for (var c = fixedCols; c < cols; c++) colHeader(c),
                       for (final m in months)
                         Container(
                           width: cellW,
@@ -783,7 +859,8 @@ class _OtherSheetState extends State<OtherSheet> {
                       depth,
                       Row(
                         children: [
-                          if (scrollExtra > 0) descCell(r, depth),
+                          for (var c = fixedCols; c < cols; c++)
+                            sized(c, cellFor(r, depth, c)),
                           for (final m in months) valueCell(r, depth, m),
                           totalCell(
                             months.fold(0, (a, m) => a + (r.values[m] ?? 0)),
@@ -796,7 +873,7 @@ class _OtherSheetState extends State<OtherSheet> {
                     decoration: footerDeco,
                     child: Row(
                       children: [
-                        if (scrollExtra > 0) SizedBox(width: descW),
+                        if (scrollExtra > 0) SizedBox(width: scrollExtra),
                         for (final m in months)
                           SizedBox(
                             width: cellW,
@@ -880,6 +957,9 @@ class SheetRow {
 
   /// Data do lançamento (subnível de lançamentos), para ordenar.
   DateTime? when;
+
+  /// Último nível: uma compra (ou série) só.
+  bool leaf = false;
   final int? color;
 
   /// Parte do próprio usuário (ou sem divisão): não mostra "a receber".

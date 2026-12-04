@@ -133,6 +133,7 @@ Future<void> showSheetRowMenu(
   required bool byPerson,
   required bool expanded,
   required VoidCallback onToggle,
+  VoidCallback? onExpandDeep,
   required ValueChanged<OtherEntry> onOpen,
   YearMonth? month,
 }) async {
@@ -164,6 +165,18 @@ Future<void> showSheetRowMenu(
                 ? 'Abrir despesas'
                 : 'Abrir lançamentos',
           ),
+        ),
+      ),
+    if (onExpandDeep != null &&
+        row.children.values.any((c) => c.children.isNotEmpty))
+      PopupMenuItem(
+        key: const ValueKey('oe-sheet-menu-expand-deep'),
+        value: () async => onExpandDeep(),
+        child: const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.account_tree_outlined),
+          title: Text('Abrir todos os níveis'),
         ),
       ),
     if (toOpen != null)

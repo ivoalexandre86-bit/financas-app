@@ -829,9 +829,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Por pessoa'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
-    await tester.pumpAndSettle();
-    const group = 'mae/d:casa do queijo';
+    for (final k in const ['mae', 'mae/a:-', 'mae/a:-/c:outras despesas']) {
+      await tester.tap(find.byKey(ValueKey('oe-sheet-row-$k')));
+      await tester.pumpAndSettle();
+    }
+    const group = 'mae/a:-/c:outras despesas/d:casa do queijo';
     // Uma linha só para "casa do queijo", somando os três.
     expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsOneWidget);
     expect(find.text('3 lançamentos'), findsOneWidget);
@@ -863,79 +865,93 @@ void main() {
     );
   });
 
-  testWidgets('mês a mês por pessoa: coluna DESPESA e excluir linha pelo menu', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1600, 1200);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    late FinanceController fc;
-    await tester.runAsync(() async {
-      fc = await _setup();
-      for (final (i, (desc, cents)) in const [
-        ('casa do queijo', 1194),
-        ('Casa do Queijo ', 4106),
-        ('Luz', 10000),
-      ].indexed) {
-        await fc.saveOtherEntry(
-          OtherEntry(
-            id: 'q$i',
-            type: TransactionType.expense,
-            description: desc,
-            amount: cents,
-            month: _m,
-            dueDate: DateTime(_m.year, _m.month, 5 + i),
-            allocations: const [Allocation('mae', AllocMode.percent, 100)],
+  testWidgets(
+    'mês a mês por pessoa: coluna DESPESA e excluir linha pelo menu',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late FinanceController fc;
+      await tester.runAsync(() async {
+        fc = await _setup();
+        for (final (i, (desc, cents)) in const [
+          ('casa do queijo', 1194),
+          ('Casa do Queijo ', 4106),
+          ('Luz', 10000),
+        ].indexed) {
+          await fc.saveOtherEntry(
+            OtherEntry(
+              id: 'q$i',
+              type: TransactionType.expense,
+              description: desc,
+              amount: cents,
+              month: _m,
+              dueDate: DateTime(_m.year, _m.month, 5 + i),
+              allocations: const [Allocation('mae', AllocMode.percent, 100)],
+            ),
+          );
+        }
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: fc,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const SimulationsScreen(initialTab: 1),
           ),
-        );
-      }
-    });
-    await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: fc,
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: const SimulationsScreen(initialTab: 1),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mês a mês'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Por pessoa'));
-    await tester.pumpAndSettle();
-    // Fechada: sem a coluna DESPESA.
-    expect(find.byKey(const ValueKey('oe-sheet-desc-header')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('oe-sheet-desc-header')), findsOneWidget);
-    expect(find.text('2 despesas'), findsOneWidget);
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mês a mês'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Por pessoa'));
+      await tester.pumpAndSettle();
+      // Fechada: só a coluna PESSOA; cada nível aberto ganha uma coluna.
+      expect(find.byKey(const ValueKey('oe-sheet-col-header-1')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
+      await tester.pumpAndSettle();
+      expect(find.text('CARTÃO/CONTA'), findsOneWidget);
+      expect(find.text('Sem cartão/conta'), findsOneWidget);
+      expect(find.text('CATEGORIA'), findsNothing);
+      // Botão direito > Abrir todos os níveis: categoria, despesa e compra.
+      await tester.tap(
+        find.byKey(const ValueKey('oe-sheet-row-mae')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-expand-deep')));
+      await tester.pumpAndSettle();
+      expect(find.text('CATEGORIA'), findsOneWidget);
+      expect(find.text('DESPESA'), findsOneWidget);
+      expect(find.text('COMPRA'), findsOneWidget);
+      expect(find.text('2 despesas'), findsOneWidget);
 
-    // Botão direito na linha "casa do queijo" > Excluir a linha inteira.
-    const group = 'mae/d:casa do queijo';
-    await tester.tap(
-      find.byKey(const ValueKey('oe-sheet-row-$group')),
-      buttons: kSecondaryButton,
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('oe-sheet-menu-toggle')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-delete-row')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('oe-sheet-delete-dialog')), findsOne);
-    expect(find.textContaining('2 lançamentos'), findsWidgets);
-    await tester.runAsync(() async {
-      await tester.tap(find.byKey(const ValueKey('oe-sheet-delete-confirm')));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
-    await tester.pumpAndSettle();
-    expect(fc.otherEntryById('q0')!.isDeleted, isTrue);
-    expect(fc.otherEntryById('q1')!.isDeleted, isTrue);
-    expect(fc.otherEntryById('q2')!.isDeleted, isFalse);
-    expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsNothing);
-  });
+      // Botão direito na linha "casa do queijo" > Excluir a linha inteira.
+      const group = 'mae/a:-/c:outras despesas/d:casa do queijo';
+      await tester.tap(
+        find.byKey(const ValueKey('oe-sheet-row-$group')),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('oe-sheet-menu-toggle')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-delete-row')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('oe-sheet-delete-dialog')), findsOne);
+      expect(find.textContaining('2 lançamentos'), findsWidgets);
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('oe-sheet-delete-confirm')));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+      expect(fc.otherEntryById('q0')!.isDeleted, isTrue);
+      expect(fc.otherEntryById('q1')!.isDeleted, isTrue);
+      expect(fc.otherEntryById('q2')!.isDeleted, isFalse);
+      expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsNothing);
+    },
+  );
 
   testWidgets('mês a mês: toque longo exclui a série de um mês em diante', (
     tester,
@@ -989,11 +1005,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    final live = fc.otherEntries
-        .where((e) => e.seriesId == seriesId && !e.isDeleted)
-        .map((e) => e.seriesIndex)
-        .toList()
-      ..sort();
+    final live =
+        fc.otherEntries
+            .where((e) => e.seriesId == seriesId && !e.isDeleted)
+            .map((e) => e.seriesIndex)
+            .toList()
+          ..sort();
     expect(live, [1, 2]);
   });
 }
