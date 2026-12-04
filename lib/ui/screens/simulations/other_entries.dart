@@ -1481,8 +1481,9 @@ class _MonthLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final id = OtherSync.monthTxId(type, month);
-    final tx = fc.data.transactions.where((t) => t.id == id).firstOrNull;
+    final tx = fc.data.transactions
+        .where((t) => OtherSync.isMonthLine(t.id, type, month))
+        .firstOrNull;
     final n = fc.otherEntries
         .where(
           (e) => e.type == type && e.month == month && e.linked && !e.isDeleted,
@@ -2677,7 +2678,7 @@ class OtherEntryScreen extends StatelessWidget {
     final meId = me.firstOrNull ?? '';
     final shares = e.sharesWithOwner(meId);
     final monthTx = fc.data.transactions
-        .where((t) => t.id == OtherSync.monthTxId(e.type, e.month))
+        .where((t) => t.id == OtherSync.lineIdOf(e))
         .firstOrNull;
     return Scaffold(
       appBar: AppBar(

@@ -19,12 +19,33 @@ class OtherSync {
 
   /// Lê o id de uma linha consolidada (`oe_expense_2026-10`).
   static (TransactionType, YearMonth)? parseMonthTx(String id) {
-    final m = RegExp(r'^oe_(expense|income)_(\d{4}-\d{2})$').firstMatch(id);
+    final m = RegExp(r'^oe_(expense|income)_(\d{4}-\d{2})(~.*)?$')
+        .firstMatch(id);
     if (m == null) return null;
     return (
       m[1] == 'income' ? TransactionType.income : TransactionType.expense,
       YearMonth.parse(m[2]!),
     );
+  }
+
+  /// Linha do orçamento de [e]: a do mês, ou uma própria quando o
+  /// lançamento tem outra conta/cartão ou categoria
+  /// (`oe_expense_2026-10~k:card1~cat_x`).
+  static String lineIdOf(OtherEntry e) {
+    final base = monthTxId(e.type, e.month);
+    final pay = e.cardId != null
+        ? 'k:${e.cardId}'
+        : e.accountId != null
+        ? 'a:${e.accountId}'
+        : '';
+    final cat = e.categoryId ?? '';
+    return pay.isEmpty && cat.isEmpty ? base : '$base~$pay~$cat';
+  }
+
+  /// Linhas do orçamento do mês (a padrão e as de outra conta/categoria).
+  static bool isMonthLine(String txId, TransactionType type, YearMonth m) {
+    final base = monthTxId(type, m);
+    return txId == base || txId.startsWith('$base~');
   }
 
   /// Transação gerada por este módulo (linha do mês ou reembolso)?
@@ -75,7 +96,7 @@ class OtherSync {
     };
     for (final e in entries) {
       if (e.isDeleted || !e.linked || e.budgetAmount(me) <= 0) continue;
-      (groups[monthTxId(e.type, e.month)] ??= []).add(e);
+      (groups[lineIdOf(e)] ??= []).add(e);
     }
     for (final g in groups.entries) {
       final list = g.value;
@@ -97,10 +118,15 @@ class OtherSync {
           type: first.type,
           amount: Money(total),
           description: typeLabel(first.type),
-          categoryId: income ? incomeCategoryId : expenseCategoryId,
+          categoryId:
+              first.categoryId ??
+              (income ? incomeCategoryId : expenseCategoryId),
           date: date,
-          dueDate: income ? null : date,
-          accountId: accountId,
+          dueDate: income || first.cardId != null ? null : date,
+          accountId: first.cardId != null
+              ? null
+              : (first.accountId ?? accountId),
+          cardId: first.cardId,
           notes:
               '${list.length} ${list.length == 1 ? 'lançamento' : 'lançamentos'}'
               ' de ${m.key}',
