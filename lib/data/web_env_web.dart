@@ -29,3 +29,11 @@ void removeQueryParams(List<String> names) {
     history.callMethod('replaceState'.toJS, null, ''.toJS, url.toJS);
   } catch (_) {}
 }
+
+/// Recarrega a página (pega a versão nova do app).
+void reloadPage() {
+  try {
+    final location = globalContext['location'] as JSObject;
+    location.callMethod('reload'.toJS);
+  } catch (_) {}
+}

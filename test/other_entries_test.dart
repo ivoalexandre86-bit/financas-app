@@ -8,8 +8,8 @@ import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/ui/screens/simulations/simulations_screen.dart';
 import 'package:financas_app/ui/screens/transactions/transaction_details_screen.dart';
 import 'package:financas_app/ui/theme.dart';
-import 'package:flutter/material.dart' hide Simulation;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/material.dart' hide Simulation;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
@@ -836,7 +836,9 @@ void main() {
     const group = 'mae/a:-/c:outras despesas/d:casa do queijo';
     // Uma linha só para "casa do queijo", somando os três.
     expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsOneWidget);
-    expect(find.text('3 lançamentos'), findsOneWidget);
+    expect(find.text('3 compras'), findsOneWidget);
+    // Cada nível aberto ganha a sua coluna (até DESPESA).
+    expect(find.text('DESPESA'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(ValueKey('oe-sheet-cell-sub-$group-${_m.key}')),
@@ -863,6 +865,26 @@ void main() {
       ),
       findsOneWidget,
     );
+    // Botão direito na linha: excluir a linha inteira (os 3).
+    await tester.tap(
+      find.byKey(const ValueKey('oe-sheet-row-$group')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('oe-sheet-menu-delete-row')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-menu-delete-row')));
+    await tester.pumpAndSettle();
+    expect(find.text('Excluir a linha inteira?'), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Excluir').last);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    final left = fc.otherEntries.where((e) => !e.isDeleted).toList();
+    expect(left.map((e) => e.id), ['q3']);
   });
 
   testWidgets(

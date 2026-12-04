@@ -324,6 +324,72 @@ void main() {
     });
   });
 
+  test('mesma conta compartilhada por duas regras diferentes (Condomínio): '
+      'fica uma por mês', () {
+    final today = DateTime(2026, 12, 4);
+    final rules = [
+      _rule('c1', start: DateTime(2026, 11, 5)),
+      _rule('c2', start: DateTime(2026, 12, 3)),
+    ];
+    SharedExpense occ(String id, String rec, String rule, DateTime d) {
+      final e = _occ(id, rec, rule, d);
+      return SharedExpense(
+        id: e.id,
+        groupId: e.groupId,
+        ownerId: e.ownerId,
+        categoryId: e.categoryId,
+        categoryName: e.categoryName,
+        description: 'Condomínio (460) e água (85)',
+        total: e.total,
+        date: e.date,
+        source: e.source,
+        sourceKey: e.sourceKey,
+        recurrenceId: e.recurrenceId,
+        occurrenceDate: e.occurrenceDate,
+        allocations: e.allocations,
+      );
+    }
+
+    ShareRecurrence rec(String id, String rule, DateTime c) => ShareRecurrence(
+      id: id,
+      ownerId: ivo,
+      sourceRuleId: rule,
+      categoryId: 'c-outras',
+      description: 'Condomínio (460) e água (85)',
+      createdAt: c,
+    );
+    final s = SharedState(
+      userId: ivo,
+      groups: [
+        _group(
+          recurrences: [
+            rec('ra', 'c1', DateTime(2026, 11, 5)),
+            rec('rb', 'c2', DateTime(2026, 12, 3)),
+          ],
+          expenses: [
+            occ('a12', 'ra', 'c1', DateTime(2026, 12, 5)),
+            occ('a01', 'ra', 'c1', DateTime(2027, 1, 5)),
+            occ('b12', 'rb', 'c2', DateTime(2026, 12, 3)),
+            occ('b01', 'rb', 'c2', DateTime(2027, 1, 3)),
+          ],
+        ),
+      ],
+    );
+    expect(OwnerReconcile.duplicateRecurrences(state: s, rules: rules), ['rb']);
+    final engine = FinancialEngine(
+      FinanceData(
+        accounts: [Account(id: 'acc', name: 'Conta')],
+        recurringRules: rules,
+      ),
+      today: today,
+    );
+    final (ups, dels) = OwnerReconcile.plan(state: s, engine: engine);
+    expect(dels.toSet(), {'b12', 'b01'});
+    final keys = ups.map((u) => u.sourceKey).toList();
+    expect(keys.every((k) => k.startsWith('r:c1:')), isTrue);
+    expect(keys.where((k) => k.contains('2027-01')), ['r:c1:2027-01-05']);
+  });
+
   group('Editar série recorrente no orçamento', () {
     test(
       'esta e as próximas: divide a regra na data, antes fica igual',

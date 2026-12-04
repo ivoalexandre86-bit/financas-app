@@ -261,8 +261,9 @@ class _OtherSheetState extends State<OtherSheet> {
       color: parent.color,
     );
     g.add(e.month, value, paid, e);
+    // Cada compra (lançamento) numa linha própria, com a data e a origem.
     g.child(
-        x.rowKeyOf(e),
+        e.id,
         '',
         mine: parent.mine,
         color: parent.color,
@@ -328,7 +329,7 @@ class _OtherSheetState extends State<OtherSheet> {
           : '$kind ${Dates.format(d)}';
     }
     final n = g.children.length;
-    g.detail = n > 1 ? '$n lançamentos' : g.children.values.first.detail;
+    g.detail = n > 1 ? '$n compras' : g.children.values.first.detail;
   }
 
   /// Partes por pessoa; o que ninguém assumiu fica com o responsável
@@ -372,7 +373,11 @@ class _OtherSheetState extends State<OtherSheet> {
       for (final r in list) {
         visible.add((r, depth));
         if (r.children.isNotEmpty && expanded.contains(r.key)) {
-          final kids = r.children.values.toList();
+          var kids = r.children.values.toList();
+          // Níveis abertos: só o que cai nos meses mostrados.
+          if (depth >= 1) {
+            kids = kids.where((k) => months.any(k.values.containsKey)).toList();
+          }
           if (kids.every((k) => k.when != null)) {
             kids.sort((a, b) => a.when!.compareTo(b.when!));
           }
