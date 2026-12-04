@@ -829,10 +829,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Por pessoa'));
     await tester.pumpAndSettle();
-    for (final k in const ['mae', 'mae/a:-', 'mae/a:-/c:outras despesas']) {
-      await tester.tap(find.byKey(ValueKey('oe-sheet-row-$k')));
-      await tester.pumpAndSettle();
-    }
+    // Abrir a pessoa já abre cartão/conta e categoria (um item só cada),
+    // na mesma linha.
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
+    await tester.pumpAndSettle();
     const group = 'mae/a:-/c:outras despesas/d:casa do queijo';
     // Uma linha só para "casa do queijo", somando os três.
     expect(find.byKey(const ValueKey('oe-sheet-row-$group')), findsOneWidget);
@@ -934,7 +934,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('CARTÃO/CONTA'), findsOneWidget);
       expect(find.text('Sem cartão/conta'), findsOneWidget);
-      expect(find.text('CATEGORIA'), findsNothing);
+      // Cartão/conta e categoria com um item só: mesma linha da pessoa.
+      expect(find.text('CATEGORIA'), findsOneWidget);
+      expect(find.text('2 despesas'), findsOneWidget);
+      // "Luz" tem uma compra só: a compra fica ao lado, sem abrir.
+      expect(find.text('COMPRA'), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey('oe-sheet-row-mae/a:-/c:outras despesas/d:luz/q2'),
+        ),
+        findsOneWidget,
+      );
       // Botão direito > Abrir todos os níveis: categoria, despesa e compra.
       await tester.tap(
         find.byKey(const ValueKey('oe-sheet-row-mae')),
@@ -1035,4 +1045,68 @@ void main() {
           ..sort();
     expect(live, [1, 2]);
   });
+
+  testWidgets(
+    'mês a mês por pessoa: recorrente numa linha só, com o vencimento',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late FinanceController fc;
+      await tester.runAsync(() async {
+        fc = await _setup();
+        await fc.createOtherSeries(
+          OtherEntry(
+            id: 'luz',
+            type: TransactionType.expense,
+            description: 'Celesc',
+            amount: 16080,
+            month: _m,
+            dueDate: DateTime(_m.year, _m.month, 3),
+            allocations: const [Allocation('mae', AllocMode.percent, 100)],
+          ),
+          kind: OtherSeriesKind.recurring,
+          count: 3,
+        );
+      });
+      final seriesId = fc.otherEntries.first.seriesId!;
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: fc,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const SimulationsScreen(initialTab: 1),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mês a mês'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Por pessoa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('oe-sheet-row-mae')));
+      await tester.pumpAndSettle();
+      // Tudo numa linha: Mãe | Sem cartão/conta | Outras despesas | Celesc |
+      // Vence dia 3, com os 3 meses.
+      const base = 'mae/a:-/c:outras despesas/d:celesc';
+      final leaf = find.byKey(ValueKey('oe-sheet-row-$base/$seriesId'));
+      expect(leaf, findsOneWidget);
+      expect(find.text('Vence dia 3'), findsOneWidget);
+      expect(find.textContaining('Compra '), findsNothing);
+      for (var i = 0; i < 3; i++) {
+        expect(
+          find.byKey(
+            ValueKey('oe-sheet-cell-$base/$seriesId-${_m.add(i).key}'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(find.byKey(const ValueKey('oe-sheet-row-mae')), findsOneWidget);
+      // Uma linha de dados só (mais o cabeçalho e o total).
+      expect(
+        tester.getTopLeft(leaf).dy,
+        tester.getTopLeft(find.byKey(const ValueKey('oe-sheet-row-mae'))).dy,
+      );
+    },
+  );
 }
