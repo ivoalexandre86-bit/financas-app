@@ -1093,6 +1093,7 @@ class FinanceController extends ChangeNotifier {
     Money? amount,
     String? description,
     Object? categoryId = _keep,
+    PayMethod? pay,
   }) async {
     if (amount != null && !amount.isPositive) {
       throw ArgumentError('Informe um valor maior que zero');
@@ -1102,11 +1103,21 @@ class FinanceController extends ChangeNotifier {
     }
     final desc = description?.trim();
     final changeCat = !identical(categoryId, _keep);
-    RecurringRule apply(RecurringRule r) => r.copyWith(
-      amount: amount,
-      description: desc,
-      categoryId: changeCat ? categoryId : r.categoryId,
-    );
+    RecurringRule apply(RecurringRule r) {
+      final x = r.copyWith(
+        amount: amount,
+        description: desc,
+        categoryId: changeCat ? categoryId : r.categoryId,
+      );
+      if (pay == null || pay.sameAs(r.accountId, r.cardId)) return x;
+      return x.copyWith(
+        accountId: pay.accountId,
+        cardId: pay.cardId,
+        holderId: null,
+        dueOffsetDays: pay.cardId != null ? 0 : null,
+      );
+    }
+
     final rules = data.recurringRules;
     final family = OwnerReconcile.lineage(rule.id, rules);
     final versions = rules.where((r) => family.contains(r.id)).toList()
@@ -1154,16 +1165,13 @@ class FinanceController extends ChangeNotifier {
         }
         continue;
       }
-      ops.add(
-        _putTx(
-          t.copyWith(
-            amount: amount,
-            description: desc,
-            categoryId: changeCat ? categoryId : t.categoryId,
-            recurringId: moved[t.recurringId] ?? t.recurringId,
-          ),
-        ),
+      final edited = t.copyWith(
+        amount: amount,
+        description: desc,
+        categoryId: changeCat ? categoryId : t.categoryId,
+        recurringId: moved[t.recurringId] ?? t.recurringId,
       );
+      ops.add(_putTx(pay == null ? edited : withPayMethod(edited, pay)));
     }
     final dedup = <String, WriteOp>{};
     for (final op in ops) {
@@ -1481,6 +1489,39 @@ class FinanceController extends ChangeNotifier {
     final id = data.settings.sharedGroupCards[groupId];
     final card = data.cardById[id];
     return card == null || !card.active ? null : card;
+  }
+
+  /// [t] pago por outra conta ou cartão. No cartão a compra entra na fatura
+  /// (sem vencimento próprio, pendente até a fatura ser paga); na conta,
+  /// mantém o vencimento (ou a data). Sem mudança, devolve [t].
+  FinTransaction withPayMethod(FinTransaction t, PayMethod pay) {
+    if (pay.sameAs(t.accountId, t.cardId)) return t;
+    if (pay.cardId != null) {
+      if (data.cardById[pay.cardId] == null) {
+        throw ArgumentError('Cartão não encontrado');
+      }
+      return t.copyWith(
+        accountId: null,
+        cardId: pay.cardId,
+        holderId: null,
+        dueDate: null,
+        boletoCode: null,
+        pixCode: null,
+        status: t.status == TransactionStatus.cancelled
+            ? t.status
+            : TransactionStatus.pending,
+      );
+    }
+    if (data.accountById[pay.accountId] == null) {
+      throw ArgumentError('Conta não encontrada');
+    }
+    return t.copyWith(
+      accountId: pay.accountId,
+      cardId: null,
+      holderId: null,
+      // Saindo do cartão, vence na data da compra (dá para mudar depois).
+      dueDate: t.cardId != null ? t.date : t.dueDate,
+    );
   }
 
   /// Passa uma despesa para o cartão [cardId]: ela sai da conta e entra na
@@ -3650,3 +3691,37 @@ class FinanceController extends ChangeNotifier {
 }
 
 const _keep = Object();
+
+/// Por onde uma despesa é paga: uma conta ou um cartão (um dos dois).
+@immutable
+class PayMethod {
+  final String? accountId;
+  final String? cardId;
+  const PayMethod.account(String id) : accountId = id, cardId = null;
+  const PayMethod.card(String id) : accountId = null, cardId = id;
+
+  /// Da origem de um lançamento; null quando não tem nenhum dos dois.
+  static PayMethod? of(String? accountId, String? cardId) => cardId != null
+      ? PayMethod.card(cardId)
+      : accountId != null
+      ? PayMethod.account(accountId)
+      : null;
+
+  bool get isCard => cardId != null;
+
+  bool sameAs(String? accountId, String? cardId) => this.cardId != null
+      ? this.cardId == cardId
+      : this.accountId == accountId && cardId == null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PayMethod &&
+      other.accountId == accountId &&
+      other.cardId == cardId;
+
+  @override
+  int get hashCode => Object.hash(accountId, cardId);
+
+  @override
+  String toString() => cardId != null ? 'card:$cardId' : 'account:$accountId';
+}

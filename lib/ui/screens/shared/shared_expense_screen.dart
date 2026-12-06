@@ -9,6 +9,7 @@ import '../../../state/shared_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/form_fields.dart';
 import '../transactions/transaction_form_screen.dart';
 import '../../../state/finance_controller.dart';
 import 'card_link.dart';
@@ -75,8 +76,8 @@ class SharedExpenseScreen extends StatelessWidget {
                       leading: Icon(Icons.edit_calendar_outlined),
                       title: Text('Editar recorrência'),
                       subtitle: Text(
-                        'Valor, divisão e categoria: só esta, as próximas '
-                        'ou todas',
+                        'Valor, conta/cartão, divisão e categoria: só '
+                        'esta, as próximas ou todas',
                       ),
                     ),
                   ),
@@ -208,7 +209,26 @@ class SharedExpenseScreen extends StatelessWidget {
                 InfoRow.text('Categoria', e.categoryName),
                 InfoRow.text('Pago por', g.nameOf(e.ownerId)),
                 if (paidLabel != null)
-                  InfoRow.text('Pago com', paidLabel)
+                  InfoRow(
+                    'Pago com',
+                    !canEdit || (!series && source == null)
+                        ? Text(paidLabel, textAlign: TextAlign.end)
+                        : TextButton.icon(
+                            key: const ValueKey('sh-edit-pay'),
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _menu(
+                              context,
+                              g,
+                              e,
+                              series ? 'edit-series' : 'edit',
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: Text(paidLabel),
+                          ),
+                  )
                 else
                   InfoRow.text('Origem', e.sourceLabel),
                 InfoRow.text('Data', Dates.format(e.date)),
@@ -588,8 +608,8 @@ Future<void> adjustSharedSplit(
   );
 }
 
-/// Edita uma despesa compartilhada recorrente: valor, descrição, divisão e
-/// categoria, aplicados só a esta ocorrência, a esta e às próximas, ou a
+/// Edita uma despesa compartilhada recorrente: valor, descrição, conta ou
+/// cartão (só quem pagou), divisão e categoria, aplicados só a esta ocorrência, a esta e às próximas, ou a
 /// todas. Tudo é replicado igual em cada ocorrência (no orçamento e no
 /// grupo), e a recorrência guarda a divisão para as que ainda vão vir.
 Future<bool> editSharedSeries(
@@ -613,6 +633,12 @@ Future<bool> editSharedSeries(
   var categoryId = e.categoryId;
   var scope = SeriesScope.next;
   final cats = g.activeCategories;
+  final fc = context.read<FinanceController>();
+  final paid = splitOnly ? null : sc.paidWith(e);
+  final payBefore = paid == null
+      ? null
+      : Funding(accountId: paid.accountId, cardId: paid.cardId);
+  var pay = payBefore;
   final saved = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -669,6 +695,25 @@ Future<bool> editSharedSeries(
                         ],
                         onChanged: (v) => set(() => categoryId = v),
                       ),
+                    if (paid != null) ...[
+                      const SizedBox(height: 8),
+                      FundingDropdown(
+                        key: const ValueKey('series-pay'),
+                        fc: fc,
+                        value: pay,
+                        label: 'Pago com',
+                        onChanged: (v) => set(() => pay = v),
+                      ),
+                      if (pay?.key != payBefore?.key && pay?.cardId != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'No cartão, cada ocorrência entra na fatura e '
+                            'conta no mês em que a fatura é paga.',
+                            style: ctx.text.bodySmall,
+                          ),
+                        ),
+                    ],
                     const SizedBox(height: 12),
                   ],
                   Text('Divisão', style: ctx.text.titleSmall),
@@ -768,6 +813,9 @@ Future<bool> editSharedSeries(
                           categoryId: categoryId == e.categoryId
                               ? (scope == SeriesScope.one ? null : categoryId)
                               : categoryId,
+                          pay: pay == null || pay!.key == payBefore?.key
+                              ? null
+                              : PayMethod.of(pay!.accountId, pay!.cardId),
                         ),
                         success: scope == SeriesScope.one
                             ? 'Ocorrência atualizada'

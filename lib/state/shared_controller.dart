@@ -806,22 +806,35 @@ class SharedController extends ChangeNotifier {
     String? description,
     Map<String, int>? split,
     String? categoryId,
+    PayMethod? pay,
   }) async {
     final g = group(e.groupId);
     if (g == null) throw StateError('Grupo não encontrado');
+    final current = paidWith(e);
+    if (pay != null &&
+        current != null &&
+        pay.sameAs(current.accountId, current.cardId)) {
+      pay = null;
+    }
     if (split != null) {
       final err = ShareMath.checkPercentages(split, g.splitIds);
       if (err != null) throw ArgumentError(err);
     }
     final rule = seriesRuleOf(e);
     final occ = occurrenceOf(e);
-    // 1) Orçamento: valor e descrição.
-    if (amount != null || description != null) {
+    // 1) Orçamento: valor, descrição e conta/cartão. A conta/cartão muda o
+    // próprio lançamento (nada é duplicado); no cartão, a ocorrência entra
+    // na fatura e o grupo passa a usar a data de pagamento dela.
+    if (amount != null || description != null || pay != null) {
       if (scope == SeriesScope.one || rule == null) {
         final t = occurrenceTx(e);
         if (t == null) throw StateError('Lançamento não encontrado');
+        final edited = t.copyWith(
+          amount: amount,
+          description: description?.trim(),
+        );
         await finance.saveTransaction(
-          t.copyWith(amount: amount, description: description?.trim()),
+          pay == null ? edited : finance.withPayMethod(edited, pay),
         );
       } else {
         await finance.updateRuleSeries(
@@ -829,11 +842,13 @@ class SharedController extends ChangeNotifier {
           from: scope == SeriesScope.next ? occ : null,
           amount: amount,
           description: description,
+          pay: pay,
         );
       }
     }
     // 2) Grupo: divisão e categoria (já os valores novos vêm do orçamento).
     if (split == null && categoryId == null) {
+      if (pay != null) await _reconcile();
       await refresh();
       return;
     }
