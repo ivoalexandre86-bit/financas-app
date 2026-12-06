@@ -155,7 +155,7 @@ void main() {
     sc.dispose();
   });
 
-  testWidgets('quadro recolhível: começa fechado e abre pelo cabeçalho', (
+  testWidgets('quadro recolhível: começa aberto e fecha/abre pelo cabeçalho', (
     tester,
   ) async {
     final fc = FinanceController(MemoryRepo());
@@ -188,23 +188,24 @@ void main() {
       ),
     );
     await tester.pump();
-    // Fechado: nome, período e total; sem os campos de %.
+    // Começa aberto: % editáveis à vista e o aviso junto.
     expect(find.textContaining('Compartilhadas · Dez/26'), findsOneWidget);
-    expect(find.text(Money(30000).format()), findsOneWidget);
-    expect(_field('split-summary-pct-g1-$me'), findsNothing);
+    expect(_field('split-summary-pct-g1-$me'), findsOneWidget);
+    expect(find.textContaining('aplica a todas'), findsOneWidget);
     final toggle = find.byKey(const ValueKey('split-summary-toggle-g1'));
     final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Recolher divisão de Casa'), findsOneWidget);
+    // Fecha: fica só nome, período e total.
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(_field('split-summary-pct-g1-$me'), findsNothing);
+    expect(find.text(Money(30000).format()), findsOneWidget);
     expect(find.bySemanticsLabel('Abrir divisão de Casa'), findsOneWidget);
+    semantics.dispose();
+    // Abre de novo.
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(_field('split-summary-pct-g1-$me'), findsOneWidget);
-    expect(find.textContaining('aplica a todas'), findsOneWidget);
-    expect(find.bySemanticsLabel('Recolher divisão de Casa'), findsOneWidget);
-    semantics.dispose();
-    // Fecha de novo.
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
-    expect(_field('split-summary-pct-g1-$me'), findsNothing);
     sc.dispose();
   });
 
