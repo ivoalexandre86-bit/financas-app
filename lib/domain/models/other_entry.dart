@@ -219,6 +219,14 @@ class OtherEntry {
   final int seriesIndex;
   final int seriesCount;
 
+  /// Conta ou cartão por onde a despesa sai no orçamento; nulos = a conta
+  /// padrão de Outras despesas.
+  final String? accountId;
+  final String? cardId;
+
+  /// Categoria no orçamento; nula = "Outras despesas"/"Outras receitas".
+  final String? categoryId;
+
   /// Exclusão lógica (preserva o histórico de pagamentos).
   final DateTime? deletedAt;
   final DateTime createdAt;
@@ -242,6 +250,9 @@ class OtherEntry {
     this.seriesKind,
     this.seriesIndex = 0,
     this.seriesCount = 0,
+    this.accountId,
+    this.cardId,
+    this.categoryId,
     this.deletedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -394,6 +405,9 @@ class OtherEntry {
     Object? seriesKind = _keep,
     int? seriesIndex,
     int? seriesCount,
+    Object? accountId = _keep,
+    Object? cardId = _keep,
+    Object? categoryId = _keep,
     Object? deletedAt = _keep,
     DateTime? updatedAt,
     String? id,
@@ -417,6 +431,9 @@ class OtherEntry {
         : seriesKind as OtherSeriesKind?,
     seriesIndex: seriesIndex ?? this.seriesIndex,
     seriesCount: seriesCount ?? this.seriesCount,
+    accountId: accountId == _keep ? this.accountId : accountId as String?,
+    cardId: cardId == _keep ? this.cardId : cardId as String?,
+    categoryId: categoryId == _keep ? this.categoryId : categoryId as String?,
     deletedAt: deletedAt == _keep ? this.deletedAt : deletedAt as DateTime?,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -440,6 +457,9 @@ class OtherEntry {
     'seriesKind': seriesKind?.name,
     'seriesIndex': seriesIndex,
     'seriesCount': seriesCount,
+    'accountId': ?accountId,
+    'cardId': ?cardId,
+    'categoryId': ?categoryId,
     'deletedAt': deletedAt?.toIso8601String(),
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
@@ -468,6 +488,9 @@ class OtherEntry {
       seriesId: j['seriesId'] as String?,
       seriesKind: OtherSeriesKind.values.asNameMap()[j['seriesKind']],
       seriesIndex: (j['seriesIndex'] as num?)?.toInt() ?? 0,
+      accountId: j['accountId'] as String?,
+      cardId: j['cardId'] as String?,
+      categoryId: j['categoryId'] as String?,
       seriesCount: (j['seriesCount'] as num?)?.toInt() ?? 0,
       deletedAt: date(j['deletedAt']),
       createdAt: date(j['createdAt']),
