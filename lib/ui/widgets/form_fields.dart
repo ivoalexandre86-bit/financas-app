@@ -331,9 +331,18 @@ class Funding {
   final String? accountId;
   final String? cardId;
   const Funding({this.accountId, this.cardId});
-  String get key => accountId != null ? 'a:$accountId' : 'c:$cardId';
+  String get key => accountId != null
+      ? 'a:$accountId'
+      : cardId != null
+      ? 'c:$cardId'
+      : '';
+
+  /// Nenhuma conta nem cartão (a opção padrão de [FundingDropdown]).
+  bool get isDefault => accountId == null && cardId == null;
+
   static Funding? parse(String? k) {
     if (k == null) return null;
+    if (k.isEmpty) return const Funding();
     return k.startsWith('a:')
         ? Funding(accountId: k.substring(2))
         : Funding(cardId: k.substring(2));
@@ -354,11 +363,30 @@ class FundingDropdown extends StatelessWidget {
     required this.onChanged,
     this.allowCards = true,
     this.label = 'Conta ou cartão',
+    this.defaultLabel,
+    this.helperText,
   });
+
+  /// Quando informado, há uma 1ª opção "padrão" (sem conta nem cartão).
+  final String? defaultLabel;
+  final String? helperText;
 
   @override
   Widget build(BuildContext context) {
     final items = <DropdownMenuItem<String>>[
+      if (defaultLabel != null)
+        DropdownMenuItem(
+          value: '',
+          child: Row(
+            children: [
+              const Icon(Icons.account_balance_wallet_outlined, size: 18),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(defaultLabel!, overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
+        ),
       for (final a in fc.activeAccounts)
         DropdownMenuItem(
           value: 'a:${a.id}',
@@ -396,7 +424,7 @@ class FundingDropdown extends StatelessWidget {
     return DropdownButtonFormField<String>(
       initialValue: v,
       isExpanded: true,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(labelText: label, helperText: helperText),
       items: items,
       validator: (x) => x == null ? 'Selecione uma conta ou cartão' : null,
       onChanged: (k) => onChanged(Funding.parse(k)),

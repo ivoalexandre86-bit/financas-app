@@ -219,6 +219,80 @@ void main() {
     sc.dispose();
   });
 
+  testWidgets('Editar recorrência mostra "Pago com" e troca para o cartão', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fc = FinanceController(MemoryRepo());
+    final start = YearMonth.of(Dates.today()).firstDay;
+    await tester.runAsync(() async {
+      await fc.load();
+      await fc.saveAccount(Account(id: 'acc', name: 'Conta'));
+      await fc.saveCard(
+        CreditCard(
+          id: 'casa',
+          name: 'CARTÃO CASA',
+          closingDay: 25,
+          dueDay: 5,
+          lastFour: '1234',
+          limit: const Money(500000),
+        ),
+      );
+      await fc.createRule(_rule('v1', start: start));
+    });
+    final api = _Api(
+      SharedState(
+        userId: ivo,
+        groups: [
+          _group(
+            recurrences: [_rec('r1', 'v1', start)],
+            expenses: [_occ('a', 'r1', 'v1', start)],
+          ),
+        ],
+      ),
+    );
+    final sc = SharedController(api, fc);
+    await tester.runAsync(sc.refresh);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: fc),
+          ChangeNotifierProvider.value(value: sc),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const SharedExpenseScreen(expenseId: 'a'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sh-edit-series')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('series-pay')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('series-pay')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CARTÃO CASA •••• 1234').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('entra na fatura'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('series-scope-all')));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('series-save')));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    expect(fc.data.recurringRules.map((r) => r.cardId), everyElement('casa'));
+    expect(
+      fc.data.recurringRules.map((r) => r.accountId),
+      everyElement(isNull),
+    );
+    sc.dispose();
+  });
+
   group('Recorrência compartilhada repetida (o caso da Celesc)', () {
     // A regra foi editada 3 vezes ("esta e as próximas") e cada versão
     // acabou compartilhada de novo: 4 recorrências no grupo, 4 lançamentos
@@ -511,6 +585,69 @@ void main() {
       await sc.editSeries(b, SeriesScope.one, split: split);
       expect(api.calls.where((c) => c.startsWith('update')), ['update b']);
       expect(api.calls, isNot(contains('recurrence r1')));
+      sc.dispose();
+    });
+
+    test('Pago com: passa a recorrência para o cartão (esta e as próximas) '
+        'sem duplicar, e volta para a conta só numa ocorrência', () async {
+      late SharedExpense a, b;
+      final (fc, sc, api) = await setup((start) {
+        a = _occ('a', 'r1', 'v1', start);
+        b = _occ('b', 'r1', 'v1', Dates.addMonths(start, 1));
+        return SharedState(
+          userId: ivo,
+          groups: [
+            _group(recurrences: [_rec('r1', 'v1', start)], expenses: [a, b]),
+          ],
+        );
+      });
+      await fc.saveCard(
+        CreditCard(
+          id: 'casa',
+          name: 'CARTÃO CASA',
+          closingDay: 25,
+          dueDay: 5,
+          lastFour: '1234',
+          limit: const Money(500000),
+        ),
+      );
+      await fc.saveAccount(Account(id: 'acc2', name: 'Outra conta'));
+      expect(sc.paidWith(b)?.accountId, 'acc');
+      await sc.editSeries(
+        b,
+        SeriesScope.next,
+        pay: const PayMethod.card('casa'),
+      );
+      final rules = fc.data.recurringRules.toList()
+        ..sort((x, y) => x.startDate.compareTo(y.startDate));
+      expect(rules, hasLength(2));
+      expect(rules.first.accountId, 'acc');
+      expect(rules.first.cardId, isNull);
+      expect(rules.last.cardId, 'casa');
+      expect(rules.last.accountId, isNull);
+      // Nenhum lançamento a mais: uma ocorrência por mês.
+      final until = Dates.addMonths(Dates.today(), 4);
+      final occ = fc.engine
+          .transactionsUntil(until)
+          .where((t) => t.recurringId != null)
+          .toList();
+      final months = occ.map((t) => YearMonth.of(t.occurrenceDate!)).toList();
+      expect(months.toSet().length, months.length);
+      expect(sc.paidWith(b)?.cardId, 'casa');
+
+      // Só esta: a ocorrência de "b" volta para uma conta.
+      await sc.editSeries(
+        b,
+        SeriesScope.one,
+        pay: const PayMethod.account('acc2'),
+      );
+      final t = sc.occurrenceTx(b)!;
+      expect(t.accountId, 'acc2');
+      expect(t.cardId, isNull);
+      expect(fc.data.recurringRules.last.cardId, 'casa');
+      // Sem divisão/categoria, nada muda nas despesas do grupo além do
+      // alinhamento normal.
+      expect(api.calls.where((c) => c.startsWith('recurrence')), isEmpty);
       sc.dispose();
     });
 

@@ -2028,6 +2028,10 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
   late DateTime? due = e.dueDate;
   late bool linked = e.linked;
   late bool mineOnly = e.linkMineOnly;
+
+  /// Conta/cartão e categoria no orçamento (padrão = vazio/nulo).
+  late Funding pay = Funding(accountId: e.accountId, cardId: e.cardId);
+  late String? categoryId = e.categoryId;
   late bool settled = e.settled;
 
   /// Repetição ao criar: nulo = lançamento único.
@@ -2093,6 +2097,10 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
     linkMineOnly: mineOnly && type == TransactionType.expense,
     settled: settled,
     allocations: _allocs,
+    accountId: pay.accountId,
+    // Receita não entra em cartão.
+    cardId: type == TransactionType.expense ? pay.cardId : null,
+    categoryId: categoryId,
   );
 
   void _equal(FinanceController fc) {
@@ -2116,6 +2124,69 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
       }
     });
   }
+
+  /// "Pago com" (conta padrão, outra conta ou cartão) e a categoria da
+  /// linha no orçamento.
+  Widget _budgetLine(FinanceController fc, bool income) {
+    final kind = income ? CategoryKind.income : CategoryKind.expense;
+    final cats = fc.data.categories.where((c) => c.kind == kind).toList()
+      ..sort((a, b) => _catLabel(fc, a).compareTo(_catLabel(fc, b)));
+    final current = income && pay.cardId != null ? const Funding() : pay;
+    final cat = cats.any((c) => c.id == categoryId) ? categoryId : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FundingDropdown(
+            key: ValueKey('oe-pay-${type.name}'),
+            fc: fc,
+            value: current,
+            allowCards: !income,
+            label: income ? 'Recebido em' : 'Pago com',
+            defaultLabel:
+                'Conta padrão de Outras despesas'
+                '${fc.otherAccount == null ? '' : ' (${fc.otherAccount!.name})'}',
+            onChanged: (v) => setState(() => pay = v ?? const Funding()),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            key: ValueKey('oe-category-${type.name}'),
+            initialValue: cat ?? '',
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Categoria no orçamento',
+            ),
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(
+                  income
+                      ? 'Outras receitas (padrão)'
+                      : 'Outras despesas (padrão)',
+                ),
+              ),
+              for (final c in cats)
+                DropdownMenuItem(
+                  value: c.id,
+                  child: Text(
+                    _catLabel(fc, c),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (v) =>
+                setState(() => categoryId = v == null || v.isEmpty ? null : v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _catLabel(FinanceController fc, FinCategory c) =>
+      c.parentId == null
+      ? c.name
+      : '${fc.data.categoryById[c.parentId]?.name ?? ''} › ${c.name}';
 
   void _submit() {
     final d = _draft;
@@ -2314,6 +2385,7 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
                 ],
                 selected: {type},
                 onSelectionChanged: (s) => setState(() {
+                  if (type != s.first) categoryId = null;
                   type = s.first;
                   if (type == TransactionType.income &&
                       repeat == OtherSeriesKind.installment) {
@@ -2378,12 +2450,17 @@ class _OtherEntryFormState extends State<OtherEntryForm> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Vincular ao orçamento'),
                 subtitle: Text(
-                  'Soma na linha "${OtherSync.typeLabel(type)}" de '
-                  '${month.shortLabel}',
+                  !income && pay.cardId != null
+                      ? 'Entra na fatura do cartão '
+                            '${fc.data.cardById[pay.cardId]?.name ?? ''} '
+                            '(conta no mês em que a fatura é paga)'
+                      : 'Soma na linha "${OtherSync.typeLabel(type)}" de '
+                            '${month.shortLabel}',
                 ),
                 value: linked,
                 onChanged: (v) => setState(() => linked = v),
               ),
+              if (linked) _budgetLine(fc, income),
               if (linked && !income)
                 Builder(
                   builder: (context) {
@@ -2775,31 +2852,61 @@ class OtherEntryScreen extends StatelessWidget {
           ),
           SectionCard(
             title: 'Orçamento',
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(e.linked ? Icons.link : Icons.link_off),
-              title: Text(
-                e.linked
-                    ? 'Faz parte da linha "${OtherSync.typeLabel(e.type)}" de '
-                          '${e.month.shortLabel}'
-                    : 'Não vinculado ao orçamento',
-              ),
-              subtitle: monthTx == null || !e.linked
-                  ? null
-                  : Text(
-                      'Total da linha: ${fmtCents(monthTx.amount.cents)} em '
-                      '${Dates.format(monthTx.date)}',
-                    ),
-              trailing: e.isDeleted
-                  ? null
-                  : Switch(
-                      key: const ValueKey('oe-link-switch'),
-                      value: e.linked,
-                      onChanged: (v) => runAction(
-                        context,
-                        () => fc.saveOtherEntry(e.copyWith(linked: v)),
+            child: Column(
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(e.linked ? Icons.link : Icons.link_off),
+                  title: Text(
+                    e.linked
+                        ? 'Faz parte da linha "${OtherSync.typeLabel(e.type)}" de '
+                              '${e.month.shortLabel}'
+                        : 'Não vinculado ao orçamento',
+                  ),
+                  subtitle: monthTx == null || !e.linked
+                      ? null
+                      : Text(
+                          'Total da linha: ${fmtCents(monthTx.amount.cents)} em '
+                          '${Dates.format(monthTx.date)}',
+                        ),
+                  trailing: e.isDeleted
+                      ? null
+                      : Switch(
+                          key: const ValueKey('oe-link-switch'),
+                          value: e.linked,
+                          onChanged: (v) => runAction(
+                            context,
+                            () => fc.saveOtherEntry(e.copyWith(linked: v)),
+                          ),
+                        ),
+                ),
+                if (e.linked) ...[
+                  InfoRow.text(
+                    e.isIncome ? 'Recebido em' : 'Pago com',
+                    e.cardId != null
+                        ? 'Cartão ${fc.data.cardById[e.cardId]?.name ?? ''}'
+                        : e.accountId != null
+                        ? fc.data.accountById[e.accountId]?.name ?? 'Conta'
+                        : 'Conta padrão'
+                              '${fc.otherAccount == null ? '' : ' (${fc.otherAccount!.name})'}',
+                  ),
+                  InfoRow.text(
+                    'Categoria',
+                    fc.data.categoryById[e.categoryId]?.name ??
+                        (e.isIncome ? 'Outras receitas' : 'Outras despesas'),
+                  ),
+                  if (!e.isDeleted)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        key: const ValueKey('oe-edit-pay'),
+                        onPressed: () => editOtherEntry(context, entry: e),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('Trocar conta/cartão ou categoria'),
                       ),
                     ),
+                ],
+              ],
             ),
           ),
           SectionCard(

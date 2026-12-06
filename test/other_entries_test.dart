@@ -5,6 +5,7 @@ import 'package:financas_app/domain/engine/projection_filter.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/domain/models/other_entry.dart';
 import 'package:financas_app/state/finance_controller.dart';
+import 'package:financas_app/ui/screens/simulations/other_entries.dart';
 import 'package:financas_app/ui/screens/simulations/simulations_screen.dart';
 import 'package:financas_app/ui/screens/transactions/transaction_details_screen.dart';
 import 'package:financas_app/ui/theme.dart';
@@ -384,7 +385,7 @@ void main() {
   ) async {
     Intl.defaultLocale = 'pt_BR';
     await initializeDateFormatting('pt_BR');
-    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.physicalSize = const Size(1400, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     late FinanceController fc;
@@ -1310,5 +1311,119 @@ void main() {
     await tester.pumpAndSettle();
     expect(fc.otherEntryById('luz')!.amount, 12345);
     expect(fc.otherEntryById('luz')!.cardId, 'casa');
+  });
+
+  testWidgets('editar lançamento: troca a conta vinculada (Pago com) e a '
+      'categoria, também nos próximos da série', (tester) async {
+    tester.view.physicalSize = const Size(1400, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late FinanceController fc;
+    await tester.runAsync(() async {
+      fc = await _setup();
+      await fc.saveCard(
+        CreditCard(
+          id: 'casa',
+          name: 'Cartão da casa',
+          closingDay: 25,
+          dueDay: 5,
+          lastFour: '1234',
+          limit: const Money(500000),
+        ),
+      );
+      await fc.saveCategory(
+        FinCategory(id: 'casa-cat', name: 'Casa', kind: CategoryKind.expense),
+      );
+      await fc.createOtherSeries(
+        OtherEntry(
+          id: 'net',
+          type: TransactionType.expense,
+          description: 'Internet',
+          amount: 10000,
+          month: _m,
+          linked: true,
+          allocations: const [Allocation('ivo', AllocMode.percent, 100)],
+        ),
+        kind: OtherSeriesKind.recurring,
+        count: 3,
+      );
+    });
+    final first = fc.otherEntries.firstWhere((e) => e.seriesIndex == 1);
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: fc,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => editOtherEntry(context, entry: first),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('oe-pay-expense')), findsOneWidget);
+    expect(
+      find.textContaining('Conta padrão de Outras despesas'),
+      findsWidgets,
+    );
+    await tester.tap(find.byKey(const ValueKey('oe-pay-expense')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cartão da casa •••• 1234').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Entra na fatura do cartão'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('oe-category-expense')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Casa').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('oe-save')));
+    await tester.tap(find.byKey(const ValueKey('oe-save')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-scope-following')));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    final series = fc.otherEntries.where((e) => e.seriesId == first.seriesId);
+    expect(series, hasLength(3));
+    expect(series.map((e) => e.cardId), everyElement('casa'));
+    expect(series.map((e) => e.categoryId), everyElement('casa-cat'));
+    // No orçamento, cada mês vai para a fatura do cartão (uma vez só).
+    final lines = _derived(fc)
+        .where((t) => t.type == TransactionType.expense)
+        .toList();
+    expect(lines, hasLength(3));
+    expect(lines.map((t) => t.cardId), everyElement('casa'));
+    expect(lines.map((t) => t.accountId), everyElement(isNull));
+
+    // E volta para a conta padrão só nesta.
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-pay-expense')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Conta padrão de Outras').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('oe-save')));
+    await tester.tap(find.byKey(const ValueKey('oe-save')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('oe-scope-one')));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(fc.otherEntryById(first.id)!.cardId, isNull);
+    expect(
+      fc.otherEntries
+          .where((e) => e.seriesId == first.seriesId && e.id != first.id)
+          .map((e) => e.cardId),
+      everyElement('casa'),
+    );
   });
 }
