@@ -5,6 +5,7 @@ import '../../../core/ids.dart';
 import '../../../core/money.dart';
 import '../../../domain/engine/billing_cycle.dart';
 import '../../../domain/models/entities.dart';
+import '../../../domain/models/shared.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
@@ -19,6 +20,7 @@ import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import 'card_details_screen.dart';
+import 'card_shared_groups.dart';
 import '../../app_shell.dart';
 
 class CardsScreen extends StatefulWidget {
@@ -503,8 +505,11 @@ class _CardFormScreenState extends State<CardFormScreen> {
     name: widget.card?.bank ?? '',
   );
   late final last4 = TextEditingController(text: widget.card?.lastFour ?? '');
+  // Limite opcional: vazio grava zero (dá para cadastrar sem saber).
   late final limit = TextEditingController(
-    text: widget.card?.limit.formatPlain() ?? '',
+    text: widget.card == null || widget.card!.limit.isZero
+        ? ''
+        : widget.card!.limit.formatPlain(),
   );
   late final closing = TextEditingController(
     text: '${widget.card?.closingDay ?? 1}',
@@ -517,6 +522,12 @@ class _CardFormScreenState extends State<CardFormScreen> {
   late String? payAccount = widget.card?.paymentAccountId;
   late int color = widget.card?.color ?? 0xFF1B2A4A;
   late List<Dependent> dependents = widget.card?.dependents ?? const [];
+
+  /// Grupos de despesas compartilhadas em que o cartão é o cartão do grupo.
+  late Set<String> sharedGroups = sharedGroupsOfCard(
+    context.read<FinanceController>(),
+    widget.card?.id,
+  );
 
   static const brands = [
     'Mastercard',
@@ -629,7 +640,12 @@ class _CardFormScreenState extends State<CardFormScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            MoneyField(controller: limit, label: 'Limite de crédito'),
+            MoneyField(
+              controller: limit,
+              label: 'Limite de crédito',
+              optional: true,
+              allowZero: true,
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -722,6 +738,11 @@ class _CardFormScreenState extends State<CardFormScreen> {
               usage: fc.dependentUsage,
               onChanged: (v) => setState(() => dependents = v),
             ),
+            CardSharedGroupsField(
+              cardId: c?.id,
+              value: sharedGroups,
+              onChanged: (v) => setState(() => sharedGroups = v),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Cartão ativo'),
@@ -756,7 +777,7 @@ class _CardFormScreenState extends State<CardFormScreen> {
                           bankCode: bank.code,
                           brand: brand,
                           lastFour: last4.text,
-                          limit: Money.tryEval(limit.text)!,
+                          limit: Money.tryEval(limit.text) ?? Money.zero,
                           closingDay: int.parse(closing.text),
                           dueDay: int.parse(due.text),
                           active: active,
@@ -764,10 +785,23 @@ class _CardFormScreenState extends State<CardFormScreen> {
                           color: color,
                           dependents: dependents,
                         );
+                final sc = sharedControllerOf(context);
+                final linked = [
+                  for (final g in sc?.managedGroups ?? const <ShareGroup>[])
+                    if (sharedGroups.contains(g.id) && !g.archived) g.name,
+                ];
                 final ok = await runAction(
                   context,
-                  () => fc.saveCard(card),
-                  success: 'Cartão salvo',
+                  () async {
+                    await fc.saveCard(card);
+                    if (sc != null) {
+                      await saveCardSharedGroups(sc, card.id, sharedGroups);
+                    }
+                  },
+                  success: linked.isEmpty
+                      ? 'Cartão salvo'
+                      : 'Cartão salvo e vinculado ao grupo '
+                            '${linked.join(', ')}',
                 );
                 if (ok && context.mounted) Navigator.pop(context);
               },
