@@ -1324,11 +1324,27 @@ class FinanceController extends ChangeNotifier {
       data.transactions.any((t) => t.cardId == id) ||
       data.recurringRules.any((r) => r.cardId == id);
 
-  Future<void> deleteCard(CreditCard c) {
+  Future<void> deleteCard(CreditCard c) async {
     if (cardInUse(c.id)) {
       throw StateError(
         'O cartão possui lançamentos. Desative-o em vez de excluir.',
       );
+    }
+    // Sai também dos grupos de despesas compartilhadas em que era o cartão.
+    final groups = data.settings.sharedGroupCards;
+    if (groups.containsValue(c.id)) {
+      final s = data.settings.copyWith(
+        sharedGroupCards: {
+          for (final e in groups.entries)
+            if (e.value != c.id) e.key: e.value,
+        },
+        sharedGroupCardSince: {
+          for (final e in data.settings.sharedGroupCardSince.entries)
+            if (groups[e.key] != c.id) e.key: e.value,
+        },
+      );
+      data = data.copyWith(settings: s);
+      await repo.saveSettings(s);
     }
     return _commit([WriteOp.delete(Coll.cards, c.id)]);
   }

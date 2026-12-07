@@ -9,6 +9,7 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/dependents_editor.dart';
+import 'card_shared_groups.dart';
 import 'card_whatsapp_categories.dart';
 import 'cards_screen.dart';
 import 'invoice_details_screen.dart';
@@ -119,6 +120,9 @@ class CardDetailsScreen extends StatelessWidget {
                   'Conta de pagamento',
                   fc.data.accountById[card.paymentAccountId]?.name ?? '—',
                 ),
+                if (sharedGroupNames(context, card) case final groups
+                    when groups.isNotEmpty)
+                  InfoRow.text('Despesas compartilhadas', 'Grupo $groups'),
               ],
             ),
           ),
