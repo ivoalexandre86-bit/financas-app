@@ -19,9 +19,8 @@ const maxWhatsCategories = 10;
 ShareGroup? linkedGroupOf(BuildContext context, CreditCard card) {
   final fc = context.read<FinanceController>();
   final sc = context.read<SharedController>();
-  for (final e in fc.data.settings.sharedGroupCards.entries) {
-    if (e.value != card.id) continue;
-    final g = sc.group(e.key);
+  for (final id in fc.sharedGroupsOfCard(card.id)) {
+    final g = sc.group(id);
     if (g != null && g.myRole.canManage && !g.archived) return g;
   }
   return null;

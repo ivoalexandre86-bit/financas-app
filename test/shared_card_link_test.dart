@@ -149,6 +149,60 @@ void main() {
     },
   );
 
+  test('grupo com dois cartões: os dois entram, sem trocar o primeiro', () async {
+    final (fc, sc, _) = await setup(
+      SharedState(userId: ana, groups: [_group()]),
+    );
+    await fc.saveCard(
+      CreditCard(id: 'casa2', name: 'Casa Elida', closingDay: 5, dueDay: 12),
+    );
+    final today = Dates.today();
+    for (final (id, card) in [('tx-1', 'casa'), ('tx-2', 'casa2')]) {
+      await fc.saveTransaction(
+        FinTransaction(
+          id: id,
+          type: TransactionType.expense,
+          amount: const Money(10000),
+          description: id,
+          date: today,
+          cardId: card,
+        ),
+      );
+    }
+    await sc.linkGroupCard('g1', 'casa', true);
+    await sc.linkGroupCard('g1', 'casa2', true);
+    expect(sc.groupCards('g1').map((c) => c.id), ['casa', 'casa2']);
+    // O principal continua (versões antigas e despesas novas usam ele).
+    expect(sc.groupCard('g1')?.id, 'casa');
+    expect(fc.data.settings.sharedGroupCards, {'g1': 'casa'});
+    expect(fc.data.settings.sharedGroupMoreCards, {
+      'g1': ['casa2'],
+    });
+    expect(fc.sharedGroupsOfCard('casa2'), {'g1'});
+    final back = AppSettings.fromJson(fc.data.settings.toJson());
+    expect(back.sharedGroupMoreCards, {
+      'g1': ['casa2'],
+    });
+    expect(
+      sc.groupCardPlan().expenses.map((x) => x.source.sourceKey).toSet(),
+      {'tx-1', 'tx-2'},
+    );
+
+    // Tirar o principal: o outro vira o principal.
+    await sc.linkGroupCard('g1', 'casa', false);
+    expect(fc.data.settings.sharedGroupCards, {'g1': 'casa2'});
+    expect(fc.data.settings.sharedGroupMoreCards, isEmpty);
+    expect(
+      sc.groupCardPlan().expenses.map((x) => x.source.sourceKey).toList(),
+      ['tx-2'],
+    );
+    // Trocar pelo menu do grupo deixa só um.
+    await sc.linkGroupCard('g1', 'casa', true);
+    await sc.setGroupCard('g1', 'casa');
+    expect(sc.groupCards('g1').map((c) => c.id), ['casa']);
+    sc.dispose();
+  });
+
   test('despesa de outra pessoa não pode ser vinculada', () async {
     final other = SharedExpense.fromJson('g1', {
       ..._mercadoJson(),

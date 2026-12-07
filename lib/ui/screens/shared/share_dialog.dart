@@ -109,8 +109,9 @@ class _ShareDialogState extends State<_ShareDialog> {
 
   /// Cartão do grupo que ainda não é o da despesa.
   CreditCard? get _groupCard {
-    final c = sc.groupCard(group.id);
-    return c == null || c.id == _currentCardId ? null : c;
+    final cards = sc.groupCards(group.id);
+    if (cards.any((c) => c.id == _currentCardId)) return null;
+    return cards.firstOrNull;
   }
 
   /// Marca "lançar no cartão do grupo" quando a despesa está numa conta.

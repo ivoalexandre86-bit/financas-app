@@ -19,88 +19,212 @@ const _groupUpsell =
     'O plano Grátis tem 1 grupo de despesas compartilhadas. Assine o Básico '
     'para criar mais.';
 
-/// Cria um grupo e abre a tela dele.
-Future<void> createGroupFlow(BuildContext context) async {
+/// Cria um grupo (do zero ou replicando outro, com a opção de copiar
+/// participantes e categorias com os percentuais) e abre a tela dele para
+/// ajustar. Devolve o id do grupo criado, ou null.
+Future<String?> createGroupFlow(
+  BuildContext context, {
+  String? copyFromId,
+  bool open = true,
+}) async {
   final sc = context.read<SharedController>();
   // Grátis: 1 grupo como dono (o servidor confere; aqui evita o formulário).
   if (isGratisPlan(context, listen: false) &&
       sc.state.groups.any((g) => g.ownerId == sc.me)) {
-    return showPlanUpsell(context, feature: _groupUpsell);
+    await showPlanUpsell(context, feature: _groupUpsell);
+    return null;
   }
-  final name = TextEditingController();
-  var kind = GroupKind.household;
+  final sources = sc.managedGroups.where((g) => !g.archived).toList();
+  ShareGroup? from = sources.where((g) => g.id == copyFromId).firstOrNull;
+  final name = TextEditingController(
+    text: from == null ? '' : '${from.name} (cópia)',
+  );
+  var kind = from?.kind ?? GroupKind.household;
+  var copyMembers = true;
+  var copyCategories = true;
   var upsell = false;
+  var busy = false;
+  List<String> skipped = const [];
   final id = await showDialog<String>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, set) => AlertDialog(
-        title: const Text('Novo grupo'),
+        title: Text(from == null ? 'Novo grupo' : 'Replicar grupo'),
         content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Nome (ex.: Casa, Apartamento 302)',
+          width: 400,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const ValueKey('new-group-name'),
+                  controller: name,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nome (ex.: Casa, Apartamento 302)',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<GroupKind>(
-                initialValue: kind,
-                decoration: const InputDecoration(labelText: 'Tipo'),
-                items: [
-                  for (final k in GroupKind.values)
-                    DropdownMenuItem(value: k, child: Text(k.label)),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<GroupKind>(
+                  key: ValueKey('new-group-kind-$kind'),
+                  initialValue: kind,
+                  decoration: const InputDecoration(labelText: 'Tipo'),
+                  items: [
+                    for (final k in GroupKind.values)
+                      DropdownMenuItem(value: k, child: Text(k.label)),
+                  ],
+                  onChanged: (k) => set(() => kind = k!),
+                ),
+                if (sources.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    key: const ValueKey('new-group-copy'),
+                    initialValue: from?.id,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Replicar de outro grupo',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Não, começar do zero'),
+                      ),
+                      for (final g in sources)
+                        DropdownMenuItem<String?>(
+                          value: g.id,
+                          child: Text(g.name),
+                        ),
+                    ],
+                    onChanged: (v) => set(() {
+                      final prev = from;
+                      from = sources.where((g) => g.id == v).firstOrNull;
+                      if (from != null) {
+                        kind = from!.kind;
+                        if (name.text.trim().isEmpty ||
+                            (prev != null &&
+                                name.text == '${prev.name} (cópia)')) {
+                          name.text = '${from!.name} (cópia)';
+                        }
+                      }
+                    }),
+                  ),
                 ],
-                onChanged: (k) => set(() => kind = k!),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'O grupo começa com categorias padrão (moradia, luz e água, '
-                'internet, mercado…). Depois você convida as pessoas e define '
-                'os percentuais.',
-                style: ctx.text.bodySmall,
-              ),
-            ],
+                if (from != null) ...[
+                  CheckboxListTile(
+                    key: const ValueKey('new-group-copy-members'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: copyMembers,
+                    title: const Text('Copiar participantes'),
+                    subtitle: Text(_peopleOf(from!, sc.me)),
+                    onChanged: (v) => set(() => copyMembers = v!),
+                  ),
+                  CheckboxListTile(
+                    key: const ValueKey('new-group-copy-cats'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: copyCategories,
+                    title: Text(
+                      copyMembers
+                          ? 'Copiar categorias e percentuais'
+                          : 'Copiar categorias',
+                    ),
+                    subtitle: Text(
+                      from!.activeCategories.map((c) => c.name).join(', '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onChanged: (v) => set(() => copyCategories = v!),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  from == null
+                      ? 'O grupo começa com categorias padrão (moradia, luz e '
+                            'água, internet, mercado…). Depois você convida as '
+                            'pessoas e define os percentuais.'
+                      : 'Quem usa o app recebe um convite para o grupo novo; '
+                            'quem não tem login entra igual. Depois de criar, '
+                            'a tela do grupo abre para você ajustar pessoas, '
+                            'categorias e percentuais. As despesas não são '
+                            'copiadas.',
+                  style: ctx.text.bodySmall,
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: busy ? null : () => Navigator.pop(ctx),
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            onPressed: () async {
-              if (name.text.trim().isEmpty) return;
-              try {
-                final id = await sc.createGroup(name.text.trim(), kind);
-                if (ctx.mounted) Navigator.pop(ctx, id);
-              } catch (e) {
-                if (!ctx.mounted) return;
-                // Limite do plano (402 do servidor): explica e oferece assinar.
-                if ('$e'.contains('plano Grátis')) {
-                  upsell = true;
-                  Navigator.pop(ctx);
-                } else {
-                  showMessage(ctx, '$e', error: true);
-                }
-              }
-            },
-            child: const Text('Criar'),
+            key: const ValueKey('new-group-create'),
+            onPressed: busy
+                ? null
+                : () async {
+                    if (name.text.trim().isEmpty) return;
+                    set(() => busy = true);
+                    try {
+                      final String id;
+                      if (from == null) {
+                        id = await sc.createGroup(name.text.trim(), kind);
+                      } else {
+                        final r = await sc.replicateGroup(
+                          from!,
+                          name: name.text.trim(),
+                          kind: kind,
+                          members: copyMembers,
+                          categories: copyCategories,
+                        );
+                        id = r.id;
+                        skipped = r.skipped;
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx, id);
+                    } catch (e) {
+                      if (!ctx.mounted) return;
+                      set(() => busy = false);
+                      // Limite do plano (402 do servidor): explica e oferece assinar.
+                      if ('$e'.contains('plano Grátis')) {
+                        upsell = true;
+                        Navigator.pop(ctx);
+                      } else {
+                        showMessage(ctx, '$e', error: true);
+                      }
+                    }
+                  },
+            child: Text(from == null ? 'Criar' : 'Replicar'),
           ),
         ],
       ),
     ),
   );
   if (upsell && context.mounted) {
-    return showPlanUpsell(context, feature: _groupUpsell);
+    await showPlanUpsell(context, feature: _groupUpsell);
+    return null;
   }
   if (id != null && context.mounted) {
-    await push(context, GroupScreen(groupId: id));
+    if (skipped.isNotEmpty) {
+      showMessage(
+        context,
+        'Convide depois pela tela do grupo: ${skipped.join(', ')}',
+      );
+    }
+    if (open) await push(context, GroupScreen(groupId: id));
   }
+  return id;
+}
+
+/// "Ana, Bia (sem login)" — participantes de [g] além de mim.
+String _peopleOf(ShareGroup g, String me) {
+  final names = [
+    for (final m in g.members)
+      if (m.userId != me && (m.isActive || m.isInvited))
+        m.guest ? '${m.name} (sem login)' : m.name,
+  ];
+  return names.isEmpty ? 'Só você' : names.join(', ');
 }
 
 /// Grupo: participantes, percentuais por categoria, recorrências, acertos.
@@ -142,6 +266,12 @@ class GroupScreen extends StatelessWidget {
           PopupMenuButton<String>(
             onSelected: (v) => _menu(context, g, v),
             itemBuilder: (_) => [
+              if (g.myRole.canManage)
+                const PopupMenuItem(
+                  key: ValueKey('group-replicate'),
+                  value: 'replicate',
+                  child: Text('Replicar grupo'),
+                ),
               if (owner)
                 const PopupMenuItem(value: 'rename', child: Text('Renomear')),
               if (owner)
@@ -322,6 +452,8 @@ class GroupScreen extends StatelessWidget {
   Future<void> _menu(BuildContext context, ShareGroup g, String v) async {
     final sc = context.read<SharedController>();
     switch (v) {
+      case 'replicate':
+        await createGroupFlow(context, copyFromId: g.id);
       case 'rename':
         final name = await _askText(context, 'Renomear grupo', g.name);
         if (name != null && context.mounted) {

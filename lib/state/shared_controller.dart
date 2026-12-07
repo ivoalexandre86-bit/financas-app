@@ -228,8 +228,10 @@ class SharedController extends ChangeNotifier {
     final expenses = <GroupCardExpense>[];
     final rules = <GroupCardRule>[];
     final settings = finance.data.settings;
-    if (settings.sharedGroupCards.isEmpty)
+    if (settings.sharedGroupCards.isEmpty &&
+        settings.sharedGroupMoreCards.isEmpty) {
       return GroupCardPlan(expenses, rules);
+    }
     final engine = finance.engine;
     final today = Dates.dateOnly(engine.today);
     final until = YearMonth.of(today).add(OwnerReconcile.horizonMonths).lastDay;
@@ -242,60 +244,60 @@ class SharedController extends ChangeNotifier {
     final rulesTaken = <String>{};
     for (final g in managedGroups) {
       if (g.archived) continue;
-      final card = groupCard(g.id);
-      if (card == null) continue;
-      final iso = settings.sharedGroupCardSince[g.id];
-      final since = iso == null
-          ? YearMonth.of(today).firstDay
-          : Dates.fromIso(iso);
       ShareCategory? categoryFor(String? budgetCat) =>
           suggestCategory(g, budgetCat) ?? g.activeCategories.firstOrNull;
-      for (final t in finance.data.transactions) {
-        if (t.cardId != card.id ||
-            t.type != TransactionType.expense ||
-            t.status == TransactionStatus.cancelled ||
-            t.recurringId != null ||
-            SharedBudgetSync.isDerived(t.id) ||
-            shared.contains(t.id) ||
-            skip.contains(t.id) ||
-            !taken.add(t.id)) {
-          continue;
+      // Todos os cartões do grupo (ex.: cartão casa dos dois).
+      for (final card in finance.sharedGroupCardList(g.id)) {
+        final since =
+            finance.sharedGroupCardSinceOf(g.id, card.id) ??
+            YearMonth.of(today).firstDay;
+        for (final t in finance.data.transactions) {
+          if (t.cardId != card.id ||
+              t.type != TransactionType.expense ||
+              t.status == TransactionStatus.cancelled ||
+              t.recurringId != null ||
+              SharedBudgetSync.isDerived(t.id) ||
+              shared.contains(t.id) ||
+              skip.contains(t.id) ||
+              !taken.add(t.id)) {
+            continue;
+          }
+          final cash = engine.cashDate(t);
+          if (cash.isBefore(since) || cash.isAfter(until)) {
+            taken.remove(t.id);
+            continue;
+          }
+          final cat = categoryFor(t.categoryId);
+          if (cat == null) continue;
+          expenses.add(
+            GroupCardExpense(
+              OwnerReconcile.sourceOf(engine, t, groupId: g.id),
+              cat.id,
+              t.categoryId,
+            ),
+          );
         }
-        final cash = engine.cashDate(t);
-        if (cash.isBefore(since) || cash.isAfter(until)) {
-          taken.remove(t.id);
-          continue;
+        final all = finance.data.recurringRules;
+        for (final r in all) {
+          if (r.cardId != card.id ||
+              r.type != TransactionType.expense ||
+              skip.contains('rule:${r.id}') ||
+              all.any((x) => x.previousRuleId == r.id) ||
+              (r.endDate != null && r.endDate!.isBefore(since)) ||
+              recurrenceForRule(r) != null ||
+              // Mesma conta já compartilhada no grupo por outra regra.
+              g.recurrences.any(
+                (x) =>
+                    x.ownerId == me &&
+                    SharedBudgetSync.sameName(x.description, r.description),
+              ) ||
+              !rulesTaken.add(r.id)) {
+            continue;
+          }
+          final cat = categoryFor(r.categoryId);
+          if (cat == null) continue;
+          rules.add(GroupCardRule(g.id, r, cat.id));
         }
-        final cat = categoryFor(t.categoryId);
-        if (cat == null) continue;
-        expenses.add(
-          GroupCardExpense(
-            OwnerReconcile.sourceOf(engine, t, groupId: g.id),
-            cat.id,
-            t.categoryId,
-          ),
-        );
-      }
-      final all = finance.data.recurringRules;
-      for (final r in all) {
-        if (r.cardId != card.id ||
-            r.type != TransactionType.expense ||
-            skip.contains('rule:${r.id}') ||
-            all.any((x) => x.previousRuleId == r.id) ||
-            (r.endDate != null && r.endDate!.isBefore(since)) ||
-            recurrenceForRule(r) != null ||
-            // Mesma conta já compartilhada no grupo por outra regra.
-            g.recurrences.any(
-              (x) =>
-                  x.ownerId == me &&
-                  SharedBudgetSync.sameName(x.description, r.description),
-            ) ||
-            !rulesTaken.add(r.id)) {
-          continue;
-        }
-        final cat = categoryFor(r.categoryId);
-        if (cat == null) continue;
-        rules.add(GroupCardRule(g.id, r, cat.id));
       }
     }
     return GroupCardPlan(expenses, rules);
@@ -485,8 +487,76 @@ class SharedController extends ChangeNotifier {
 
   // Grupos e participantes -----------------------------------------------------
 
-  Future<String> createGroup(String name, GroupKind kind) =>
-      _act((a) => a.createGroup(name, kind));
+  Future<String> createGroup(
+    String name,
+    GroupKind kind, {
+    List<String>? categories,
+  }) => _act((a) => a.createGroup(name, kind, categories: categories));
+
+  /// Cria o grupo [name] copiando de [from]: as categorias (com os
+  /// percentuais, quando [members] também é copiado) e os participantes
+  /// (usuários do app são convidados de novo, com o mesmo papel; quem não
+  /// tem login entra igual, sem login). Devolve o id do grupo novo e os
+  /// nomes de quem não deu para convidar (sem e-mail visível ou erro).
+  Future<({String id, List<String> skipped})> replicateGroup(
+    ShareGroup from, {
+    required String name,
+    GroupKind? kind,
+    bool members = true,
+    bool categories = true,
+  }) async {
+    final api = this.api;
+    if (api == null) throw StateError('Disponível apenas com a conta na nuvem');
+    final cats = from.activeCategories;
+    final id = await createGroup(
+      name,
+      kind ?? from.kind,
+      categories: categories && cats.isNotEmpty
+          ? [for (final c in cats) c.name]
+          : null,
+    );
+    final skipped = <String>[];
+    // Id de cada pessoa do grupo de origem no grupo novo.
+    final ids = <String, String>{me: me};
+    if (members) {
+      for (final m in from.members) {
+        if (m.userId == me || !(m.isActive || m.isInvited)) continue;
+        try {
+          if (m.guest) {
+            ids[m.userId] = await _exclusive(() => api.addGuest(id, m.name, 0));
+          } else if ((m.email ?? '').isNotEmpty) {
+            final role = m.role == ShareRole.owner ? ShareRole.manager : m.role;
+            await _exclusive(() => api.invite(id, m.email!, role));
+            ids[m.userId] = m.userId;
+          } else {
+            skipped.add(m.name);
+          }
+        } catch (_) {
+          skipped.add(m.name);
+        }
+      }
+      await refresh();
+      final g = group(id);
+      if (categories && g != null) {
+        for (final src in cats) {
+          final dst = g.activeCategories
+              .where((c) => SharedBudgetSync.sameName(c.name, src.name))
+              .firstOrNull;
+          if (dst == null) continue;
+          // Quem não veio para o grupo novo: a parte fica comigo.
+          final p = <String, int>{};
+          for (final e in src.percentages.entries) {
+            final to = ids[e.key] ?? me;
+            p[to] = (p[to] ?? 0) + e.value;
+          }
+          if (ShareMath.checkPercentages(p, g.splitIds) != null) continue;
+          await _exclusive(() => api.updateCategory(dst.id, percentages: p));
+        }
+      }
+    }
+    await refresh();
+    return (id: id, skipped: skipped);
+  }
 
   Future<void> updateGroup(
     ShareGroup g, {
@@ -654,11 +724,20 @@ class SharedController extends ChangeNotifier {
     await _reconcile();
   }
 
-  /// Cartão vinculado ao grupo (ex.: "Cartão casa"), se houver.
+  /// Cartão principal do grupo (ex.: "Cartão casa"), se houver.
   CreditCard? groupCard(String? groupId) => finance.sharedGroupCard(groupId);
 
+  /// Todos os cartões do grupo, o principal primeiro.
+  List<CreditCard> groupCards(String? groupId) =>
+      finance.sharedGroupCardList(groupId);
+
+  /// Deixa só [cardId] como cartão do grupo (nulo = nenhum).
   Future<void> setGroupCard(String groupId, String? cardId) =>
       finance.saveSharedGroupCard(groupId, cardId);
+
+  /// Põe ou tira um cartão do grupo, mantendo os outros.
+  Future<void> linkGroupCard(String groupId, String cardId, bool on) =>
+      finance.linkSharedGroupCard(groupId, cardId, on);
 
   /// Cartão a sugerir numa despesa compartilhada nova: o dos meus grupos,
   /// quando todos os que têm cartão usam o mesmo.
