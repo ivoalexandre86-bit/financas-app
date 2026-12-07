@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/dates.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/shared.dart';
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
+import '../shared/group_screen.dart' show createGroupFlow;
 
 /// [SharedController] do app, ou null fora dele (ex.: testes sem o grupo).
 SharedController? sharedControllerOf(
@@ -21,12 +21,9 @@ SharedController? sharedControllerOf(
   }
 }
 
-/// Grupos (que eu gerencio) em que o cartão [cardId] é o "cartão do grupo".
-Set<String> sharedGroupsOfCard(FinanceController fc, String? cardId) => {
-  if (cardId != null)
-    for (final e in fc.data.settings.sharedGroupCards.entries)
-      if (e.value == cardId) e.key,
-};
+/// Grupos em que o cartão [cardId] é um dos cartões do grupo.
+Set<String> sharedGroupsOfCard(FinanceController fc, String? cardId) =>
+    fc.sharedGroupsOfCard(cardId);
 
 /// Grava a escolha do formulário do cartão: vincula o cartão aos grupos de
 /// [selected] e desvincula dos que saíram. Devolve os grupos que mudaram.
@@ -41,7 +38,8 @@ Future<List<String>> saveCardSharedGroups(
   for (final g in sc.managedGroups) {
     final want = selected.contains(g.id);
     if (want == before.contains(g.id)) continue;
-    await sc.setGroupCard(g.id, want ? cardId : null);
+    // Os outros cartões do grupo continuam (ex.: o cartão casa de cada um).
+    await sc.linkGroupCard(g.id, cardId, want);
     changed.add(g.id);
   }
   return changed;
@@ -102,6 +100,19 @@ class CardSharedGroupsField extends StatelessWidget {
             )
           else
             for (final g in groups) _groupTile(context, fc, g),
+          if (sc.available)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('card-shared-new-group'),
+                icon: const Icon(Icons.group_add_outlined, size: 18),
+                label: const Text('Criar grupo (novo ou replicando um)'),
+                onPressed: () async {
+                  final id = await createGroupFlow(context);
+                  if (id != null) onChanged({...value, id});
+                },
+              ),
+            ),
         ],
       ),
     );
@@ -109,24 +120,27 @@ class CardSharedGroupsField extends StatelessWidget {
 
   Widget _groupTile(BuildContext context, FinanceController fc, ShareGroup g) {
     final on = value.contains(g.id);
-    final otherId = fc.data.settings.sharedGroupCards[g.id];
-    final other = otherId == null || otherId == cardId
-        ? null
-        : fc.data.cardById[otherId];
+    final others = [
+      for (final c in fc.sharedGroupCardList(g.id))
+        if (c.id != cardId) c.name,
+    ];
+    final linked =
+        cardId != null && fc.sharedGroupsOfCard(cardId).contains(g.id);
     final String subtitle;
-    if (on && other != null) {
-      subtitle = 'Substitui o ${other.name} como cartão do grupo';
-    } else if (on && otherId == cardId && cardId != null) {
-      final iso = fc.data.settings.sharedGroupCardSince[g.id];
-      final since = iso == null ? null : Dates.fromIso(iso);
-      subtitle = since == null
-          ? 'Cartão do grupo'
-          : 'Cartão do grupo: compras das faturas pagas desde '
-                '${DateFormat('MMMM/yyyy', 'pt_BR').format(since)}';
+    if (on && linked) {
+      final since = fc.sharedGroupCardSinceOf(g.id, cardId!);
+      subtitle =
+          'No grupo${since == null ? '' : ': compras das faturas pagas desde '
+                    '${DateFormat('MMMM/yyyy', 'pt_BR').format(since)}'}'
+          '${others.isEmpty ? '' : ' · junto com ${others.join(', ')}'}';
     } else if (on) {
-      subtitle = 'Entram as compras das faturas pagas a partir deste mês';
-    } else if (other != null) {
-      subtitle = 'Hoje o cartão do grupo é o ${other.name}';
+      subtitle =
+          'Entram as compras das faturas pagas a partir deste mês'
+          '${others.isEmpty ? '' : ' · ${others.join(', ')} continua no grupo'}';
+    } else if (others.isNotEmpty) {
+      subtitle =
+          'Cartões do grupo: ${others.join(', ')}. Marque para somar este '
+          'também (os dois ficam)';
     } else {
       subtitle = '${g.splitIds.length} pessoas · sem cartão vinculado';
     }

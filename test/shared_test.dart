@@ -112,10 +112,13 @@ class FakeSharedApi implements SharedApi {
 class _LimitedSharedApi extends FakeSharedApi {
   _LimitedSharedApi(super.current);
   @override
-  Future<String> createGroup(String name, GroupKind kind) async =>
-      throw const AuthException(
-        'O plano Grátis tem 1 grupo de despesas compartilhadas. Assine o Básico para criar mais.',
-      );
+  Future<String> createGroup(
+    String name,
+    GroupKind kind, {
+    List<String>? categories,
+  }) async => throw const AuthException(
+    'O plano Grátis tem 1 grupo de despesas compartilhadas. Assine o Básico para criar mais.',
+  );
 }
 
 void main() {

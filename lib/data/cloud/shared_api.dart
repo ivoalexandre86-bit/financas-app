@@ -7,7 +7,12 @@ abstract class SharedApi {
   Future<SharedState> state();
   Future<List<ShareAuditEntry>> history(String groupId);
 
-  Future<String> createGroup(String name, GroupKind kind);
+  /// Cria o grupo; [categories] (nomes) troca as categorias padrão.
+  Future<String> createGroup(
+    String name,
+    GroupKind kind, {
+    List<String>? categories,
+  });
   Future<void> updateGroup(
     String id, {
     String? name,
@@ -90,8 +95,17 @@ class HttpSharedApi implements SharedApi {
   ];
 
   @override
-  Future<String> createGroup(String name, GroupKind kind) async =>
-      (await api.post('shared/groups', {'name': name, 'kind': kind.name}))['id']
+  Future<String> createGroup(
+    String name,
+    GroupKind kind, {
+    List<String>? categories,
+  }) async =>
+      (await api.post('shared/groups', {
+            'name': name,
+            'kind': kind.name,
+            if (categories != null && categories.isNotEmpty)
+              'categories': categories,
+          }))['id']
           as String;
 
   @override

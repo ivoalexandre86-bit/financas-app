@@ -1331,20 +1331,8 @@ class FinanceController extends ChangeNotifier {
       );
     }
     // Sai também dos grupos de despesas compartilhadas em que era o cartão.
-    final groups = data.settings.sharedGroupCards;
-    if (groups.containsValue(c.id)) {
-      final s = data.settings.copyWith(
-        sharedGroupCards: {
-          for (final e in groups.entries)
-            if (e.value != c.id) e.key: e.value,
-        },
-        sharedGroupCardSince: {
-          for (final e in data.settings.sharedGroupCardSince.entries)
-            if (groups[e.key] != c.id) e.key: e.value,
-        },
-      );
-      data = data.copyWith(settings: s);
-      await repo.saveSettings(s);
+    for (final g in sharedGroupsOfCard(c.id)) {
+      await linkSharedGroupCard(g, c.id, false);
     }
     return _commit([WriteOp.delete(Coll.cards, c.id)]);
   }
@@ -1466,28 +1454,105 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
-  /// Vincula (ou desvincula, com [cardId] nulo) um cartão a um grupo de
-  /// despesas compartilhadas, na hora.
-  Future<void> saveSharedGroupCard(String groupId, String? cardId) {
-    final cards = Map.of(data.settings.sharedGroupCards);
-    final since = Map.of(data.settings.sharedGroupCardSince);
-    if (cardId == null) {
+  /// Ids dos cartões do grupo compartilhado [groupId]: o principal
+  /// ([AppSettings.sharedGroupCards]) e os outros, nesta ordem.
+  List<String> sharedGroupCardIds(String? groupId) {
+    final st = data.settings;
+    return [
+      ?st.sharedGroupCards[groupId],
+      for (final id in st.sharedGroupMoreCards[groupId] ?? const <String>[])
+        if (id != st.sharedGroupCards[groupId]) id,
+    ];
+  }
+
+  /// Cartões ativos vinculados ao grupo [groupId] (o principal primeiro).
+  List<CreditCard> sharedGroupCardList(String? groupId) => [
+    for (final id in sharedGroupCardIds(groupId))
+      if (data.cardById[id] case final c? when c.active) c,
+  ];
+
+  /// Grupos em que o cartão [cardId] está vinculado.
+  Set<String> sharedGroupsOfCard(String? cardId) {
+    final st = data.settings;
+    return {
+      if (cardId != null) ...[
+        for (final e in st.sharedGroupCards.entries)
+          if (e.value == cardId) e.key,
+        for (final e in st.sharedGroupMoreCards.entries)
+          if (e.value.contains(cardId)) e.key,
+      ],
+    };
+  }
+
+  /// Desde quando (1º dia do mês do vínculo) as compras do cartão [cardId]
+  /// entram sozinhas no grupo [groupId]. Nulo = mês atual.
+  DateTime? sharedGroupCardSinceOf(String groupId, String cardId) {
+    final st = data.settings;
+    final iso =
+        st.sharedGroupCardSince['$groupId|$cardId'] ??
+        (st.sharedGroupCards[groupId] == cardId
+            ? st.sharedGroupCardSince[groupId]
+            : null);
+    return iso == null ? null : Dates.fromIso(iso);
+  }
+
+  /// Grava a lista de cartões do grupo: o 1º vira o principal. Cartão que
+  /// entra começa a contar a partir deste mês; o que sai perde a data.
+  Future<void> _saveGroupCards(String groupId, List<String> ids) {
+    final st = data.settings;
+    final before = sharedGroupCardIds(groupId);
+    final cards = Map.of(st.sharedGroupCards);
+    final more = Map.of(st.sharedGroupMoreCards);
+    final since = Map.of(st.sharedGroupCardSince);
+    final month = Dates.toIso(YearMonth.of(engine.today).firstDay);
+    for (final id in before) {
+      if (!ids.contains(id)) since.remove('$groupId|$id');
+    }
+    for (final id in ids) {
+      if (!before.contains(id)) {
+        since['$groupId|$id'] = month;
+      } else {
+        since['$groupId|$id'] ??=
+            since[groupId] ?? month; // vínculo antigo: só a data do grupo
+      }
+    }
+    if (ids.isEmpty) {
       cards.remove(groupId);
+      more.remove(groupId);
       since.remove(groupId);
     } else {
-      if (cards[groupId] != cardId) {
-        // Entram as faturas pagas a partir deste mês.
-        since[groupId] = Dates.toIso(YearMonth.of(engine.today).firstDay);
+      cards[groupId] = ids.first;
+      // Versões antigas do app leem só a data do grupo (do principal).
+      since[groupId] = since['$groupId|${ids.first}']!;
+      if (ids.length > 1) {
+        more[groupId] = ids.sublist(1);
+      } else {
+        more.remove(groupId);
       }
-      cards[groupId] = cardId;
     }
-    final s = data.settings.copyWith(
+    final s = st.copyWith(
       sharedGroupCards: cards,
+      sharedGroupMoreCards: more,
       sharedGroupCardSince: since,
     );
     data = data.copyWith(settings: s);
     notifyListeners();
     return repo.saveSettings(s);
+  }
+
+  /// Deixa só o cartão [cardId] no grupo [groupId] (nulo = nenhum cartão).
+  Future<void> saveSharedGroupCard(String groupId, String? cardId) =>
+      _saveGroupCards(groupId, [?cardId]);
+
+  /// Põe ([on]) ou tira o cartão [cardId] do grupo [groupId], mantendo os
+  /// outros cartões do grupo.
+  Future<void> linkSharedGroupCard(String groupId, String cardId, bool on) {
+    final ids = sharedGroupCardIds(groupId);
+    if (on == ids.contains(cardId)) return Future.value();
+    return _saveGroupCards(
+      groupId,
+      on ? [...ids, cardId] : ids.where((id) => id != cardId).toList(),
+    );
   }
 
   /// Marca compras/recorrências que não devem voltar ao grupo sozinhas.
@@ -1500,12 +1565,9 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
-  /// Cartão ativo vinculado ao grupo compartilhado [groupId], se houver.
-  CreditCard? sharedGroupCard(String? groupId) {
-    final id = data.settings.sharedGroupCards[groupId];
-    final card = data.cardById[id];
-    return card == null || !card.active ? null : card;
-  }
+  /// Cartão principal (ativo) do grupo compartilhado [groupId], se houver.
+  CreditCard? sharedGroupCard(String? groupId) =>
+      sharedGroupCardList(groupId).firstOrNull;
 
   /// [t] pago por outra conta ou cartão. No cartão a compra entra na fatura
   /// (sem vencimento próprio, pendente até a fatura ser paga); na conta,

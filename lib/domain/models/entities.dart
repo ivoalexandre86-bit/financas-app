@@ -1483,6 +1483,11 @@ class AppSettings {
   /// do grupo já vêm nesse cartão e entram na fatura dele.
   final Map<String, String> sharedGroupCards;
 
+  /// Outros cartões do mesmo grupo, além do principal de
+  /// [sharedGroupCards] (id do grupo → ids dos cartões). As compras de
+  /// todos entram no grupo.
+  final Map<String, List<String>> sharedGroupMoreCards;
+
   /// Conta das linhas das despesas compartilhadas (minha parte, a receber,
   /// reembolsos). Nulo = mesma conta de "Outras despesas".
   final String? sharedAccountId;
@@ -1528,6 +1533,7 @@ class AppSettings {
     this.brandTitle,
     this.brandSubtitle,
     this.sharedGroupCards = const {},
+    this.sharedGroupMoreCards = const {},
     this.sharedAccountId,
     this.sharedBudgetMode = SharedBudgetMode.total,
     this.sharedGroupCardSince = const {},
@@ -1566,6 +1572,7 @@ class AppSettings {
     String? brandSubtitle,
     bool removeBrandLogo = false,
     Map<String, String>? sharedGroupCards,
+    Map<String, List<String>>? sharedGroupMoreCards,
     String? sharedAccountId,
     SharedBudgetMode? sharedBudgetMode,
     Map<String, String>? sharedGroupCardSince,
@@ -1600,6 +1607,7 @@ class AppSettings {
         ? this.brandSubtitle
         : (brandSubtitle.trim().isEmpty ? null : brandSubtitle.trim()),
     sharedGroupCards: sharedGroupCards ?? this.sharedGroupCards,
+    sharedGroupMoreCards: sharedGroupMoreCards ?? this.sharedGroupMoreCards,
     sharedAccountId: sharedAccountId ?? this.sharedAccountId,
     sharedBudgetMode: sharedBudgetMode ?? this.sharedBudgetMode,
     sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
@@ -1631,6 +1639,8 @@ class AppSettings {
     'brandTitle': brandTitle,
     'brandSubtitle': brandSubtitle,
     if (sharedGroupCards.isNotEmpty) 'sharedGroupCards': sharedGroupCards,
+    if (sharedGroupMoreCards.isNotEmpty)
+      'sharedGroupMoreCards': sharedGroupMoreCards,
     'sharedAccountId': ?sharedAccountId,
     if (sharedBudgetMode != SharedBudgetMode.total)
       'sharedBudgetMode': sharedBudgetMode.name,
@@ -1683,6 +1693,16 @@ class AppSettings {
         ? {
             for (final e in (j['sharedGroupCards'] as Map).entries)
               if (e.value is String) '${e.key}': e.value as String,
+          }
+        : const {},
+    sharedGroupMoreCards: j['sharedGroupMoreCards'] is Map
+        ? {
+            for (final e in (j['sharedGroupMoreCards'] as Map).entries)
+              if (e.value is List)
+                '${e.key}': [
+                  for (final x in e.value as List)
+                    if (x is String) x,
+                ],
           }
         : const {},
     sharedAccountId: j['sharedAccountId'] as String?,
