@@ -957,13 +957,12 @@ void main() {
     expect(find.byKey(const ValueKey('oe-shared-summary')), findsOneWidget);
     expect(find.text('Atribuído a outras pessoas'), findsOneWidget);
 
-    // Filtro: só compartilhadas, com os indicadores do grupo.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('oe-source')),
-        matching: find.text('Compartilhadas'),
-      ),
-    );
+    // Uma grade só: o antigo botão Todas/Outras/Compartilhadas saiu.
+    expect(find.byKey(const ValueKey('oe-source')), findsNothing);
+
+    // Filtro "Tipo" (como o antigo atalho "Compartilhadas"): só
+    // compartilhadas, com os indicadores do grupo.
+    OtherEntriesView.requestedSource.value = OtherSource.shared;
     await tester.pumpAndSettle();
     expect(find.text('Apartamento'), findsNothing);
     expect(find.text('Conta de luz'), findsOneWidget);
@@ -972,24 +971,53 @@ void main() {
     expect(find.byKey(const ValueKey('oe-people')), findsNothing);
 
     // Só outras despesas.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('oe-source')),
-        matching: find.text('Outras despesas'),
-      ),
-    );
+    OtherEntriesView.requestedSource.value = OtherSource.other;
     await tester.pumpAndSettle();
     expect(find.text('Apartamento'), findsOneWidget);
     expect(find.text('Conta de luz'), findsNothing);
 
-    // Mês a mês com período da Projeção e agrupado por categoria.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey('oe-source')),
-        matching: find.text('Todas'),
-      ),
-    );
+    // Volta a mostrar as duas (limpa os filtros).
+    await tester.tap(find.byKey(const ValueKey('oe-filters')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-filters-clear')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-filters-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('Apartamento'), findsOneWidget);
+    expect(find.text('Conta de luz'), findsOneWidget);
+
+    // Padrão com compartilhadas: Tipo › Cartão/conta.
+    expect(find.text('Agrupar: Tipo › Cartão/conta'), findsOneWidget);
+
+    // Só Tipo: um cabeçalho por tipo, com subtotal; recolhe.
+    await tester.tap(find.byKey(const ValueKey('oe-group-by')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-group-by-payWith')).first);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Agrupar: Tipo'), findsOneWidget);
+    final sharedGroup = find.byKey(
+      ValueKey('oe-group-/${OtherSource.shared.index}'),
+    );
+    expect(sharedGroup, findsOneWidget);
+    expect(
+      find.byKey(ValueKey('oe-group-/${OtherSource.other.index}')),
+      findsOneWidget,
+    );
+    await tester.tap(sharedGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('Conta de luz'), findsNothing);
+    expect(find.text('Apartamento'), findsOneWidget);
+    await tester.tap(sharedGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('Conta de luz'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('oe-group-by')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-group-by-clear')).first);
+    await tester.pumpAndSettle();
+
+    // Mês a mês com período da Projeção e agrupado por categoria.
     await tester.tap(find.byKey(const ValueKey('oe-view')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('oe-view-sheet')));
@@ -1009,6 +1037,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Luz e água'), findsOneWidget);
     expect(find.text('Outras despesas'), findsWidgets);
+
+    // Mês a mês com os níveis do "Agrupar por": linhas por Tipo.
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-sheet-group-entry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-group-by')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('oe-group-by-source')).first);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('TIPO'), findsOneWidget);
+    expect(find.text('Compartilhadas'), findsWidgets);
+    expect(find.text('LANÇAMENTO'), findsNothing);
     sc.dispose();
   });
 

@@ -6,6 +6,7 @@ import '../../../domain/models/entities.dart';
 import '../../../domain/models/other_entry.dart';
 import '../../../domain/models/shared.dart';
 
+import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 
 /// De onde vem uma linha da tela "Outras despesas".
@@ -363,6 +364,92 @@ class OtherRowValues {
       myPart: e.amount - s.assigned,
       status: e.status(me),
     );
+  }
+}
+
+/// Níveis de agrupamento da grade de "Outras despesas" (tabela dinâmica):
+/// o usuário escolhe quais e em que ordem; cada nível mostra subtotais.
+enum OtherGroupBy {
+  source('Tipo', Icons.category_outlined),
+  payWith('Cartão/conta', Icons.credit_card),
+  category('Categoria', Icons.label_outline),
+  group('Grupo', Icons.groups_outlined),
+  month('Mês', Icons.calendar_month_outlined),
+  status('Situação', Icons.flag_outlined);
+
+  final String label;
+  final IconData icon;
+  const OtherGroupBy(this.label, this.icon);
+}
+
+/// Cartão ou conta de onde saiu o dinheiro: nas compartilhadas que eu
+/// paguei, o cartão/conta do lançamento de origem; pagas por outra pessoa,
+/// "Pago por ..."; sem nada, o cartão do grupo, se houver. Devolve
+/// (chave, nome).
+(String, String) otherPayWithOf(
+  OtherEntry e,
+  OtherExtras x,
+  FinanceController fc,
+  SharedController? sc,
+) {
+  final meta = x.meta(e);
+  if (meta == null) {
+    final card = fc.data.cardById[e.cardId];
+    if (card != null) return ('k:${card.id}', card.name);
+    final acc = fc.data.accountById[e.accountId];
+    if (acc != null) return ('c:${acc.id}', acc.name);
+    return ('-', 'Sem cartão/conta');
+  }
+  if (sc == null) return ('-', 'Sem cartão/conta');
+  final w = sc.paidWith(meta.expense);
+  final card = fc.data.cardById[w?.cardId];
+  if (card != null) return ('k:${card.id}', card.name);
+  final acc = fc.data.accountById[w?.accountId];
+  if (acc != null) return ('c:${acc.id}', acc.name);
+  if (!meta.iPaid) {
+    return ('p:${meta.expense.ownerId}', 'Pago por ${meta.payerName}');
+  }
+  final gc = sc.groupCard(meta.expense.groupId);
+  if (gc != null) return ('k:${gc.id}', gc.name);
+  return ('-', 'Sem cartão/conta');
+}
+
+/// Categoria: a do grupo nas compartilhadas; as outras ficam na escolhida
+/// ou em "Outras despesas" (ou "Outras receitas").
+String otherCategoryOf(OtherEntry e, OtherExtras x, FinanceController fc) =>
+    x.meta(e)?.expense.categoryName ??
+    fc.data.categoryById[e.categoryId]?.name ??
+    (e.type == TransactionType.income ? 'Outras receitas' : 'Outras despesas');
+
+/// Chave e nome do grupo de [e] no nível [by] (a chave ordena os grupos).
+(String, String) otherGroupKeyOf(
+  OtherGroupBy by,
+  OtherEntry e,
+  OtherExtras x,
+  FinanceController fc,
+  SharedController? sc,
+  PayStatus? status,
+) {
+  switch (by) {
+    case OtherGroupBy.source:
+      final s = x.sourceOf(e);
+      return ('${s.index}', s.label);
+    case OtherGroupBy.payWith:
+      final (k, name) = otherPayWithOf(e, x, fc, sc);
+      // "Sem cartão/conta" por último.
+      return (k == '-' ? '~' : name.toLowerCase(), name);
+    case OtherGroupBy.category:
+      final name = otherCategoryOf(e, x, fc);
+      return (name.toLowerCase(), name);
+    case OtherGroupBy.group:
+      final g = x.meta(e)?.groupName;
+      return g == null ? ('~', 'Sem grupo') : (g.toLowerCase(), g);
+    case OtherGroupBy.month:
+      return (e.month.key, e.month.shortLabel);
+    case OtherGroupBy.status:
+      return status == null
+          ? ('~', 'Sem divisão')
+          : ('${status.index}', status.label);
   }
 }
 

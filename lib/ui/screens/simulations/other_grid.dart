@@ -111,6 +111,10 @@ class OtherGrid extends StatefulWidget {
 
   /// Mostra a coluna "Tipo" (Outra despesa / Compartilhada).
   final bool showSource;
+
+  /// Níveis de agrupamento, na ordem (vazio = lista simples). Cada nível
+  /// vira uma linha de cabeçalho com subtotais que recolhe ao toque.
+  final List<OtherGroupBy> groupBy;
   const OtherGrid({
     super.key,
     required this.entries,
@@ -118,6 +122,7 @@ class OtherGrid extends StatefulWidget {
     required this.onOpen,
     this.extras = OtherExtras.none,
     this.showSource = false,
+    this.groupBy = const [],
   });
 
   @override
@@ -130,6 +135,15 @@ class _OtherGridState extends State<OtherGrid> {
 
   /// Lançamentos com os valores por pessoa abertos na própria grade.
   final expanded = <String>{};
+
+  /// Grupos recolhidos (caminho dos níveis, ex.: "k:nubank/1").
+  final collapsed = <String>{};
+
+  void _toggleGroup(String path) => setState(
+    () => collapsed.contains(path)
+        ? collapsed.remove(path)
+        : collapsed.add(path),
+  );
 
   void _toggle(String id) => setState(
     () => expanded.contains(id) ? expanded.remove(id) : expanded.add(id),
@@ -192,6 +206,7 @@ class _OtherGridState extends State<OtherGrid> {
     }.join(', ');
     final rows = [for (final e in widget.entries) _Row(e, me, x)]
       ..sort((a, b) => _cmp(a, b, people));
+    final sc = widget.groupBy.isEmpty ? null : sharedControllerOf(context);
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth - 2;
@@ -199,8 +214,10 @@ class _OtherGridState extends State<OtherGrid> {
         final layout = compact
             ? null
             : _Layout.of(width, _cols, split: x.shared.isNotEmpty);
-        final body = <Widget>[
-          for (final (i, r) in rows.indexed) ...[
+        var zebra = 0;
+        List<Widget> lines(_Row r) {
+          final i = zebra++;
+          return [
             layout == null
                 ? _CompactRow(
                     r: r,
@@ -229,7 +246,43 @@ class _OtherGridState extends State<OtherGrid> {
                 width: layout?.totalWidth,
                 onOpen: () => widget.onOpen(r.e),
               ),
-          ],
+          ];
+        }
+
+        // Tabela dinâmica: um cabeçalho com subtotais por grupo, nível a
+        // nível; as linhas mantêm a ordenação escolhida dentro do grupo.
+        List<Widget> grouped(List<_Row> rs, int depth, String path) {
+          if (depth >= widget.groupBy.length) {
+            return [for (final r in rs) ...lines(r)];
+          }
+          final by = widget.groupBy[depth];
+          final groups = <String, (String, List<_Row>)>{};
+          for (final r in rs) {
+            final (k, label) = otherGroupKeyOf(by, r.e, x, fc, sc, r.status);
+            (groups[k] ??= (label, <_Row>[])).$2.add(r);
+          }
+          final keys = groups.keys.toList()..sort();
+          return [
+            for (final k in keys) ...[
+              _GroupHeader(
+                path: '$path/$k',
+                by: by,
+                label: groups[k]!.$1,
+                depth: depth,
+                rows: groups[k]!.$2,
+                layout: layout,
+                isIncome: widget.isIncome,
+                collapsed: collapsed.contains('$path/$k'),
+                onToggle: () => _toggleGroup('$path/$k'),
+              ),
+              if (!collapsed.contains('$path/$k'))
+                ...grouped(groups[k]!.$2, depth + 1, '$path/$k'),
+            ],
+          ];
+        }
+
+        final body = <Widget>[
+          ...grouped(rows, 0, ''),
           _Footer(rows: rows, layout: layout, isIncome: widget.isIncome),
         ];
         return GridPanel(
@@ -723,6 +776,143 @@ class _Footer extends StatelessWidget {
           for (final (c, w) in l.cells) SizedBox(width: w, child: cell(c)),
           const SizedBox(width: _Layout.actionW),
         ],
+      ),
+    );
+  }
+}
+
+/// Cabeçalho de um grupo da tabela dinâmica: nome, quantidade e subtotais
+/// alinhados às colunas de valor; toque recolhe/abre.
+class _GroupHeader extends StatelessWidget {
+  final String path;
+  final OtherGroupBy by;
+  final String label;
+  final int depth;
+  final List<_Row> rows;
+  final _Layout? layout;
+  final bool isIncome;
+  final bool collapsed;
+  final VoidCallback onToggle;
+  const _GroupHeader({
+    required this.path,
+    required this.by,
+    required this.label,
+    required this.depth,
+    required this.rows,
+    required this.layout,
+    required this.isIncome,
+    required this.collapsed,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = GridPalette.of(context);
+    final live = rows.where((r) => !r.e.isDeleted).toList();
+    int sum(int Function(_Row) f) => live.fold(0, (a, r) => a + f(r));
+    final total = sum((r) => r.e.amount);
+    final small = context.text.bodySmall?.copyWith(fontWeight: FontWeight.w700);
+    final strong = context.text.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+      color: p.neon,
+    );
+    final title = Row(
+      children: [
+        SizedBox(width: 6 + depth * 18.0),
+        Icon(
+          collapsed ? Icons.chevron_right : Icons.expand_more,
+          size: 18,
+          color: p.neon,
+        ),
+        const SizedBox(width: 4),
+        Icon(by.icon, size: 15, color: context.fin.subtle),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.text.labelLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '${live.length}',
+          style: context.text.labelSmall?.copyWith(color: context.fin.subtle),
+        ),
+      ],
+    );
+    // Níveis mais externos com fundo mais forte.
+    final tint = (0.10 - depth * 0.03).clamp(0.03, 0.10).toDouble();
+    final decoration = BoxDecoration(
+      color: p.neon.withValues(alpha: tint),
+      border: Border(bottom: BorderSide(color: p.line)),
+    );
+    final l = layout;
+    Widget content;
+    if (l == null) {
+      content = Padding(
+        padding: const EdgeInsets.fromLTRB(0, 8, 16, 8),
+        child: Row(
+          children: [
+            Expanded(child: title),
+            Text(fmtCents(total), style: strong),
+          ],
+        ),
+      );
+    } else {
+      // O nome ocupa as colunas até "Valor"; os subtotais ficam embaixo das
+      // colunas de valor.
+      var lead = _Layout.stripeW;
+      final rest = <(OtherCol, double)>[];
+      for (final (c, w) in l.cells) {
+        if (rest.isEmpty && c != OtherCol.amount) {
+          lead += w;
+        } else {
+          rest.add((c, w));
+        }
+      }
+      Widget money(int v) =>
+          v == 0 ? const SizedBox.shrink() : Text(fmtCents(v), style: small);
+      Widget cell(OtherCol c) => switch (c) {
+        OtherCol.amount => GridCell(
+          right: true,
+          child: Text(fmtCents(total), style: strong),
+        ),
+        OtherCol.assigned => GridCell(
+          right: true,
+          child: money(sum((r) => r.assigned)),
+        ),
+        OtherCol.received => GridCell(
+          right: true,
+          child: money(sum((r) => r.received)),
+        ),
+        OtherCol.outstanding => GridCell(
+          right: true,
+          child: money(sum((r) => r.outstanding)),
+        ),
+        _ => const SizedBox.shrink(),
+      };
+      content = SizedBox(
+        height: 38,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: lead, child: title),
+            for (final (c, w) in rest) SizedBox(width: w, child: cell(c)),
+            const SizedBox(width: _Layout.actionW),
+          ],
+        ),
+      );
+    }
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        key: ValueKey('oe-group-$path'),
+        onTap: onToggle,
+        child: Container(decoration: decoration, child: content),
       ),
     );
   }

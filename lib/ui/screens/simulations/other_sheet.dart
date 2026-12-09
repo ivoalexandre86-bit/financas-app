@@ -7,7 +7,6 @@ import '../../../core/dates.dart';
 import '../../../core/money.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/other_entry.dart';
-import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../appearance.dart';
@@ -38,6 +37,11 @@ class OtherSheet extends StatefulWidget {
 
   /// Abre um lançamento; padrão: a tela da outra despesa.
   final ValueChanged<OtherEntry>? onOpen;
+
+  /// Níveis escolhidos em "Agrupar por" (tabela dinâmica). Sozinhos, o 1º
+  /// vira a linha e os outros as colunas seguintes; por pessoa ou por
+  /// categoria, entram depois da pessoa/categoria.
+  final List<OtherGroupBy> groupBy;
   const OtherSheet({
     super.key,
     required this.entries,
@@ -46,6 +50,7 @@ class OtherSheet extends StatefulWidget {
     this.byCategory = false,
     this.extras = OtherExtras.none,
     this.onOpen,
+    this.groupBy = const [],
   });
 
   @override
@@ -130,37 +135,60 @@ class _OtherSheetState extends State<OtherSheet> {
     OtherEntry e,
     FinanceController fc,
     SharedController? sc,
-  ) {
-    final meta = widget.extras.meta(e);
-    if (meta == null) {
-      final card = fc.data.cardById[e.cardId];
-      if (card != null) return ('k:${card.id}', card.name);
-      final acc = fc.data.accountById[e.accountId];
-      if (acc != null) return ('c:${acc.id}', acc.name);
-      return ('-', 'Sem cartão/conta');
-    }
-    if (sc == null) return ('-', 'Sem cartão/conta');
-    final w = sc.paidWith(meta.expense);
-    final card = fc.data.cardById[w?.cardId];
-    if (card != null) return ('k:${card.id}', card.name);
-    final acc = fc.data.accountById[w?.accountId];
-    if (acc != null) return ('c:${acc.id}', acc.name);
-    if (!meta.iPaid) {
-      return ('p:${meta.expense.ownerId}', 'Pago por ${meta.payerName}');
-    }
-    final gc = sc.groupCard(meta.expense.groupId);
-    if (gc != null) return ('k:${gc.id}', gc.name);
-    return ('-', 'Sem cartão/conta');
-  }
+  ) => otherPayWithOf(e, widget.extras, fc, sc);
 
   /// Categoria: a do grupo nas compartilhadas; as outras ficam em "Outras
   /// despesas" (ou "Outras receitas").
   String _categoryOf(OtherEntry e, FinanceController fc) =>
-      widget.extras.meta(e)?.expense.categoryName ??
-      fc.data.categoryById[e.categoryId]?.name ??
-      (e.type == TransactionType.income
-          ? 'Outras receitas'
-          : 'Outras despesas');
+      otherCategoryOf(e, widget.extras, fc);
+
+  /// Visão em níveis (cada nível aberto numa coluna própria).
+  bool get _multi =>
+      widget.byPerson || widget.byCategory || widget.groupBy.isNotEmpty;
+
+  /// Níveis abaixo da pessoa/categoria (ou abaixo do 1º nível escolhido).
+  List<OtherGroupBy> get _path {
+    final g = widget.groupBy;
+    if (widget.byCategory) {
+      final rest = g.where((x) => x != OtherGroupBy.category).toList();
+      return g.isEmpty ? const [OtherGroupBy.payWith] : rest;
+    }
+    if (widget.byPerson) {
+      return g.isEmpty
+          ? const [OtherGroupBy.payWith, OtherGroupBy.category]
+          : g;
+    }
+    return g.length > 1 ? g.sublist(1) : const [];
+  }
+
+  /// Chave e nome de [e] num nível. Cartão/conta e categoria mantêm as
+  /// chaves "a:" e "c:" (dão o botão de trocar ali mesmo na grade).
+  (String, String) _levelOf(
+    OtherGroupBy by,
+    OtherEntry e,
+    FinanceController fc,
+    SharedController? sc,
+  ) {
+    switch (by) {
+      case OtherGroupBy.payWith:
+        final (ak, al) = _accountOf(e, fc, sc);
+        return ('a:$ak', al);
+      case OtherGroupBy.category:
+        final cat = _categoryOf(e, fc);
+        return ('c:${SharedBudgetSync.foldName(cat)}', cat);
+      default:
+        final status = widget.extras.meta(e)?.status ?? e.status(fc.meIds);
+        final (k, label) = otherGroupKeyOf(
+          by,
+          e,
+          widget.extras,
+          fc,
+          sc,
+          status,
+        );
+        return ('g${by.name}:$k', label);
+    }
+  }
 
   List<SheetRow> _rows(FinanceController fc, SharedController? sc) {
     final live = widget.entries.where((e) => !e.isDeleted).toList();
@@ -176,14 +204,33 @@ class _OtherSheetState extends State<OtherSheet> {
         ? '~'
         : keyIds.putIfAbsent(who.keyOf(personId), () => personId);
     final rows = <String, SheetRow>{};
+    // Ordem das linhas do 1º nível escolhido (mês, tipo, situação...).
+    final order = <String, String>{};
+    List<(String, String)> path(OtherEntry e) => [
+      for (final by in _path) _levelOf(by, e, fc, sc),
+    ];
     if (widget.byCategory) {
-      // Categoria > Cartão/conta > Despesa > Compra.
+      // Categoria > níveis escolhidos (padrão: cartão/conta) > Despesa >
+      // Compra.
       for (final e in live) {
         final cat = _categoryOf(e, fc);
         final r = rows['cat:$cat'] ??= SheetRow('cat:$cat', cat, mine: true);
         r.add(e.month, e.amount, null, e);
-        final (ak, al) = _accountOf(e, fc, sc);
-        _addPath(r, [('a:$ak', al)], e, x, e.amount, null);
+        _addPath(r, path(e), e, x, e.amount, null);
+      }
+    } else if (!widget.byPerson && widget.groupBy.isNotEmpty) {
+      // 1º nível escolhido > os demais > Despesa > Compra.
+      final top = widget.groupBy.first;
+      for (final e in live) {
+        final (k, label) = _levelOf(top, e, fc, sc);
+        final r = rows[k] ??= SheetRow(k, label, mine: true);
+        r.add(e.month, e.amount, null, e);
+        if (top != OtherGroupBy.payWith && top != OtherGroupBy.category) {
+          order[k] = k;
+        } else {
+          order[k] = label.toLowerCase();
+        }
+        _addPath(r, path(e), e, x, e.amount, null);
       }
     } else if (widget.byPerson) {
       for (final e in live) {
@@ -199,17 +246,9 @@ class _OtherSheetState extends State<OtherSheet> {
             mine: who.isMe(k) || meIds.contains(s.personId) || k == '~',
           );
           r.add(e.month, s.owed, s.paid, e);
-          // Pessoa > Cartão/conta > Categoria > Despesa > Compra.
-          final (ak, al) = _accountOf(e, fc, sc);
-          final cat = _categoryOf(e, fc);
-          _addPath(
-            r,
-            [('a:$ak', al), ('c:${SharedBudgetSync.foldName(cat)}', cat)],
-            e,
-            x,
-            s.owed,
-            s.paid,
-          );
+          // Pessoa > níveis escolhidos (padrão: cartão/conta > categoria)
+          // > Despesa > Compra.
+          _addPath(r, path(e), e, x, s.owed, s.paid);
         }
       }
     } else {
@@ -244,13 +283,16 @@ class _OtherSheetState extends State<OtherSheet> {
       }
     }
     final list = rows.values.toList();
-    if (widget.byCategory || widget.byPerson) {
+    if (_multi) {
       for (final r in list) {
         _finish(r, x);
       }
     }
     if (widget.byCategory) {
       list.sort((a, b) => a.label.compareTo(b.label));
+    } else if (order.isNotEmpty) {
+      // Sem cartão/conta, sem grupo... (chave "~") por último.
+      list.sort((a, b) => order[a.key]!.compareTo(order[b.key]!));
     } else if (widget.byPerson) {
       // Quem é "eu" e "Sem divisão" ficam por último.
       list.sort((a, b) {
@@ -308,13 +350,17 @@ class _OtherSheetState extends State<OtherSheet> {
       return;
     }
     final n = r.children.length;
-    final kids = r.children.values.first;
-    final noun = kids.key.split('/').last.startsWith('a:')
-        ? (n == 1 ? 'cartão/conta' : 'cartões/contas')
-        : kids.key.split('/').last.startsWith('c:')
-        ? (n == 1 ? 'categoria' : 'categorias')
-        : (n == 1 ? 'despesa' : 'despesas');
-    r.detail ??= '$n $noun';
+    final seg = r.children.values.first.key.split('/').last;
+    final (one, many) = switch (seg) {
+      _ when seg.startsWith('a:') => ('cartão/conta', 'cartões/contas'),
+      _ when seg.startsWith('c:') => ('categoria', 'categorias'),
+      _ when seg.startsWith('gsource:') => ('tipo', 'tipos'),
+      _ when seg.startsWith('ggroup:') => ('grupo', 'grupos'),
+      _ when seg.startsWith('gmonth:') => ('mês', 'meses'),
+      _ when seg.startsWith('gstatus:') => ('situação', 'situações'),
+      _ => ('despesa', 'despesas'),
+    };
+    r.detail ??= '$n ${n == 1 ? one : many}';
   }
 
   /// Data da compra (compartilhada), o vencimento ou quando foi lançado.
@@ -389,7 +435,7 @@ class _OtherSheetState extends State<OtherSheet> {
   /// Abre/fecha [r]. Ao abrir (por pessoa/categoria), já abre todos os
   /// níveis de baixo (o 1º item de cada um fica na mesma linha).
   void _toggleRow(SheetRow r) {
-    final multi = widget.byPerson || widget.byCategory;
+    final multi = _multi;
     if (expanded.contains(r.key) || !multi) return _toggle(r.key);
     setState(() {
       void open(SheetRow x) {
@@ -405,7 +451,7 @@ class _OtherSheetState extends State<OtherSheet> {
   /// Depois de trocar cartão/conta ou categoria, o caminho das linhas muda
   /// e os níveis abertos sumiriam: reabre tudo de quem estava aberto.
   void _keepOpen(List<SheetRow> rows) {
-    if (!(widget.byPerson || widget.byCategory) || expanded.isEmpty) return;
+    if (!_multi || expanded.isEmpty) return;
     final present = <String>{};
     void walk(SheetRow x) {
       present.add(x.key);
@@ -493,7 +539,7 @@ class _OtherSheetState extends State<OtherSheet> {
     final allOpen =
         rows.isNotEmpty &&
         rows.every((r) => r.children.isEmpty || expanded.contains(r.key));
-    final multi = widget.byPerson || widget.byCategory;
+    final multi = _multi;
     List<SheetRow> kidsOf(SheetRow r, int depth) {
       var kids = r.children.values.toList();
       // Níveis abertos: só o que cai nos meses mostrados.
@@ -567,18 +613,20 @@ class _OtherSheetState extends State<OtherSheet> {
           final narrow = box.maxWidth < 640;
           // Por pessoa/categoria: cada nível aberto ganha uma coluna própria
           // (pessoa > cartão/conta > categoria > despesa > compra).
-          final multi = widget.byPerson || widget.byCategory;
-          final titles = widget.byPerson
-              ? const [
-                  'PESSOA',
-                  'CARTÃO/CONTA',
-                  'CATEGORIA',
+          final multi = _multi;
+          final titles = !multi
+              ? const ['LANÇAMENTO']
+              : [
+                  if (widget.byPerson)
+                    'PESSOA'
+                  else if (widget.byCategory)
+                    'CATEGORIA'
+                  else
+                    widget.groupBy.first.label.toUpperCase(),
+                  for (final g in _path) g.label.toUpperCase(),
                   'DESPESA',
                   'COMPRA',
-                ]
-              : widget.byCategory
-              ? const ['CATEGORIA', 'CARTÃO/CONTA', 'DESPESA', 'COMPRA']
-              : const ['LANÇAMENTO'];
+                ];
           final maxDepth = visible.fold(0, (a, v) {
             final d = v.$2 + v.$1.length - 1;
             return d > a ? d : a;

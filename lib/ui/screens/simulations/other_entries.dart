@@ -88,6 +88,20 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
   /// Grupos das despesas compartilhadas (vazio = todos).
   Set<String> groupIds = {};
 
+  /// Níveis de agrupamento da grade, na ordem escolhida (vazio = lista).
+  /// Padrão: Tipo › Cartão/conta (outras despesas do titular e, separadas,
+  /// as compartilhadas por cartão ou conta).
+  List<OtherGroupBy> groupBy = [];
+
+  /// Ainda sem escolha do usuário: com compartilhadas, vale [defaultGroupBy]
+  /// em "Por lançamento" (as outras despesas pelo valor do titular, sem
+  /// abrir por pessoa).
+  bool groupByDefault = true;
+  static const defaultGroupBy = [OtherGroupBy.source, OtherGroupBy.payWith];
+
+  /// [groupByDefault] valendo nesta montagem da tela (só com compartilhadas).
+  bool _defaultOn = false;
+
   /// Período da visão mês a mês, como na Projeção: 3/6/12/24 meses a partir
   /// do mês inicial, ou personalizado (preset nulo).
   int? sheetPreset = 12;
@@ -118,6 +132,7 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     'byCategory': sheetByCategory,
     'sources': FilterJson.enums(sources),
     'groups': FilterJson.ids(groupIds),
+    if (!groupByDefault) 'groupBy': [for (final g in groupBy) g.name],
     'sheetPreset': sheetPreset,
     'sheetFrom': sheetRange.from.key,
     'sheetTo': sheetRange.to.key,
@@ -147,6 +162,12 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     sheetByCategory = j['byCategory'] as bool? ?? false;
     sources = FilterJson.enumsOrOne(OtherSource.values, j['sources']);
     groupIds = FilterJson.idsOrOne(j['groups'], null);
+    final gb = j['groupBy'];
+    groupByDefault = gb is! List;
+    groupBy = [
+      if (gb is List)
+        for (final n in gb) ?FilterJson.enumOrNull(OtherGroupBy.values, n),
+    ].toSet().toList();
     final from = j['sheetFrom'], to = j['sheetTo'];
     if (from is String && to is String) {
       try {
@@ -359,6 +380,18 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     final account = fc.otherAccount;
     final groups = withShared ? sc.state.groups : const <ShareGroup>[];
     final invites = withShared ? sc.state.invites.length : 0;
+
+    // Níveis do "Agrupar por" que valem aqui (Tipo e Grupo só com
+    // compartilhadas).
+    _defaultOn = groupByDefault && sc != null;
+    final groupLevels = _defaultOn
+        ? defaultGroupBy
+        : [
+            for (final g in groupBy)
+              if (sc != null ||
+                  (g != OtherGroupBy.source && g != OtherGroupBy.group))
+                g,
+          ];
 
     void open(OtherEntry e) {
       final meta = extras.meta(e);
@@ -662,52 +695,15 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
               children: actions,
             ),
           ),
-        // Escopo (Todas / Outras despesas / Compartilhadas) e contexto.
+        // Uma grade só (outras despesas e compartilhadas juntas): o "Tipo"
+        // fica no filtro e como nível de agrupamento; ao lado, o contexto.
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (sc != null)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SegmentedButton<OtherSource?>(
-                  key: const ValueKey('oe-source'),
-                  segments: [
-                    ButtonSegment(
-                      value: null,
-                      icon: phone ? null : const Icon(Icons.select_all),
-                      label: const Text('Todas'),
-                    ),
-                    for (final s in OtherSource.values)
-                      ButtonSegment(
-                        value: s,
-                        icon: phone ? null : Icon(s.icon),
-                        label: s == OtherSource.shared && invites > 0
-                            ? Badge(
-                                label: Text('$invites'),
-                                offset: const Offset(12, -6),
-                                child: Text(s.label),
-                              )
-                            : Text(s.label),
-                      ),
-                  ],
-                  selected: {sources.length == 1 ? sources.first : null},
-                  showSelectedIcon: false,
-                  style: phone
-                      ? const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                        )
-                      : null,
-                  onSelectionChanged: (v) => setFilters(
-                    () => sources = v.first == null ? {} : {v.first!},
-                  ),
-                ),
-              ),
+            _groupByButton(sc != null),
             Wrap(
               spacing: 8,
               runSpacing: 4,
@@ -806,9 +802,10 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
           OtherSheet(
             entries: list,
             months: _sheetMonths(),
-            byPerson: sheetByPerson,
-            byCategory: sheetByCategory && !isIncome,
+            byPerson: sheetByPerson && !_defaultOn,
+            byCategory: sheetByCategory && !isIncome && !_defaultOn,
             extras: extras,
+            groupBy: groupLevels,
             onOpen: open,
           )
         else
@@ -817,9 +814,69 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
             isIncome: isIncome,
             extras: extras,
             showSource: sc != null,
+            groupBy: groupLevels,
             onOpen: open,
           ),
       ],
+    );
+  }
+
+  /// "Agrupar por": níveis da tabela dinâmica, na ordem em que foram
+  /// marcados. Tipo e Grupo só fazem sentido com compartilhadas.
+  Widget _groupByButton(bool withShared) {
+    final options = [
+      for (final g in OtherGroupBy.values)
+        if (withShared ||
+            (g != OtherGroupBy.source && g != OtherGroupBy.group))
+          g,
+    ];
+    final current = _defaultOn
+        ? [...defaultGroupBy]
+        : groupBy.where(options.contains).toList();
+    void toggle(OtherGroupBy g) => setFilters(() {
+      groupByDefault = false;
+      groupBy = current.contains(g)
+          ? (current..remove(g))
+          : [...current, g];
+    });
+    return MenuAnchor(
+      menuChildren: [
+        for (final g in options)
+          CheckboxMenuButton(
+            key: ValueKey('oe-group-by-${g.name}'),
+            value: current.contains(g),
+            closeOnActivate: false,
+            onChanged: (_) => toggle(g),
+            child: Text(
+              current.contains(g)
+                  ? '${current.indexOf(g) + 1}. ${g.label}'
+                  : g.label,
+            ),
+          ),
+        if (current.isNotEmpty) ...[
+          const Divider(height: 1),
+          MenuItemButton(
+            key: const ValueKey('oe-group-by-clear'),
+            leadingIcon: const Icon(Icons.clear, size: 18),
+            onPressed: () => setFilters(() {
+              groupByDefault = false;
+              groupBy = [];
+            }),
+            child: const Text('Sem agrupamento'),
+          ),
+        ],
+      ],
+      builder: (context, ctl, _) => ActionChip(
+        key: const ValueKey('oe-group-by'),
+        tooltip: 'Agrupar a grade em níveis, com subtotais',
+        avatar: const Icon(Icons.account_tree_outlined, size: 16),
+        label: Text(
+          current.isEmpty
+              ? 'Agrupar por…'
+              : 'Agrupar: ${current.map((g) => g.label).join(' › ')}',
+        ),
+        onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
+      ),
     );
   }
 
@@ -1061,7 +1118,9 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
     String rangeLabel,
     Map<String, String> periodOptions,
   ) {
-    final group = sheetByCategory && !isIncome
+    final group = _defaultOn
+        ? 'entry'
+        : sheetByCategory && !isIncome
         ? 'category'
         : sheetByPerson
         ? 'person'
@@ -1118,6 +1177,11 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                   'oe-sheet-group-$g',
                   groupLabels[g]!,
                   () => setFilters(() {
+                    // Pessoa/categoria saem do agrupamento padrão.
+                    if (_defaultOn && g != 'entry') {
+                      groupByDefault = false;
+                      groupBy = [];
+                    }
                     sheetByPerson = g == 'person';
                     sheetByCategory = g == 'category';
                   }),
