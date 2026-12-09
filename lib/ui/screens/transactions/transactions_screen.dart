@@ -1018,6 +1018,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                         _columns(fc)
                             .showingIf(GridColumn.holder, fc.data.hasDependents)
                             .showingIf(
+                              GridColumn.mine,
+                              e.budgetShares.isNotEmpty,
+                            )
+                            .showingIf(
                               GridColumn.split,
                               hasOwnSharedExpenses(watchShared(context)),
                             ),
@@ -1161,6 +1165,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       GridColumn.description => text((c) => c.desc, a, b),
       GridColumn.notes => text((c) => c.notes, a, b),
       GridColumn.amount => _amount(a).cents.compareTo(_amount(b).cents),
+      GridColumn.mine => _mine(e, a).cents.compareTo(_mine(e, b).cents),
       GridColumn.status => _statusRank(e, a).compareTo(_statusRank(e, b)),
       GridColumn.kind => _originOf(a).label.compareTo(_originOf(b).label),
       GridColumn.holder => _holderOf(e, a).compareTo(_holderOf(e, b)),
@@ -1220,6 +1225,38 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     _TxEntry(:final tx) =>
       tx.cardId != null ? e.invoiceOf(tx)?.dueDate : tx.shownDueDate,
   };
+
+  /// Parte do titular com sinal ([GridColumn.mine]).
+  static Money _mine(FinancialEngine e, _Entry it) => switch (it) {
+    _InvoiceEntry(:final invoice, :final slice) => -e.invoiceBudgetPart(
+      invoice,
+      slice,
+    ),
+    _TxEntry(:final tx, :final amount) =>
+      tx.isTransfer
+          ? Money.zero
+          : tx.type == TransactionType.expense
+          ? -e.budgetPart(tx, amount)
+          : e.budgetPart(tx, amount),
+  };
+
+  /// Célula da parte do titular: igual ao valor cheio fica apagada.
+  static Widget _mineCell(BuildContext context, Money mine, Money full) =>
+      GridCell(
+        right: true,
+        child: MoneyText(
+          mine,
+          showPlus: mine.isPositive,
+          color: mine.isPositive
+              ? context.fin.positive
+              : mine == full
+              ? context.fin.subtle
+              : null,
+          style: context.text.bodyMedium?.copyWith(
+            fontWeight: mine == full ? FontWeight.w400 : FontWeight.w700,
+          ),
+        ),
+      );
 
   /// Valor com sinal: receitas positivas, despesas negativas.
   static Money _amount(_Entry it) => switch (it) {
@@ -1764,6 +1801,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         onSubmit: (v) => save(tx.copyWith(amount: Money.tryEval(v))),
         display: Opacity(opacity: completed ? 1 : 0.8, child: money),
       ),
+      GridColumn.mine =>
+        tx.isTransfer
+            ? GridCell(child: Text('—', style: subtle))
+            : _mineCell(context, _mine(e, it), _amount(it)),
       GridColumn.status => GridCell(child: status),
       GridColumn.kind => GridCell(child: EntryOriginLabel(EntryOrigin.of(tx))),
       GridColumn.holder =>
@@ -1982,6 +2023,11 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         right: true,
         background: p.valueBg,
         child: money,
+      ),
+      GridColumn.mine => _mineCell(
+        context,
+        _mine(context.read<FinanceController>().engine, it),
+        _amount(it),
       ),
       GridColumn.status => GridCell(child: status),
       GridColumn.kind => const GridCell(

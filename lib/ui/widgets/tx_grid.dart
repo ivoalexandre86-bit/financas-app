@@ -107,6 +107,10 @@ enum GridColumn {
   description('Descrição', 300, 120),
   notes('Observações', 220, 90),
   amount('Valor', 136, 96, right: true),
+
+  /// Parte do titular da conta (o que conta no orçamento dele): difere do
+  /// valor nas despesas compartilhadas e nos cartões do grupo.
+  mine('Valor titular', 136, 96, right: true),
   status('Status', 116, 96),
   holder('Quem usou', 120, 80),
 

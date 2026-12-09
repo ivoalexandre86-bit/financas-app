@@ -263,11 +263,12 @@ void main() {
 
     // Tela estreita: colunas de texto encolhem antes de rolar.
     // (sem dependentes a coluna "Quem usou" fica oculta, e sem
-    // compartilhadas a "Divisão" também, como nas telas)
+    // compartilhadas a "Divisão" e o "Valor titular" também, como nas telas)
     final l = GridLayout.of(
       1000,
       GridColumnsConfig.standard
           .showingIf(GridColumn.holder, false)
+          .showingIf(GridColumn.mine, false)
           .showingIf(GridColumn.split, false),
     );
     expect(l.totalWidth, closeTo(1000, 0.01));

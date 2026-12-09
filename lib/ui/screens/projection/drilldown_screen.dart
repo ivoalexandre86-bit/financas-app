@@ -589,7 +589,8 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
           box.maxWidth - 2 * pad - 2,
           _columns(fc)
               .showingIf(GridColumn.holder, fc.data.hasDependents)
-              .showingIf(GridColumn.split, split),
+              .showingIf(GridColumn.split, split)
+              .showingIf(GridColumn.mine, false),
         );
         _lastLayout = layout;
         final list = ListView.builder(
