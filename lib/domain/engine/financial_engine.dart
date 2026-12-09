@@ -450,8 +450,42 @@ class FinancialEngine {
   /// minha parte". Saldos, faturas e listas continuam com o valor cheio.
   final Map<String, (int, int)> budgetShares;
 
-  FinancialEngine(this.data, {DateTime? today, this.budgetShares = const {}})
-    : today = Dates.dateOnly(today ?? DateTime.now());
+  /// Cartões vinculados a um grupo de despesas compartilhadas: ficam à
+  /// parte do orçamento do titular, que conta só a parte dele nas compras
+  /// ([budgetShares]).
+  final Set<String> sharedCardIds;
+
+  FinancialEngine(
+    this.data, {
+    DateTime? today,
+    this.budgetShares = const {},
+    this.sharedCardIds = const {},
+  }) : today = Dates.dateOnly(today ?? DateTime.now());
+
+  /// [cardId] é cartão de grupo compartilhado ([sharedCardIds]).
+  bool isSharedCard(String? cardId) =>
+      cardId != null && sharedCardIds.contains(cardId);
+
+  /// Valor de [v] (de [t]) que conta no orçamento do titular.
+  Money budgetPart(FinTransaction t, Money v) => _budgetPart(t, v);
+
+  /// Parte da fatura [inv] (na parcela [slice]) que conta no orçamento do
+  /// titular: a soma da parte dele em cada compra.
+  Money invoiceBudgetPart(Invoice inv, InvoiceSlice slice) {
+    // Tira do valor da parcela só a parte dos outros em cada compra (o que
+    // não é compra, como ajustes, fica como está).
+    var others = Money.zero;
+    for (final tx in inv.transactions) {
+      if (budgetShareOf(tx) == null) continue;
+      for (final sh in inv.shares[tx.id] ?? const <TxShare>[]) {
+        if (identical(sh.slice, slice) ||
+            (sh.month == slice.month && sh.date == slice.date)) {
+          others += sh.amount - _budgetPart(tx, sh.amount);
+        }
+      }
+    }
+    return slice.amount - others;
+  }
 
   /// Chaves de [budgetShares]: `t:<id>` para um lançamento e
   /// `o:<regra>|<data>` para a ocorrência de uma recorrência (vale para a

@@ -390,13 +390,47 @@ class FinanceController extends ChangeNotifier {
   void _set(FinanceData d) {
     data = d;
     _budgetShares = _sharesFor(d, _lastShared);
-    engine = FinancialEngine(d, budgetShares: _budgetShares);
+    engine = FinancialEngine(
+      d,
+      budgetShares: _budgetShares,
+      sharedCardIds: _sharedCardIdsOf(d),
+    );
   }
 
-  static Map<String, (int, int)> _sharesFor(FinanceData d, SharedState? s) =>
-      s != null && d.settings.sharedBudgetMode == SharedBudgetMode.mine
-      ? SharedBudgetSync.budgetShares(state: s, rules: d.recurringRules)
-      : const {};
+  /// Cartões vinculados a algum grupo compartilhado.
+  static Set<String> _sharedCardIdsOf(FinanceData d) => {
+    ...d.settings.sharedGroupCards.values,
+    for (final l in d.settings.sharedGroupMoreCards.values) ...l,
+  };
+
+  /// Partes do orçamento (ver [FinancialEngine.budgetShares]). Em "Só a
+  /// minha parte" valem para todas as compartilhadas que eu paguei; em
+  /// "Total", só para as compras dos cartões do grupo, que ficam sempre à
+  /// parte do orçamento do titular.
+  static Map<String, (int, int)> _sharesFor(FinanceData d, SharedState? s) {
+    if (s == null) return const {};
+    final all = SharedBudgetSync.budgetShares(
+      state: s,
+      rules: d.recurringRules,
+    );
+    if (d.settings.sharedBudgetMode == SharedBudgetMode.mine) return all;
+    final cards = _sharedCardIdsOf(d);
+    if (cards.isEmpty || all.isEmpty) return const {};
+    final txCard = {for (final t in d.transactions) t.id: t.cardId};
+    bool onCard(String key) {
+      if (key.startsWith('t:')) return cards.contains(txCard[key.substring(2)]);
+      if (key.startsWith('o:')) {
+        final id = key.substring(2, key.indexOf('|'));
+        return cards.contains(d.ruleById[id]?.cardId);
+      }
+      return false;
+    }
+
+    return {
+      for (final e in all.entries)
+        if (onCard(e.key)) e.key: e.value,
+    };
+  }
 
   /// Ver [FinancialEngine.budgetShares]: preenchido por [applyShared]
   /// quando as compartilhadas entram só pela minha parte.
@@ -2973,7 +3007,11 @@ class FinanceController extends ChangeNotifier {
     var changed = false;
     if (!_sameShares(shares, _budgetShares)) {
       _budgetShares = shares;
-      engine = FinancialEngine(data, budgetShares: shares);
+      engine = FinancialEngine(
+        data,
+        budgetShares: shares,
+        sharedCardIds: _sharedCardIdsOf(data),
+      );
       changed = true;
       notifyListeners();
     }

@@ -719,11 +719,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     var inc = Money.zero, exp = Money.zero;
     var incOpen = Money.zero, expOpen = Money.zero;
     // A fatura conta uma única vez; as compras dentro dela não são somadas
-    // de novo (na lista agrupada elas nem aparecem).
+    // de novo (na lista agrupada elas nem aparecem). Os totais são do
+    // orçamento do titular: nas despesas compartilhadas e nos cartões do
+    // grupo entra só a parte dele.
     for (final it in items) {
       switch (it) {
-        case _TxEntry(:final tx, :final amount):
+        case _TxEntry(:final tx, amount: final full):
           if (tx.status == TransactionStatus.cancelled) continue;
+          final amount = e.budgetPart(tx, full);
           final open = tx.status != TransactionStatus.completed;
           if (tx.type == TransactionType.income) {
             inc += amount;
@@ -733,9 +736,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             exp += amount;
             if (open) expOpen += amount;
           }
-        case _InvoiceEntry(:final slice):
-          exp += slice.amount;
-          if (!slice.settled) expOpen += slice.amount;
+        case _InvoiceEntry(:final invoice, :final slice):
+          final part = e.budgetShares.isEmpty
+              ? slice.amount
+              : e.invoiceBudgetPart(invoice, slice);
+          exp += part;
+          if (!slice.settled) expOpen += part;
       }
     }
 
