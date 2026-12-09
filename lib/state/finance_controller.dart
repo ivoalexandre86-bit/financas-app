@@ -994,6 +994,24 @@ class FinanceController extends ChangeNotifier {
     ]);
   }
 
+  /// Versão em vigor da série de [r]: a mais recente que não foi substituída
+  /// por outra (segue `previousRuleId` para a frente). Com versões em
+  /// paralelo, fica a que começou por último.
+  RecurringRule currentRuleVersion(RecurringRule r) {
+    final rules = data.recurringRules;
+    var cur = data.ruleById[r.id] ?? r;
+    final seen = <String>{cur.id};
+    while (true) {
+      final next = rules.where((x) => x.previousRuleId == cur.id).toList()
+        ..sort((a, b) {
+          final c = b.startDate.compareTo(a.startDate);
+          return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+        });
+      if (next.isEmpty || !seen.add(next.first.id)) return cur;
+      cur = next.first;
+    }
+  }
+
   /// Atualiza uma regra respeitando o histórico:
   /// * Se a regra ainda não começou, é alterada diretamente.
   /// * Caso contrário, a regra atual é encerrada ontem e uma nova regra
@@ -1008,9 +1026,31 @@ class FinanceController extends ChangeNotifier {
   ) async {
     final today = engine.today;
     final ops = <WriteOp>[];
+    // Editar uma versão antiga (já substituída por outra) vale para a versão
+    // atual da série. Sem isso, cada edição a partir da versão antiga criava
+    // mais uma versão em paralelo e reabria a antiga: lançamentos em dobro.
+    final current = currentRuleVersion(old);
+    if (current.id != old.id) {
+      updated = updated.copyWith(
+        id: current.id,
+        startDate: current.startDate,
+        previousRuleId: current.previousRuleId,
+        endDate: updated.endDate == old.endDate
+            ? current.endDate
+            : updated.endDate,
+        dayOfMonth: current.dayOfMonth,
+      );
+      old = current;
+    }
     RecurringRule target;
-    if (!old.startDate.isBefore(today)) {
-      target = updated;
+    final oldEnd = old.endDate;
+    final alreadyEnded =
+        oldEnd != null &&
+        oldEnd.isBefore(today.subtract(const Duration(days: 1)));
+    if (!old.startDate.isBefore(today) || alreadyEnded) {
+      // Ainda não começou, ou já terminou: muda a própria versão (sem reabrir
+      // uma série encerrada).
+      target = updated.copyWith(id: old.id);
       ops.add(
         WriteOp.put(Coll.recurringTransactions, target.id, target.toJson()),
       );

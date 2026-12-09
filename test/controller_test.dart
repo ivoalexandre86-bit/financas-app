@@ -121,6 +121,60 @@ void main() {
     expect(next.every((t) => t.amount == const Money(6590)), isTrue);
   });
 
+  test('editar de novo a versão antiga não cria recorrências em paralelo',
+      () async {
+    final rule = RecurringRule(
+      id: 'r',
+      type: TransactionType.expense,
+      amount: const Money(40200),
+      description: 'Celesc',
+      accountId: 'a',
+      startDate: Dates.addMonths(today, -3),
+    );
+    await fc.createRule(rule);
+    // A tela ainda segura a versão original (já substituída) e edita três
+    // vezes, como aconteceu com a Celesc.
+    for (final v in [41000, 42000, 43000]) {
+      await fc.updateRule(
+        rule,
+        rule.copyWith(amount: Money(v)),
+        RuleEditScope.futureOnly,
+      );
+    }
+    bool open(RecurringRule r) =>
+        r.endDate == null || !r.endDate!.isBefore(today);
+    final active = fc.data.recurringRules.where(open).toList();
+    expect(active.length, 1);
+    expect(active.single.amount, const Money(43000));
+    final old = fc.data.recurringRules.firstWhere((r) => r.id == 'r');
+    expect(old.endDate, today.subtract(const Duration(days: 1)));
+    final next = fc.engine
+        .transactionsUntil(Dates.addMonths(today, 2))
+        .where((t) => t.isVirtual && !t.date.isBefore(today));
+    final months = next.map((t) => '${t.date.year}-${t.date.month}');
+    expect(months.length, months.toSet().length); // uma por mês
+  });
+
+  test('editar recorrência já encerrada não a reabre', () async {
+    final rule = RecurringRule(
+      id: 'r',
+      type: TransactionType.expense,
+      amount: const Money(54500),
+      description: 'Condomínio',
+      accountId: 'a',
+      startDate: Dates.addMonths(today, -4),
+      endDate: Dates.addMonths(today, -1),
+    );
+    await fc.createRule(rule);
+    await fc.updateRule(
+      rule,
+      rule.copyWith(amount: const Money(60000)),
+      RuleEditScope.futureOnly,
+    );
+    expect(fc.data.recurringRules.length, 1);
+    expect(fc.data.recurringRules.single.endDate, rule.endDate);
+  });
+
   test('excluir regra mantém lançamentos concluídos', () async {
     final rule = RecurringRule(
       id: 'r',
