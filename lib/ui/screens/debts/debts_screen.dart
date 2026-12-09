@@ -12,6 +12,8 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
+import '../../widgets/sort_grid.dart';
+import '../../widgets/tx_grid.dart';
 import 'debt_detail_screen.dart';
 import 'debt_form_screen.dart';
 import 'debt_widgets.dart';
@@ -117,7 +119,7 @@ class _ContractsTabState extends State<_ContractsTab> {
                   'antecipações, quitação e comparar onde vale mais usar '
                   'o dinheiro.',
             ),
-          for (final d in list) _DebtCard(d),
+          if (list.isNotEmpty) DebtsGrid(debts: list),
           if (fc.debts.any((d) => d.archived))
             SwitchListTile(
               title: const Text('Mostrar arquivados e quitados'),
@@ -130,35 +132,234 @@ class _ContractsTabState extends State<_ContractsTab> {
   }
 }
 
-class _DebtCard extends StatelessWidget {
-  final DebtContract d;
-  const _DebtCard(this.d);
+/// Contratos no padrão de grade única do app ([SortGrid]): ordenável, com
+/// filtros por coluna, colunas visíveis e total do saldo devedor.
+class DebtsGrid extends StatelessWidget {
+  final List<DebtContract> debts;
+  const DebtsGrid({super.key, required this.debts});
 
   @override
   Widget build(BuildContext context) {
     final fc = context.read<FinanceController>();
-    final s = remainingSchedule(d, fc.today);
-    final missing = missingForEstimate(d);
-    return Card(
-      child: ListTile(
-        leading: Icon(debtIcon(d.kind)),
-        title: Text(d.name),
-        subtitle: Text(
-          [
-            if (d.lender.isNotEmpty) d.lender,
-            if (d.archived) 'arquivado',
-            if (s != null && s.months > 0)
-              '${s.months} parcelas · próxima ${s.firstPayment.format()}',
-            if (missing.isNotEmpty) 'faltam dados: ${missing.length}',
-          ].join(' · '),
+    final rows = [
+      for (final d in debts)
+        _DebtRow(d, remainingSchedule(d, fc.today), missingForEstimate(d).length),
+    ];
+    final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
+    final strong = context.text.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w800,
+    );
+    int text(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+    int money(Money? a, Money? b) =>
+        (a ?? Money.zero).compareTo(b ?? Money.zero);
+    Money sum(List<_DebtRow> l, Money? Function(_DebtRow) f) =>
+        l.map((r) => f(r) ?? Money.zero).sum();
+    Widget moneyText(Money? v, {TextStyle? style}) =>
+        Text(v == null ? '—' : v.format(), style: style);
+
+    String statusLabel(_DebtRow r) => r.d.archived
+        ? 'Arquivado'
+        : r.missing > 0
+        ? 'Faltam dados: ${r.missing}'
+        : 'Ativo';
+    Color statusColor(_DebtRow r) => r.d.archived
+        ? context.fin.subtle
+        : r.missing > 0
+        ? context.fin.warning
+        : context.fin.positive;
+    int statusRank(_DebtRow r) => r.d.archived ? 2 : (r.missing > 0 ? 1 : 0);
+
+    return SortGrid<_DebtRow>(
+      keyPrefix: 'debts',
+      noun: ('contrato', 'contratos'),
+      rows: rows,
+      rowId: (r) => r.d.id,
+      accent: (context, r) => statusColor(r),
+      dimmed: (r) => r.d.archived,
+      onOpen: (r) => push(context, DebtDetailScreen(r.d.id)),
+      initialSort: 'name',
+      tieBreak: (a, b) => text(a.d.name, b.d.name),
+      columns: [
+        SortCol(
+          id: 'name',
+          label: 'Contrato',
+          width: 200,
+          minWidth: 130,
+          flexible: true,
+          fill: true,
+          text: (r) => r.d.name,
+          compare: (a, b) => text(a.d.name, b.d.name),
+          cell: (context, r) => GridCell(
+            child: Row(
+              children: [
+                Icon(debtIcon(r.d.kind), size: 18, color: context.fin.subtle),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    r.d.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        trailing: d.outstanding == null
-            ? null
-            : MoneyText(d.outstanding!, style: context.text.titleSmall),
-        onTap: () => push(context, DebtDetailScreen(d.id)),
+        SortCol(
+          id: 'lender',
+          label: 'Credor',
+          width: 160,
+          minWidth: 100,
+          flexible: true,
+          text: (r) => r.d.lender,
+          compare: (a, b) => text(a.d.lender, b.d.lender),
+          cell: (context, r) => GridCell(
+            child: Text(
+              r.d.lender.isEmpty ? '—' : r.d.lender,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: subtle,
+            ),
+          ),
+        ),
+        SortCol(
+          id: 'kind',
+          label: 'Tipo',
+          width: 180,
+          minWidth: 110,
+          flexible: true,
+          text: (r) => r.d.kind.label,
+          compare: (a, b) => text(a.d.kind.label, b.d.kind.label),
+          cell: (context, r) => GridCell(
+            child: Text(
+              r.d.kind.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: subtle,
+            ),
+          ),
+        ),
+        SortCol(
+          id: 'months',
+          label: 'Parcelas',
+          width: 116,
+          right: true,
+          compare: (a, b) => (a.s?.months ?? -1).compareTo(b.s?.months ?? -1),
+          cell: (context, r) => GridCell(
+            right: true,
+            child: Text(
+              r.s == null || r.s!.months == 0 ? '—' : '${r.s!.months}',
+              style: context.text.bodySmall,
+            ),
+          ),
+        ),
+        SortCol(
+          id: 'next',
+          label: 'Próxima parcela',
+          width: 168,
+          right: true,
+          compare: (a, b) => money(a.next, b.next),
+          cell: (context, r) => GridCell(
+            right: true,
+            child: moneyText(r.next, style: context.text.bodySmall),
+          ),
+          footer: (context, l) => moneyText(
+            sum(l.where((r) => !r.d.archived).toList(), (r) => r.next),
+            style: context.text.bodySmall,
+          ),
+        ),
+        SortCol(
+          id: 'outstanding',
+          label: 'Saldo devedor',
+          width: 156,
+          right: true,
+          highlight: true,
+          compare: (a, b) => money(a.d.outstanding, b.d.outstanding),
+          cell: (context, r) => GridCell(
+            right: true,
+            child: moneyText(r.d.outstanding, style: strong),
+          ),
+          footer: (context, l) => moneyText(
+            sum(l.where((r) => !r.d.archived).toList(), (r) => r.d.outstanding),
+            style: strong,
+          ),
+        ),
+        SortCol(
+          id: 'status',
+          label: 'Situação',
+          width: 150,
+          text: statusLabel,
+          compare: (a, b) => statusRank(a).compareTo(statusRank(b)),
+          cell: (context, r) => GridCell(
+            child: NeonStatus(
+              label: statusLabel(r),
+              color: statusColor(r),
+              done: r.d.archived,
+            ),
+          ),
+        ),
+      ],
+      compactRow: (context, r) => Row(
+        children: [
+          Icon(debtIcon(r.d.kind), size: 20, color: context.fin.subtle),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  r.d.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  [
+                    if (r.d.lender.isNotEmpty) r.d.lender,
+                    if (r.s != null && r.s!.months > 0)
+                      '${r.s!.months} parcelas · próxima ${r.s!.firstPayment.format()}',
+                    if (!r.d.archived && r.missing > 0)
+                      'faltam dados: ${r.missing}',
+                    if (r.d.archived) 'arquivado',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: subtle,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          moneyText(r.d.outstanding, style: strong),
+        ],
+      ),
+      footerLabel: (context, l) => Text(
+        'Total · ${l.length} ${l.length == 1 ? 'contrato' : 'contratos'}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: gridFooterLabelStyle(context),
+      ),
+      compactFooter: (context, l) => moneyText(
+        sum(l.where((r) => !r.d.archived).toList(), (r) => r.d.outstanding),
+        style: strong,
       ),
     );
   }
+}
+
+class _DebtRow {
+  final DebtContract d;
+  final DebtSchedule? s;
+  final int missing;
+  const _DebtRow(this.d, this.s, this.missing);
+
+  Money? get next => s == null || s!.months == 0 ? null : s!.firstPayment;
 }
 
 // -----------------------------------------------------------------------------
