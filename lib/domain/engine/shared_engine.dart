@@ -160,16 +160,19 @@ class SharedBudgetSync {
     required List<FinCategory> categories,
     required String accountId,
     SharedBudgetMode mode = SharedBudgetMode.total,
+    bool Function(SharedExpense e)? partOnly,
   }) {
     final me = state.userId;
     final out = <FinTransaction>[];
     for (final g in state.groups) {
       for (final e in g.expenses) {
         if (e.ownerId == me) {
-          // Só a minha parte: a parte dos outros (a receber e reembolsos)
-          // fica fora do orçamento; a despesa conta só pela minha parte
-          // (FinancialEngine.budgetShares).
-          if (mode == SharedBudgetMode.mine) continue;
+          // Só a minha parte (o modo, ou compra no cartão do grupo): a
+          // despesa conta só pela minha parte (FinancialEngine.budgetShares)
+          // e a parte dos outros fica fora do orçamento. O que já recebi
+          // entra na conta (saldo) como reembolso, sem contar como receita.
+          final only =
+              mode == SharedBudgetMode.mine || (partOnly?.call(e) ?? false);
           for (final s in e.shares) {
             if (s.isPayer) continue;
             final name = g.nameOf(s.userId);
@@ -190,7 +193,7 @@ class SharedBudgetSync {
                 ),
               );
             }
-            if (!e.isDeleted && s.outstanding > 0) {
+            if (!only && !e.isDeleted && s.outstanding > 0) {
               out.add(
                 FinTransaction(
                   id: 'sh_rr_${e.id}_${s.userId}',
@@ -292,9 +295,14 @@ class SharedBudgetSync {
   /// Despesas compartilhadas que eu paguei, para lançar só a minha parte:
   /// chave do lançamento de origem → (minha parte, total). Ver
   /// [FinancialEngine.budgetShares].
+  ///
+  /// [where] limita às despesas escolhidas (padrão: todas). Os reembolsos
+  /// já recebidos delas (`sh_rp_…`) entram com parte zero: mexem no saldo
+  /// da conta, não no orçamento.
   static Map<String, (int, int)> budgetShares({
     required SharedState state,
     required List<RecurringRule> rules,
+    bool Function(SharedExpense e)? where,
   }) {
     final me = state.userId;
     final out = <String, (int, int)>{};
@@ -304,6 +312,12 @@ class SharedBudgetSync {
         final key = e.sourceKey;
         if (e.ownerId != me || e.isDeleted || key == null || e.total <= 0) {
           continue;
+        }
+        if (where != null && !where(e)) continue;
+        for (final p in e.payments) {
+          if (p.userId != me && p.amount > 0) {
+            out[FinancialEngine.txKey('sh_rp_${p.id}')] = (0, p.amount);
+          }
         }
         final part = (e.allocationOf(me)?.amount ?? 0, e.total);
         final occ = RegExp(r'^r:(.+):(\d{4}-\d{2}-\d{2})$').firstMatch(key);

@@ -8,6 +8,7 @@ import '../../state/finance_controller.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'form_fields.dart';
+import '../screens/shared/invoice_receipt_dialog.dart';
 
 /// Rótulo da ação conforme o tipo: "Dar baixa" serve para os dois, mas o
 /// texto do botão diz pagamento ou recebimento quando todos são iguais.
@@ -51,6 +52,14 @@ Future<bool> showSettleDialog(
     context: context,
     builder: (_) => _SettleDialog(fc: fc, txs: open, invoices: openInv),
   );
+  // Fatura com compras compartilhadas: oferece a baixa do que os outros
+  // me devem.
+  if (ok == true) {
+    for (final inv in openInv) {
+      if (!context.mounted) break;
+      await offerInvoiceReceipt(context, inv);
+    }
+  }
   return ok == true;
 }
 

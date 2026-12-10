@@ -409,26 +409,31 @@ class FinanceController extends ChangeNotifier {
   /// parte do orçamento do titular.
   static Map<String, (int, int)> _sharesFor(FinanceData d, SharedState? s) {
     if (s == null) return const {};
-    final all = SharedBudgetSync.budgetShares(
+    if (d.settings.sharedBudgetMode == SharedBudgetMode.mine) {
+      return SharedBudgetSync.budgetShares(state: s, rules: d.recurringRules);
+    }
+    final onCard = _onSharedCard(d);
+    if (onCard == null) return const {};
+    return SharedBudgetSync.budgetShares(
       state: s,
       rules: d.recurringRules,
+      where: onCard,
     );
-    if (d.settings.sharedBudgetMode == SharedBudgetMode.mine) return all;
-    final cards = _sharedCardIdsOf(d);
-    if (cards.isEmpty || all.isEmpty) return const {};
-    final txCard = {for (final t in d.transactions) t.id: t.cardId};
-    bool onCard(String key) {
-      if (key.startsWith('t:')) return cards.contains(txCard[key.substring(2)]);
-      if (key.startsWith('o:')) {
-        final id = key.substring(2, key.indexOf('|'));
-        return cards.contains(d.ruleById[id]?.cardId);
-      }
-      return false;
-    }
+  }
 
-    return {
-      for (final e in all.entries)
-        if (onCard(e.key)) e.key: e.value,
+  /// A despesa compartilhada saiu de uma compra num cartão do grupo. Nulo
+  /// quando não há cartão de grupo.
+  static bool Function(SharedExpense e)? _onSharedCard(FinanceData d) {
+    final cards = _sharedCardIdsOf(d);
+    if (cards.isEmpty) return null;
+    final txCard = {for (final t in d.transactions) t.id: t.cardId};
+    final occ = RegExp(r'^r:(.+):(\d{4}-\d{2}-\d{2})$');
+    return (e) {
+      final key = e.sourceKey;
+      if (key == null) return false;
+      final m = occ.firstMatch(key);
+      if (m != null) return cards.contains(d.ruleById[m[1]]?.cardId);
+      return cards.contains(txCard[key]);
     };
   }
 
@@ -3023,6 +3028,7 @@ class FinanceController extends ChangeNotifier {
         categories: data.categories,
         accountId: account.id,
         mode: mode,
+        partOnly: _onSharedCard(data),
       ),
       mode: mode,
     );

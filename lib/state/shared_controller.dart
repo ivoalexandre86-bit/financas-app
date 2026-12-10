@@ -1088,6 +1088,45 @@ class SharedController extends ChangeNotifier {
     ),
   );
 
+  /// O que cada participante ainda me deve nas compras [txs] (ex.: as de
+  /// uma fatura do cartão do grupo): pessoa → despesas com o valor em
+  /// aberto. Só despesas lançadas por mim.
+  Map<String, List<(SharedExpense, int)>> receivablesOf(
+    Iterable<FinTransaction> txs,
+  ) {
+    final out = <String, List<(SharedExpense, int)>>{};
+    if (!available || !loaded) return out;
+    final seen = <String>{};
+    for (final t in txs) {
+      final e = expenseForTx(t);
+      if (e == null || e.isDeleted || e.ownerId != me || !seen.add(e.id)) {
+        continue;
+      }
+      for (final s in e.shares) {
+        if (s.isPayer || s.userId == me || s.outstanding <= 0) continue;
+        (out[s.userId] ??= []).add((e, s.outstanding));
+      }
+    }
+    return out;
+  }
+
+  /// Dá baixa no que [userId]s me pagaram: um pagamento por despesa.
+  Future<void> receiveMany(
+    List<(SharedExpense, String, int)> items, {
+    required DateTime date,
+    String note = '',
+  }) => _act((a) async {
+    for (final (e, userId, amount) in items) {
+      await a.addPayment(
+        e.id,
+        userId: userId,
+        amount: amount,
+        date: date,
+        note: note,
+      );
+    }
+  });
+
   Future<void> deletePayment(SharePayment p) =>
       _act((a) => a.deletePayment(p.id));
 

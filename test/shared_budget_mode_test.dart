@@ -72,7 +72,9 @@ void main() {
 
   final dec = YearMonth(2026, 12);
 
-  Future<(FinanceController, SharedController, FakeSharedApi)> setup() async {
+  Future<(FinanceController, SharedController, FakeSharedApi)> setup([
+    FakeSharedApi Function(SharedState s) make = FakeSharedApi.new,
+  ]) async {
     final fc = FinanceController(MemoryRepo());
     await fc.load();
     await fc.saveAccount(Account(id: 'acc', name: 'Conta'));
@@ -88,7 +90,7 @@ void main() {
         status: TransactionStatus.pending,
       ),
     );
-    final api = FakeSharedApi(
+    final api = make(
       SharedState(
         userId: ana,
         groups: [
@@ -125,8 +127,8 @@ void main() {
     sc.dispose();
   });
 
-  test('só a minha parte: despesa conta 30%, sem a receber nem reembolso, '
-      'saldo real intacto', () async {
+  test('só a minha parte: despesa conta 30%, sem a receber, reembolso só '
+      'no saldo', () async {
     final (fc, sc, _) = await setup();
     await fc.setSharedBudget(accountId: 'casa', mode: SharedBudgetMode.mine);
     expect(fc.sharedAccount?.id, 'casa');
@@ -137,7 +139,15 @@ void main() {
     final t = fc.engine.monthTotals(ProjectionFilter.none, dec);
     expect(t.expenses.cents, 30000);
     expect(t.income.cents, 0);
-    expect(fc.data.transactions.where((t) => t.id.startsWith('sh_')), isEmpty);
+    // O que a Bia já pagou entra na conta (saldo), com parte zero no
+    // orçamento; nada "a receber".
+    expect(
+      fc.data.transactions
+          .where((t) => t.id.startsWith('sh_'))
+          .map((t) => t.id),
+      ['sh_rp_p1'],
+    );
+    expect(fc.engine.accountBalance('casa').cents, 20000);
     // O lançamento de origem continua com o valor cheio (é o que saiu).
     final src = fc.data.transactions.firstWhere((t) => t.id == 'tx-aluguel');
     expect(src.amount.cents, 100000);
@@ -150,6 +160,74 @@ void main() {
       fc.engine.monthTotals(ProjectionFilter.none, dec).expenses.cents,
       100000,
     );
+    sc.dispose();
+  });
+
+  test(
+    'só a minha parte: reembolso recebido mexe no saldo, não no orçamento',
+    () {
+      final s = SharedState(
+        userId: ana,
+        groups: [
+          _group([
+            _aluguel(
+              payments: [
+                SharePayment(
+                  id: 'p1',
+                  userId: bia,
+                  amount: 70000,
+                  date: DateTime(2026, 12, 12),
+                ),
+              ],
+            ),
+          ]),
+        ],
+      );
+      final txs = SharedBudgetSync.desired(
+        state: s,
+        categories: const [],
+        accountId: 'casa',
+        mode: SharedBudgetMode.mine,
+      );
+      // Recebido entra na conta; nada fica "a receber" no orçamento.
+      expect(txs.map((t) => t.id), ['sh_rp_p1']);
+      expect(txs.single.amount.cents, 70000);
+      final shares = SharedBudgetSync.budgetShares(state: s, rules: const []);
+      expect(shares[FinancialEngine.txKey('sh_rp_p1')], (0, 70000));
+      expect(shares[FinancialEngine.txKey('tx-aluguel')], (30000, 100000));
+
+      // Total, mas a despesa é do cartão do grupo: igual ao "só a minha parte".
+      final card = SharedBudgetSync.desired(
+        state: s,
+        categories: const [],
+        accountId: 'casa',
+        partOnly: (e) => true,
+      );
+      expect(card.map((t) => t.id), ['sh_rp_p1']);
+      expect(
+        SharedBudgetSync.budgetShares(
+          state: s,
+          rules: const [],
+          where: (e) => false,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('fatura do grupo: baixa do que cada um deve nas compras', () async {
+    final (fc, sc, api) = await setup(_PayApi.new);
+    final tx = fc.data.transactions.firstWhere((t) => t.id == 'tx-aluguel');
+    // A mesma compra duas vezes conta uma só; a Bia deve 700 − 200 pagos.
+    final owed = sc.receivablesOf([tx, tx]);
+    expect(owed.keys, [bia]);
+    expect(owed[bia]!.single.$2, 50000);
+    await sc.receiveMany(
+      [for (final (e, v) in owed[bia]!) (e, bia, v)],
+      date: DateTime(2026, 12, 20),
+      note: 'Fatura CASA – dez/26',
+    );
+    expect((api as _PayApi).paid, ['e1 $bia 50000 Fatura CASA – dez/26']);
     sc.dispose();
   });
 
@@ -273,4 +351,17 @@ void main() {
     expect(txs, hasLength(1));
     expect(txs.single.amount.cents, 96000);
   });
+}
+
+class _PayApi extends FakeSharedApi {
+  _PayApi(super.current);
+  final paid = <String>[];
+  @override
+  Future<void> addPayment(
+    String expenseId, {
+    required String userId,
+    required int amount,
+    required DateTime date,
+    String note = '',
+  }) async => paid.add('$expenseId $userId $amount $note');
 }

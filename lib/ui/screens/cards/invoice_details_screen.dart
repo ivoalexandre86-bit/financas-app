@@ -14,6 +14,7 @@ import '../../widgets/form_fields.dart';
 import '../../../domain/engine/recurrence.dart';
 import '../recurring/recurring_form_screen.dart';
 import '../transactions/transaction_form_screen.dart';
+import '../shared/invoice_receipt_dialog.dart';
 import 'card_details_screen.dart';
 import 'invoice_purchases.dart';
 
@@ -135,13 +136,14 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
     );
     if (ok != true || !mounted) return;
     final amount = partial ? Money.tryEval(amountCtrl.text)! : inv.remaining;
-    await runAction(
+    final paid = await runAction(
       context,
       () => fc.payInvoice(inv, amount, date: date, accountId: account!),
       success: amount >= inv.remaining
           ? 'Fatura paga'
           : 'Pagamento parcial registrado',
     );
+    if (paid && mounted) await offerInvoiceReceipt(context, inv, date: date);
   }
 
   void _addPurchase(Invoice inv, DateTime today, {bool recurring = false}) {
