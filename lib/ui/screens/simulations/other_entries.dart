@@ -36,6 +36,7 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import 'sim_common.dart';
 import 'other_grid.dart';
+import 'other_receivables.dart';
 import 'other_shared.dart';
 import 'other_sheet.dart';
 
@@ -1055,14 +1056,35 @@ class _OtherEntriesViewState extends State<OtherEntriesView>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           rest,
-                          if (sharedActions) ...[
+                          if (sharedActions || !isIncome) ...[
                             const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              key: const ValueKey('oe-shared-summary'),
-                              onPressed: () =>
-                                  push(context, const SharedSummaryScreen()),
-                              icon: const Icon(Icons.insights_outlined),
-                              label: const Text('Resumo das compartilhadas'),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (!isIncome)
+                                  FilledButton.tonalIcon(
+                                    key: const ValueKey('oe-receivables'),
+                                    onPressed: () => push(
+                                      context,
+                                      const ReceivablesScreen(),
+                                    ),
+                                    icon: const Icon(Icons.done_all),
+                                    label: const Text('Dar baixa no a receber'),
+                                  ),
+                                if (sharedActions)
+                                  OutlinedButton.icon(
+                                    key: const ValueKey('oe-shared-summary'),
+                                    onPressed: () => push(
+                                      context,
+                                      const SharedSummaryScreen(),
+                                    ),
+                                    icon: const Icon(Icons.insights_outlined),
+                                    label: const Text(
+                                      'Resumo das compartilhadas',
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ],

@@ -18,6 +18,9 @@ void main() {
       expect(evalCalc('2+3×4'), 14);
       expect(evalCalc('(2+3)×4'), 20);
       expect(evalCalc('10÷4'), 2.5);
+      // Vírgula sem o zero: ,3 = 0,3; 3, = 3.
+      expect(evalCalc('30×,3'), closeTo(9, 1e-9));
+      expect(evalCalc(',5+3,'), 3.5);
       expect(evalCalc('1.500,50+0,5'), 1501);
       expect(evalCalc('-5+2'), -3);
       expect(evalCalc('7*3'), 21);

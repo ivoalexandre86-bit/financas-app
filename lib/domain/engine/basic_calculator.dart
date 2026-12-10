@@ -130,7 +130,8 @@ class _CalcParser {
     } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(n)) {
       n = n.replaceAll('.', '');
     }
-    if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(n)) return null;
+    // Aceita ",3" (0,3) e "3," (3), como numa calculadora.
+    if (!RegExp(r'^(\d+(\.\d*)?|\.\d+)$').hasMatch(n)) return null;
     return double.tryParse(n);
   }
 }
