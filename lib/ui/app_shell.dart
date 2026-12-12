@@ -15,6 +15,8 @@ import 'theme.dart';
 import 'widgets/appearance_picker.dart';
 import 'screens/accounts/accounts_screen.dart';
 import 'screens/admin/business_screen.dart';
+import 'screens/admin/suggestions_admin_screen.dart';
+import 'screens/suggestions/suggestions_screen.dart';
 import 'screens/assistant/assistant_screen.dart';
 import 'screens/budgets/budgets_screen.dart';
 import 'screens/calculator/calculator_screen.dart';
@@ -473,6 +475,13 @@ const menuGroups = <MenuGroup>[
       'Estabelecimentos',
       EstablishmentsScreen(),
     ),
+    // Ajuda: mensagens ao administrador (melhoria, problema, dúvida).
+    MenuDest(
+      'suggestions',
+      Icons.lightbulb_outline,
+      'Sugerir melhoria',
+      SuggestionsScreen(),
+    ),
     MenuDest(
       'users',
       Icons.manage_accounts_outlined,
@@ -485,6 +494,13 @@ const menuGroups = <MenuGroup>[
       Icons.query_stats,
       'Painel do negócio',
       BusinessScreen(),
+      adminOnly: true,
+    ),
+    MenuDest(
+      'suggestions-admin',
+      Icons.forum_outlined,
+      'Sugestões recebidas',
+      SuggestionsAdminScreen(),
       adminOnly: true,
     ),
   ]),
