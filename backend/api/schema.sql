@@ -604,3 +604,21 @@ create table if not exists email_reminders_sent (
 alter table users add column if not exists phone text;
 alter table users add column if not exists phone_verified text;
 alter table users add column if not exists phone_verified_at timestamptz;
+
+-- Sugestões de melhoria ------------------------------------------------------
+-- Mensagens do usuário ao administrador: tipo opcional, situação e resposta.
+create table if not exists suggestions (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references users (id) on delete cascade,
+  kind        text check (kind in ('melhoria', 'problema', 'duvida')),
+  message     text not null,
+  status      text not null default 'nova'
+              check (status in ('nova', 'em_analise', 'feita', 'recusada')),
+  reply       text,
+  replied_at  timestamptz,
+  replied_by  uuid references users (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists suggestions_user_idx on suggestions (user_id, created_at desc);
+create index if not exists suggestions_status_idx on suggestions (status, created_at desc);

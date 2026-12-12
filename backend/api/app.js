@@ -16,6 +16,7 @@ const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
 const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
+const { mountSuggestions } = require('./suggestions');
 const {
   parsePhone, phoneFields, syncFromWhatsApp, backfillFromWhatsApp, requestConfirmation, PhoneError,
 } = require('./phone');
@@ -499,6 +500,7 @@ function createApp({
   mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, jwtSecret, pluggy });
   mountAi(app, { pool, authed, wrap, HttpError, ai });
   mountEmail(app, { pool, authed, wrap, HttpError, jwtSecret, email });
+  mountSuggestions(app, { pool, authed, admin, wrap, HttpError });
 
   // Erros -------------------------------------------------------------------
 
