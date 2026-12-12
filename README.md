@@ -4,15 +4,18 @@ Aplicativo Flutter (Android primeiro, pronto para iOS) para controlar contas,
 cartões, recorrências e parcelamentos e **projetar o saldo mês a mês**.
 Moeda BRL, locale pt-BR, datas DD/MM/AAAA.
 
+Vai alterar o projeto (pessoa ou assistente de código)? Leia antes o
+[AGENTS.md](AGENTS.md).
+
 ## Estado atual
 
 | Fase | Situação |
 |---|---|
 | 1 — MVP funcional | ✅ Navegação, dashboard, lançamentos, contas, categorias, persistência local, matriz de projeção, filtros, projetos |
 | 2 — Motor financeiro | ✅ Recorrências, parcelas, ciclo de faturamento, faturas e pagamentos, saldos projetados, drill-down |
-| 3 — Backend e segurança | 🟡 Esquema PostgreSQL com migrations, RLS e isolamento por usuário (`backend/db`). Autenticação local com PBKDF2. **Falta:** API REST e sincronização |
+| 3 — Backend e segurança | ✅ API Node/Express no Render (`backend/api`) com login, sincronização, despesas compartilhadas, WhatsApp, e-mail e assinaturas, sobre PostgreSQL |
 | 4 — Open Finance | ✅ Provedor real **Pluggy** pelo servidor (`backend/api/pluggy.js`, gratuito para uso pessoal via Meu Pluggy), sandbox no modo local, importação, deduplicação e conciliação |
-| 5 — Produção | ⏳ 31 testes automatizados do motor e das regras; falta monitoramento de erros, build de release assinado e ficha da Play Store |
+| 5 — Produção | ⏳ Testes automatizados do app (`test/`) e da API (`backend/api/test/`); web publicada no GitHub Pages; falta monitoramento de erros, build de release assinado e ficha da Play Store |
 
 ## Plataformas: web, Android e iOS
 
@@ -62,7 +65,8 @@ lib/
   data/            Persistência local (sembast, um banco por usuário),
                    autenticação, dados de exemplo, Open Finance
   state/           FinanceController / AuthController (ChangeNotifier)
-  ui/              Tema, componentes e as 23 telas
+  ui/              Tema, componentes e telas
+backend/api/       API Node/Express (Render), com testes próprios
 backend/db/migrations/  Esquema PostgreSQL
 test/              Testes do motor e do controlador
 ```
@@ -159,6 +163,13 @@ criam uma compra parcelada (o valor informado é o total). Tudo é gravado em
 um único lote. Leitura/validação em `lib/domain/import/expense_import.dart`
 e `lib/data/spreadsheet_io.dart` (leitor `.xlsx` próprio, em Dart puro).
 
+**Despesas compartilhadas.** Grupos com divisão por pessoa, com um ou mais
+cartões vinculados. No orçamento do titular, as compras dos cartões do grupo
+contam só pela parte dele; em Movimentações, a coluna "Valor titular" mostra
+essa parte ao lado do total. Ao pagar a fatura, o app oferece a baixa do que
+os outros já pagaram, e "Dar baixa no a receber" (Outras despesas) reúne tudo
+o que cada pessoa deve, com baixa total ou parcial.
+
 ## Segurança e privacidade
 
 - Senhas com PBKDF2-HMAC-SHA256 + salt aleatório, comparação em tempo
@@ -173,15 +184,11 @@ e `lib/data/spreadsheet_io.dart` (leitor `.xlsx` próprio, em Dart puro).
 
 ## Próximos passos
 
-1. API REST (Dart `shelf` ou outra stack) sobre o esquema PostgreSQL, com
-   JWT de acesso + refresh token e `SET LOCAL app.current_user_id` por
-   requisição; trocar `LocalFinanceRepository`/`LocalAuthService` por versões
-   remotas (as interfaces já existem).
-2. Guardar tokens em `flutter_secure_storage` no Android/iOS.
-3. Open Finance: para ativar, crie conta em meu.pluggy.ai (conecte os
+1. Guardar tokens em `flutter_secure_storage` no Android/iOS.
+2. Open Finance: para ativar, crie conta em meu.pluggy.ai (conecte os
    bancos) e em dashboard.pluggy.ai (crie uma aplicação, ative o conector
    MeuPluggy) e defina `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET` no serviço
    `financas-api` do Render. No app: Mais › Open Finance › Conectar banco,
    colando o ID da conexão (Item ID).
-4. Crashlytics/Sentry, ícone e splash, assinatura de release e ficha da
+3. Crashlytics/Sentry, ícone e splash, assinatura de release e ficha da
    Play Store; revisão jurídica da política de privacidade.
