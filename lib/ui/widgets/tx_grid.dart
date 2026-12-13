@@ -336,6 +336,7 @@ class GridHeader extends StatelessWidget {
   final void Function(GridColumn column, double delta) onResize;
   final VoidCallback onResizeEnd;
   final VoidCallback onConfigure;
+  final String? kindLabel;
   const GridHeader({
     super.key,
     required this.layout,
@@ -345,6 +346,7 @@ class GridHeader extends StatelessWidget {
     required this.onResize,
     required this.onResizeEnd,
     required this.onConfigure,
+    this.kindLabel,
   });
 
   @override
@@ -372,7 +374,8 @@ class GridHeader extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        s.label.toUpperCase(),
+                        (s == GridColumn.kind ? kindLabel ?? s.label : s.label)
+                            .toUpperCase(),
                         style: style,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

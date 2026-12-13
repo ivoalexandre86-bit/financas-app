@@ -10,6 +10,14 @@ import '../shared/invoice_split.dart'
     show InvoiceSplitCell, hasOwnSharedExpenses;
 import '../shared/shared_widgets.dart' show watchShared;
 import '../../../domain/models/entities.dart';
+import '../../../domain/models/other_entry.dart';
+import '../../../state/shared_controller.dart';
+import '../shared/shared_expense_screen.dart';
+import '../shared/shared_screen.dart' show SharedGroupsScreen, newSharedExpense;
+import '../shared/split_inline.dart' show SplitSummaries;
+import '../simulations/other_entries.dart';
+import '../simulations/other_shared.dart';
+import '../simulations/other_sheet.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
@@ -141,9 +149,7 @@ typedef _TxFilters = ({
 });
 
 class TransactionsScreen extends StatefulWidget {
-  /// Só as transações do próprio usuário: esconde as linhas geradas por
-  /// Outras despesas/receitas (`oe_`) e por Compartilhadas (`sh_`).
-  final bool ownOnly;
+  final ValueNotifier<Set<EntryOrigin>?>? originRequest;
 
   /// Dentro da tela unificada de lançamentos: sem barra de título; busca,
   /// filtros e modo de exibição vão para a linha do mês.
@@ -151,7 +157,7 @@ class TransactionsScreen extends StatefulWidget {
 
   const TransactionsScreen({
     super.key,
-    this.ownOnly = false,
+    this.originRequest,
     this.embedded = false,
   });
   @override
@@ -169,6 +175,9 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   Set<EntryOrigin> origins = const {};
   String? quickCategory;
   _TxView view = _TxView.statement;
+  bool summaryOpen = false;
+  String summaryGroup = 'person';
+  final _closedSummaryGroups = <String>{};
   final searchCtrl = TextEditingController();
   final _filterFocus = FocusNode(debugLabel: 'Filtros de movimentações');
 
@@ -192,12 +201,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   final Set<String> picked = {};
 
   static String _pickKey(_Entry it) => switch (it) {
+    _TxEntry(:final other?) => 'o:${other.sharedId ?? other.entry.id}',
     _TxEntry(:final tx) => 't:${tx.id}|${tx.date.toIso8601String()}',
     _InvoiceEntry it => 'i:${it.key}',
   };
 
   /// Pode entrar na seleção: título em conta (aberto ou baixado) ou fatura.
   static bool _pickable(_Entry it) => switch (it) {
+    _TxEntry(other: final _OtherDetail _) => false,
     _TxEntry(:final tx) =>
       FinanceController.canSettle(tx) || FinanceController.canUnsettle(tx),
     _InvoiceEntry(:final invoice) => !invoice.isCredit && !invoice.isEmpty,
@@ -366,14 +377,40 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   }
 
   @override
+  void initState() {
+    super.initState();
+    final requests = widget.originRequest;
+    if (requests == null) return;
+    if (requests.value case final initial?) {
+      origins = initial;
+      requests.value = null;
+    }
+    requests.addListener(_takeOriginRequest);
+  }
+
+  void _takeOriginRequest() {
+    final requests = widget.originRequest!;
+    if (requests.value case final requested?) {
+      requests.value = null;
+      setFilters(() => origins = requested);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.originRequest?.removeListener(_takeOriginRequest);
     searchCtrl.dispose();
     _filterFocus.dispose();
     _hScroll.dispose();
     super.dispose();
   }
 
-  List<_Entry> _items(FinanceController fc, {TxListFilter? draft}) {
+  List<_Entry> _items(
+    FinanceController fc, {
+    TxListFilter? draft,
+    SharedController? shared,
+    List<_Entry>? ledger,
+  }) {
     final filter = draft ?? this.filter;
     final e = fc.engine;
     final until = allPeriods ? Dates.addMonths(e.today, 12) : month.lastDay;
@@ -402,10 +439,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
     bool matches(FinTransaction t) {
       if (!showForecast && t.isVirtual) return false;
-      if (widget.ownOnly &&
-          (OtherSync.isDerived(t.id) || SharedBudgetSync.isDerived(t.id))) {
-        return false;
-      }
       if (filter.types.isNotEmpty && !filter.types.contains(t.type)) {
         return false;
       }
@@ -478,6 +511,95 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       if (!_invoiceMatches(invoice, slice, filter)) continue;
       out.add(_InvoiceEntry(invoice, slice));
     }
+    final sharedSources = <String, _OtherDetail>{};
+    final budgetRows = ledger == null ? null : List<_Entry>.of(out);
+    if (widget.embedded) {
+      final (sharedEntries, extras) = shared != null && shared.loaded
+          ? OtherExtras.fromShared(shared.state)
+          : (const <OtherEntry>[], OtherExtras.none);
+      final me = {...fc.meIds, ...extras.meIds};
+      final represented = <String>{};
+      for (final other in [...fc.otherEntries, ...sharedEntries]) {
+        if (other.isDeleted || other.month < from || other.month > to) continue;
+        final meta = extras.meta(other);
+        final values = OtherRowValues.of(other, me, extras);
+        final paidWith = meta == null ? null : shared?.paidWith(meta.expense);
+        final tx = FinTransaction(
+          id: other.id,
+          type: other.type,
+          amount: Money(other.amount),
+          description: other.description,
+          date: other.dueDate ?? other.month.lastDay,
+          dueDate: other.dueDate,
+          categoryId:
+              other.categoryId ??
+              (meta != null
+                  ? SharedBudgetSync.sharedCategoryId
+                  : other.isIncome
+                  ? OtherSync.incomeCategoryId
+                  : OtherSync.expenseCategoryId),
+          cardId: other.cardId ?? paidWith?.cardId,
+          accountId:
+              other.accountId ??
+              paidWith?.accountId ??
+              (other.cardId == null && meta == null && other.linked
+                  ? fc.otherAccount?.id
+                  : null),
+          notes: other.notes,
+          status: other.settled || values.status == PayStatus.paid
+              ? TransactionStatus.completed
+              : values.status == null
+              ? TransactionStatus.planned
+              : TransactionStatus.pending,
+          createdAt: other.createdAt,
+        );
+        final detail = (
+          entry: other,
+          values: values,
+          sharedId: meta?.expense.id,
+          extras: extras,
+        );
+        if (meta == null && other.linked) {
+          represented.add(OtherSync.lineIdOf(other));
+        } else if (meta != null) {
+          represented.add('sh_pr_${meta.expense.id}');
+          final source = shared?.sourceTxOf(meta.expense);
+          if (source != null &&
+              source.amount == tx.amount &&
+              source.type == tx.type) {
+            represented.add(source.id);
+            sharedSources[source.id] = detail;
+          }
+        }
+        if (!matches(tx)) continue;
+        out.add(_TxEntry(tx, tx.date, tx.amount, other: detail));
+      }
+      // As faturas mantêm o total original. Os espelhos individuais do
+      // orçamento dão lugar aos seus lançamentos de origem.
+      out.removeWhere(
+        (item) =>
+            item is _TxEntry &&
+            item.other == null &&
+            represented.contains(item.tx.id),
+      );
+    }
+    if (budgetRows != null) {
+      for (final row in budgetRows) {
+        if (row is _TxEntry && sharedSources.containsKey(row.tx.id)) {
+          ledger!.add(
+            _TxEntry(
+              row.tx,
+              row.date,
+              row.amount,
+              isCard: row.isCard,
+              other: sharedSources[row.tx.id],
+            ),
+          );
+        } else {
+          ledger!.add(row);
+        }
+      }
+    }
     out.sort((a, b) {
       final c = b.date.compareTo(a.date);
       return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
@@ -492,6 +614,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
   static EntryOrigin _originOf(_Entry it) => switch (it) {
     _InvoiceEntry() => EntryOrigin.invoice,
+    _TxEntry(:final other?) =>
+      other.sharedId != null
+          ? EntryOrigin.shared
+          : other.entry.isIncome
+          ? EntryOrigin.otherIncome
+          : EntryOrigin.otherExpense,
     _TxEntry(:final tx) => EntryOrigin.of(tx),
   };
 
@@ -531,7 +659,11 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           final categoryCount = <String, int>{
             if (draft.category case final selected?) selected: 0,
           };
-          for (final item in _items(fc, draft: draft.details)) {
+          for (final item in _items(
+            fc,
+            draft: draft.details,
+            shared: sharedControllerOf(this.context, listen: false),
+          )) {
             final origin = _originOf(item);
             originCount.update(origin, (n) => n + 1, ifAbsent: () => 1);
             if (draft.origins.isNotEmpty && !draft.origins.contains(origin)) {
@@ -581,7 +713,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               if (originCount.isNotEmpty)
                 FilterChipGroup(
                   keyName: 'tx-filter-origins',
-                  label: 'Tipo de registro',
+                  label: 'Origem',
                   onClear: () => update(
                     () => draft = (
                       details: draft.details,
@@ -674,7 +806,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       if (origins.isNotEmpty)
         (
           'f-origins',
-          'Registro: ${origins.map((o) => o.label).join(', ')}',
+          'Origem: ${origins.map((o) => o.label).join(', ')}',
           () => setFilters(() => origins = const {}),
         ),
       if (quickCategory case final category?)
@@ -802,7 +934,9 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final e = fc.engine;
-    final base = _items(fc);
+    final shared = widget.embedded ? sharedControllerOf(context) : null;
+    final ledger = <_Entry>[];
+    final base = _items(fc, shared: shared, ledger: ledger);
     final items = [
       for (final it in base)
         if (_quickMatches(e, it)) it,
@@ -819,7 +953,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     // de novo (na lista agrupada elas nem aparecem). Os totais são do
     // orçamento do titular: nas despesas compartilhadas e nos cartões do
     // grupo entra só a parte dele.
-    for (final it in items) {
+    for (final it in ledger.where((it) => _quickMatches(e, it))) {
       switch (it) {
         case _TxEntry(:final tx, amount: final full):
           if (tx.status == TransactionStatus.cancelled) continue;
@@ -861,21 +995,22 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           }
         }),
       ),
-      PopupMenuButton<_TxView>(
-        key: const ValueKey('tx-visualization'),
-        tooltip: 'Visualização: ${view.label}',
-        icon: Icon(view.icon),
-        onSelected: (value) => setFilters(() => view = value),
-        itemBuilder: (_) => [
-          for (final mode in _TxView.values)
-            CheckedPopupMenuItem(
-              key: ValueKey('tx-view-${mode.name}'),
-              value: mode,
-              checked: view == mode,
-              child: Text(mode.label),
-            ),
-        ],
-      ),
+      if (!widget.embedded)
+        PopupMenuButton<_TxView>(
+          key: const ValueKey('tx-visualization'),
+          tooltip: 'Visualização: ${view.label}',
+          icon: Icon(view.icon),
+          onSelected: (value) => setFilters(() => view = value),
+          itemBuilder: (_) => [
+            for (final mode in _TxView.values)
+              CheckedPopupMenuItem(
+                key: ValueKey('tx-view-${mode.name}'),
+                value: mode,
+                checked: view == mode,
+                child: Text(mode.label),
+              ),
+          ],
+        ),
       FilterButton(
         keyPrefix: 'tx',
         active: hiddenFilters,
@@ -884,8 +1019,32 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       ),
     ];
     final menu = PopupMenuButton<String>(
+      key: const ValueKey('tx-options'),
       tooltip: 'Opções',
       onSelected: (v) {
+        if (v.startsWith('view-')) {
+          final mode = _TxView.values.byName(v.substring(5));
+          setFilters(() => view = mode);
+          return;
+        }
+        if (v == 'other-expense' || v == 'other-income') {
+          editOtherEntry(
+            context,
+            type: v == 'other-income'
+                ? TransactionType.income
+                : TransactionType.expense,
+            month: month,
+          );
+          return;
+        }
+        if (v == 'shared-groups') {
+          push(context, const SharedGroupsScreen());
+          return;
+        }
+        if (v == 'new-shared') {
+          newSharedExpense(context);
+          return;
+        }
         if (v == 'import') {
           push(context, const ExpenseImportScreen());
           return;
@@ -923,6 +1082,36 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             title: Text(selecting ? 'Sair da seleção' : 'Dar baixa em vários'),
           ),
         ),
+        if (widget.embedded) ...[
+          for (final mode in _TxView.values)
+            CheckedPopupMenuItem(
+              key: ValueKey('tx-view-${mode.name}'),
+              value: 'view-${mode.name}',
+              checked: view == mode,
+              child: Text(mode.label),
+            ),
+          const PopupMenuDivider(),
+          const PopupMenuItem(
+            value: 'other-expense',
+            child: Text('Nova outra despesa'),
+          ),
+          const PopupMenuItem(
+            value: 'other-income',
+            child: Text('Nova outra receita'),
+          ),
+          if (shared != null && shared.managedGroups.isNotEmpty)
+            const PopupMenuItem(
+              value: 'new-shared',
+              child: Text('Nova compartilhada'),
+            ),
+          if (shared != null)
+            PopupMenuItem(
+              value: 'shared-groups',
+              child: Text(
+                'Grupos compartilhados (${shared.state.invites.length} convites)',
+              ),
+            ),
+        ],
         if (view == _TxView.grid)
           const PopupMenuItem(
             value: 'columns',
@@ -1057,8 +1246,18 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                     spacing: 16,
                     runSpacing: 4,
                     children: [
-                      _Total('Receitas', inc, context.fin.positive, incOpen),
-                      _Total('Despesas', exp, context.fin.negative, expOpen),
+                      _Total(
+                        widget.embedded ? 'Receitas do orçamento' : 'Receitas',
+                        inc,
+                        context.fin.positive,
+                        incOpen,
+                      ),
+                      _Total(
+                        widget.embedded ? 'Despesas do orçamento' : 'Despesas',
+                        exp,
+                        context.fin.negative,
+                        expOpen,
+                      ),
                     ],
                   ),
                 ),
@@ -1074,6 +1273,11 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               ],
             ),
           ),
+          if (widget.embedded)
+            _otherOverview(context, [
+              for (final item in items.whereType<_TxEntry>())
+                if (item.other case final other?) other,
+            ]),
           const Divider(),
           Expanded(
             child: items.isEmpty
@@ -1100,7 +1304,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                             .showingIf(GridColumn.holder, fc.data.hasDependents)
                             .showingIf(
                               GridColumn.mine,
-                              e.budgetShares.isNotEmpty,
+                              e.budgetShares.isNotEmpty ||
+                                  items.whereType<_TxEntry>().any(
+                                    (it) => it.other != null,
+                                  ),
                             )
                             .showingIf(
                               GridColumn.split,
@@ -1151,6 +1358,9 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                                               SizedBox(
                                                 width: layout.totalWidth,
                                                 child: GridHeader(
+                                                  kindLabel: widget.embedded
+                                                      ? 'Origem'
+                                                      : null,
                                                   layout: layout,
                                                   sort: sort,
                                                   ascending: ascending,
@@ -1309,6 +1519,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
 
   /// Parte do titular com sinal ([GridColumn.mine]).
   static Money _mine(FinancialEngine e, _Entry it) => switch (it) {
+    _TxEntry(:final other?) => Money(other.values.myPart),
     _InvoiceEntry(:final invoice, :final slice) => -e.invoiceBudgetPart(
       invoice,
       slice,
@@ -1488,7 +1699,17 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           }
         }
         if (tx.isInstallment) metadata.add('Parcela ${tx.installmentLabel}');
-        onOpen = () => push(context, TransactionDetailsScreen(tx: tx));
+        if (item.other case final other?) {
+          metadata.insert(card ? 1 : 0, _originOf(item).label);
+          if (other.values.outstanding > 0) {
+            metadata.add(
+              'A receber ${Money(other.values.outstanding).format()}',
+            );
+          }
+          onOpen = () => _openOther(context, other);
+        } else {
+          onOpen = () => push(context, TransactionDetailsScreen(tx: tx));
+        }
       case _InvoiceEntry(:final invoice, :final slice):
         transfer = false;
         icon = Icons.credit_card_outlined;
@@ -1594,6 +1815,207 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     );
   }
 
+  void _openOther(BuildContext context, _OtherDetail row) {
+    if (row.sharedId case final id?) {
+      push(context, SharedExpenseScreen(expenseId: id));
+    } else {
+      push(context, OtherEntryScreen(entryId: row.entry.id));
+    }
+  }
+
+  Widget _otherOverview(BuildContext context, List<_OtherDetail> rows) {
+    final expenses = rows.where((row) => !row.entry.isIncome);
+    final gross = expenses.fold(0, (total, row) => total + row.entry.amount);
+    final outstanding = rows.fold(
+      0,
+      (total, row) => total + row.values.outstanding,
+    );
+    final iOwe = expenses.fold(0, (total, row) => total + row.values.iOwe);
+    final months = allPeriods
+        ? ({for (final row in rows) row.entry.month}.toList()..sort())
+        : [month];
+    final extras = rows.isEmpty ? OtherExtras.none : rows.first.extras;
+    final sharedExpenses = [
+      for (final row in rows)
+        if (extras.meta(row.entry) case final meta?) meta.expense,
+    ];
+    final groupBy = switch (summaryGroup) {
+      'account' => const [OtherGroupBy.payWith],
+      'group' => const [OtherGroupBy.group],
+      'origin' => const [OtherGroupBy.source],
+      _ => const <OtherGroupBy>[],
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Total de outras despesas: ${Money(gross).format()}',
+                key: const ValueKey('movements-other-total'),
+              ),
+              Text(
+                'A receber: ${Money(outstanding).format()}',
+                key: const ValueKey('movements-outstanding'),
+              ),
+              if (iOwe > 0) Text('Eu devo: ${Money(iOwe).format()}'),
+              TextButton.icon(
+                key: const ValueKey('movements-summary'),
+                icon: Icon(summaryOpen ? Icons.expand_less : Icons.expand_more),
+                label: Text(
+                  summaryOpen ? 'Ocultar resumo' : 'Ver resumo completo',
+                ),
+                onPressed: () => setState(() => summaryOpen = !summaryOpen),
+              ),
+            ],
+          ),
+          if (summaryOpen)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .33,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (rows.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('Sem outras movimentações neste recorte.'),
+                      )
+                    else ...[
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final (key, label) in const [
+                            ('person', 'Por pessoa'),
+                            ('category', 'Categoria'),
+                            ('account', 'Conta/cartão'),
+                            ('group', 'Grupo'),
+                            ('origin', 'Origem'),
+                            ('entries', 'Lançamentos'),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: summaryGroup == key,
+                              onSelected: (_) =>
+                                  setState(() => summaryGroup = key),
+                            ),
+                        ],
+                      ),
+                      if (sharedExpenses.isNotEmpty)
+                        SplitSummaries(
+                          expenses: sharedExpenses,
+                          title: 'Compartilhadas',
+                          collapsible: true,
+                          closed: _closedSummaryGroups,
+                          onOpenChanged: (id, open) => setState(() {
+                            if (open) {
+                              _closedSummaryGroups.remove(id);
+                            } else {
+                              _closedSummaryGroups.add(id);
+                            }
+                          }),
+                        ),
+                      OtherSheet(
+                        entries: [for (final row in rows) row.entry],
+                        months: months,
+                        byPerson: summaryGroup == 'person',
+                        byCategory: summaryGroup == 'category',
+                        groupBy: groupBy,
+                        extras: extras,
+                        onOpen: (entry) => _openOther(
+                          context,
+                          rows.firstWhere((row) => row.entry.id == entry.id),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _otherGridRow(
+    BuildContext context,
+    _TxEntry item,
+    _OtherDetail other,
+    int index,
+    GridLayout layout,
+  ) {
+    if (layout.compact)
+      return _movementRow(
+        context,
+        context.read<FinanceController>().engine,
+        item,
+        card: false,
+      );
+    final e = context.read<FinanceController>().engine;
+    final tx = item.tx;
+    final (category: category, :sub, :desc, :notes) = _cols(e, item);
+    final (status, statusColor) = _txStatus(context, e, tx);
+    Widget cell(GridColumn column) => switch (column) {
+      GridColumn.kind => GridCell(child: EntryOriginLabel(_originOf(item))),
+      GridColumn.amount => GridCell(
+        right: true,
+        child: MoneyText(_amount(item), showPlus: other.entry.isIncome),
+      ),
+      GridColumn.mine => GridCell(
+        right: true,
+        child: MoneyText(Money(other.values.myPart)),
+      ),
+      GridColumn.status => GridCell(
+        child: NeonStatus(label: status, color: statusColor),
+      ),
+      _ => GridCell(
+        child: Text(
+          switch (column) {
+            GridColumn.date => Dates.format(item.date),
+            GridColumn.dueDate =>
+              tx.dueDate == null ? '—' : Dates.format(tx.dueDate!),
+            GridColumn.category => category,
+            GridColumn.subcategory => sub.isEmpty ? '—' : sub,
+            GridColumn.description => desc,
+            GridColumn.notes => notes.isEmpty ? '—' : notes,
+            GridColumn.split when other.values.outstanding > 0 =>
+              'A receber ${Money(other.values.outstanding).format()}',
+            _ => '—',
+          },
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    };
+    return GridRowShell(
+      accent: other.entry.isIncome ? context.fin.positive : context.fin.expense,
+      zebra: index.isOdd,
+      height: GridLayout.rowH,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (col, width) in layout.cells)
+            SizedBox(width: width, child: cell(col)),
+          SizedBox(
+            width: GridLayout.actionW,
+            child: IconButton(
+              tooltip: 'Abrir detalhes',
+              icon: const Icon(Icons.chevron_right),
+              onPressed: () => _openOther(context, other),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _txRow(
     BuildContext context,
     FinanceController fc,
@@ -1601,6 +2023,9 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     int index,
     GridLayout layout,
   ) {
+    if (it.other case final other?) {
+      return _otherGridRow(context, it, other, index, layout);
+    }
     final e = fc.engine;
     final tx = it.tx;
     final (category: catName, sub: subName, :desc, :notes) = _cols(e, it);
@@ -2350,6 +2775,13 @@ sealed class _Entry {
   DateTime get createdAt;
 }
 
+typedef _OtherDetail = ({
+  OtherEntry entry,
+  OtherRowValues values,
+  String? sharedId,
+  OtherExtras extras,
+});
+
 class _TxEntry extends _Entry {
   final FinTransaction tx;
   @override
@@ -2360,7 +2792,8 @@ class _TxEntry extends _Entry {
 
   /// Compra no cartão exibida individualmente (mostra a fatura).
   final bool isCard;
-  _TxEntry(this.tx, this.date, this.amount, {this.isCard = false});
+  final _OtherDetail? other;
+  _TxEntry(this.tx, this.date, this.amount, {this.isCard = false, this.other});
   @override
   DateTime get createdAt => tx.createdAt;
 }
