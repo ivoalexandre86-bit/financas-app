@@ -62,6 +62,10 @@ abstract class SharedApi {
 
   /// Tira um cartão meu do grupo.
   Future<void> removeGroupCard(String groupId, String cardKey);
+
+  /// Junta o grupo [groupId] no [intoId] (os dois meus): tudo passa para o
+  /// destino, sem repetir, e o grupo [groupId] fica arquivado.
+  Future<Map<String, Object?>> mergeGroup(String groupId, String intoId);
   Future<void> updateExpense(String id, Map<String, Object?> body);
   Future<void> deleteExpense(String id);
 
@@ -223,6 +227,10 @@ class HttpSharedApi implements SharedApi {
   Future<void> removeGroupCard(String groupId, String cardKey) => api.delete(
     'shared/groups/$groupId/cards/${Uri.encodeComponent(cardKey)}',
   );
+
+  @override
+  Future<Map<String, Object?>> mergeGroup(String groupId, String intoId) =>
+      api.post('shared/groups/$groupId/merge', {'into': intoId});
 
   @override
   Future<void> updateExpense(String id, Map<String, Object?> body) =>

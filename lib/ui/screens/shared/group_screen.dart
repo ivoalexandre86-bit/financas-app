@@ -274,6 +274,12 @@ class GroupScreen extends StatelessWidget {
                 ),
               if (owner)
                 const PopupMenuItem(value: 'rename', child: Text('Renomear')),
+              if (owner && !g.archived)
+                const PopupMenuItem(
+                  key: ValueKey('group-merge'),
+                  value: 'merge',
+                  child: Text('Juntar com outro grupo'),
+                ),
               if (owner)
                 PopupMenuItem(
                   value: 'archive',
@@ -459,6 +465,8 @@ class GroupScreen extends StatelessWidget {
         if (name != null && context.mounted) {
           await runAction(context, () => sc.updateGroup(g, name: name));
         }
+      case 'merge':
+        await _merge(context, g);
       case 'archive':
         await runAction(
           context,
@@ -477,6 +485,69 @@ class GroupScreen extends StatelessWidget {
           if (ok && context.mounted) Navigator.pop(context);
         }
     }
+  }
+
+  /// Junta este grupo em outro grupo meu: tudo passa para o escolhido,
+  /// sem repetir, e este fica arquivado.
+  Future<void> _merge(BuildContext context, ShareGroup g) async {
+    final sc = context.read<SharedController>();
+    final options = [
+      for (final o in sc.groups)
+        if (o.id != g.id && !o.archived && o.myRole == ShareRole.owner) o,
+    ];
+    if (options.isEmpty) {
+      showMessage(context, 'Você não tem outro grupo para juntar este.');
+      return;
+    }
+    final into = await showDialog<ShareGroup>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Juntar com qual grupo?'),
+        children: [
+          for (final o in options)
+            SimpleDialogOption(
+              key: ValueKey('merge-into-${o.id}'),
+              onPressed: () => Navigator.pop(ctx, o),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(o.name),
+                subtitle: Text(
+                  '${o.expenses.where((e) => !e.isDeleted).length} despesa(s)'
+                  ' · ${o.activeMembers.length} participante(s)',
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (into == null || !context.mounted) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Juntar "${g.name}" em "${into.name}"?',
+      message:
+          'Despesas, divisões, pagamentos, contas fixas, acertos, cartões e '
+          'participantes passam para "${into.name}". A mesma despesa nos dois '
+          'grupos fica uma só (vale a que já tem pagamento). "${g.name}" fica '
+          'arquivado. Não dá para desfazer.',
+      confirm: 'Juntar',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    Map<String, Object?>? out;
+    final done = await runAction(context, () async {
+      out = await sc.mergeGroup(g, into);
+    });
+    if (!done || !context.mounted) return;
+    final moved = out?['moved'] ?? 0;
+    final merged = out?['merged'] ?? 0;
+    showMessage(
+      context,
+      'Grupos juntos: $moved despesa(s) passaram e $merged repetida(s) ficaram uma só.',
+    );
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => GroupScreen(groupId: into.id)),
+    );
   }
 
   Future<void> _recurrence(

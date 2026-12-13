@@ -11,6 +11,10 @@ import '../domain/models/entities.dart';
 import '../domain/models/shared.dart';
 import 'finance_controller.dart';
 
+/// Diferença máxima de datas para tratar duas compras do mesmo valor, de
+/// pessoas diferentes, como a mesma (igual à conciliação do banco).
+const _samePurchaseDays = 3;
+
 /// Estado das despesas compartilhadas do usuário logado.
 ///
 /// O servidor é a fonte da verdade (grupos, divisões, pagamentos). Este
@@ -108,6 +112,7 @@ class SharedController extends ChangeNotifier {
         state = await api.state();
         error = null;
         loaded = true;
+        await _followMerges();
         if (await _push()) state = await api.state();
       });
       await finance.applyShared(state);
@@ -120,6 +125,7 @@ class SharedController extends ChangeNotifier {
 
   Future<void> _reconcile() async {
     if (_running != null || !loaded) return;
+    await _followMerges();
     final (ups, dels) = OwnerReconcile.plan(
       state: state,
       engine: finance.engine,
@@ -134,6 +140,30 @@ class SharedController extends ChangeNotifier {
       return;
     }
     await refresh();
+  }
+
+  /// Grupo juntado em outro: passa as referências do meu orçamento (cartões
+  /// do grupo e categorias no WhatsApp dos cartões) para o grupo de destino.
+  Future<void> _followMerges() async {
+    for (final g in state.groups) {
+      final to = g.mergedInto;
+      if (to == null || !finance.refersToSharedGroup(g.id)) continue;
+      await finance.remapSharedGroup(g.id, to, g.mergedCategories);
+    }
+  }
+
+  /// Junta o grupo [g] no [into] (os dois meus). Retorna o resumo do
+  /// servidor (quantas despesas passaram e quantas repetidas ficaram uma só).
+  Future<Map<String, Object?>?> mergeGroup(
+    ShareGroup g,
+    ShareGroup into,
+  ) async {
+    final api = this.api;
+    if (api == null) return null;
+    final out = await api.mergeGroup(g.id, into.id);
+    await refresh();
+    await _followMerges();
+    return out;
   }
 
   /// Envia as mudanças do meu orçamento. Retorna se enviou algo.
@@ -344,6 +374,32 @@ class SharedController extends ChangeNotifier {
     };
     final taken = <String>{};
     final rulesTaken = <String>{};
+    // Despesas de outras pessoas já usadas como par (cada uma vale uma vez).
+    final paired = <String>{};
+    bool otherHas(ShareGroup g, int total, List<DateTime> dates) {
+      for (final e in g.expenses) {
+        if (e.isDeleted ||
+            e.ownerId == me ||
+            e.total != total ||
+            paired.contains(e.id)) {
+          continue;
+        }
+        final near = dates.any(
+          (d) =>
+              Dates.dateOnly(e.date)
+                  .difference(Dates.dateOnly(d))
+                  .inDays
+                  .abs() <=
+              _samePurchaseDays,
+        );
+        if (near) {
+          paired.add(e.id);
+          return true;
+        }
+      }
+      return false;
+    }
+
     for (final g in managedGroups) {
       if (g.archived) continue;
       ShareCategory? categoryFor(String? budgetCat) =>
@@ -371,13 +427,13 @@ class SharedController extends ChangeNotifier {
           }
           final cat = categoryFor(t.categoryId);
           if (cat == null) continue;
+          final src = OwnerReconcile.sourceOf(engine, t, groupId: g.id);
+          // A mesma compra já lançada no grupo por outra pessoa (ex.: veio
+          // do banco no cartão de um e já estava lançada pelo outro): fica a
+          // que já existe, com a divisão e os pagamentos dela.
+          if (otherHas(g, src.total, [t.date, src.date, cash])) continue;
           expenses.add(
-            GroupCardExpense(
-              OwnerReconcile.sourceOf(engine, t, groupId: g.id),
-              cat.id,
-              t.categoryId,
-              cardId: card.id,
-            ),
+            GroupCardExpense(src, cat.id, t.categoryId, cardId: card.id),
           );
         }
         final all = finance.data.recurringRules;

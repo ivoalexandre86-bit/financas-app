@@ -225,6 +225,49 @@ void main() {
       sc.dispose();
     });
 
+    test(
+      'compra já lançada no grupo por outra pessoa não entra de novo',
+      () async {
+        final now = DateTime.now();
+        final dela = SharedExpense(
+          id: 'e-dela',
+          groupId: 'g1',
+          ownerId: gabriela,
+          categoryId: 'c-casa',
+          categoryName: 'Casa',
+          description: 'Mercado (lançado pela Gabriela)',
+          total: 30000,
+          date: now.subtract(const Duration(days: 2)),
+          source: 'manual',
+          allocations: const [
+            ShareAllocation(robson, 5000, 15000),
+            ShareAllocation(gabriela, 5000, 15000),
+          ],
+        );
+        final (fc, sc, api) = await setup(_group(me: robson, expenses: [dela]));
+        await sc.linkGroupCard('g1', 'casa', true);
+        for (final (id, cents) in [('tx-igual', 30000), ('tx-outra', 4500)]) {
+          await fc.saveTransaction(
+            FinTransaction(
+              id: id,
+              type: TransactionType.expense,
+              amount: Money(cents),
+              description: 'Mercado',
+              date: now,
+              cardId: 'casa',
+              status: TransactionStatus.completed,
+            ),
+          );
+        }
+        api.bodies.clear();
+        await sc.refresh();
+        final keys = api.bodies.map((b) => b['sourceKey']).toSet();
+        expect(keys, isNot(contains('tx-igual')));
+        expect(keys, contains('tx-outra'));
+        sc.dispose();
+      },
+    );
+
     test('compra já no grupo sem o cartão: reenviada com ele', () async {
       final (fc, sc, api) = await setup(_group(me: robson));
       await fc.saveTransaction(
