@@ -510,7 +510,8 @@ class GroupCardReconcileResult {
 ///   item volta ao orçamento como a sincronização o lançaria (ou para
 ///   revisar, se a conexão não lança sozinha).
 /// Só mexe em lançamentos criados pela sincronização; o que o usuário
-/// lançou ou conciliou à mão fica como está.
+/// lançou ou conciliou à mão, e o que já está no grupo como compra minha,
+/// fica como está.
 class GroupCardReconcile {
   GroupCardReconcile._();
 
@@ -520,6 +521,7 @@ class GroupCardReconcile {
     required List<FinTransaction> transactions,
     required List<GroupPurchase> Function(OpenFinanceConnection c) purchasesFor,
     required String? Function(String description, bool income) categoryFor,
+    Set<String> protectedTxIds = const {},
   }) {
     final txById = {for (final t in transactions) t.id: t};
     final extOut = <String, ExternalTransaction>{};
@@ -565,18 +567,23 @@ class GroupCardReconcile {
         released++;
       }
 
-      // 2. Lançado pela sincronização, mas o dependente já pôs no grupo.
-      final open = [
+      // 2. Lançado pela sincronização (ou à espera de revisão), mas o
+      // dependente já pôs no grupo. Compras minhas já enviadas ao grupo
+      // ([protectedTxIds]) ficam.
+      final open = <(ExternalTransaction, FinTransaction?)>[
         for (final e in mine)
-          if (e.status == ExternalTxStatus.imported &&
-              !extOut.containsKey(e.id))
-            if (txById[e.matchedTransactionId] case final t?
-                when BankSync.createdBySync(t) &&
-                    t.externalId == e.externalId &&
-                    t.cardId == c.linkedCardId &&
-                    t.type == TransactionType.expense &&
-                    t.status != TransactionStatus.cancelled)
-              (e, t),
+          if (!extOut.containsKey(e.id))
+            if (e.status == ExternalTxStatus.pending)
+              (e, null)
+            else if (e.status == ExternalTxStatus.imported)
+              if (txById[e.matchedTransactionId] case final t?
+                  when BankSync.createdBySync(t) &&
+                      !protectedTxIds.contains(t.id) &&
+                      t.externalId == e.externalId &&
+                      t.cardId == c.linkedCardId &&
+                      t.type == TransactionType.expense &&
+                      t.status != TransactionStatus.cancelled)
+                (e, t),
       ]..sort((a, b) => a.$1.date.compareTo(b.$1.date));
       for (final (e, t) in open) {
         GroupPurchase? best;
@@ -591,8 +598,10 @@ class GroupCardReconcile {
         }
         if (best == null) continue;
         used.add(best.budgetTxId);
-        deleted.add(t.id);
-        txOut.remove(t.id);
+        if (t != null) {
+          deleted.add(t.id);
+          txOut.remove(t.id);
+        }
         extOut[e.id] = e.copyWith(
           status: ExternalTxStatus.inGroup,
           matchedTransactionId: best.budgetTxId,

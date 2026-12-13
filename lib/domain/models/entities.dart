@@ -1500,6 +1500,12 @@ class AppSettings {
   /// fatura. Sem data = mês atual.
   final Map<String, String> sharedGroupCardSince;
 
+  /// Meu cartão (id) → cartões do grupo de outros participantes que são
+  /// adicionais dele (dependentes): as compras feitas neles também vêm no
+  /// meu banco (Open Finance) e já estão no grupo. Sem entrada = todos os
+  /// cartões dos outros participantes nos grupos desse cartão.
+  final Map<String, List<String>> dependentShareCards;
+
   /// Compras/recorrências do cartão do grupo que o usuário tirou do grupo
   /// (id do lançamento, ou `rule:<id>`): não voltam a ser compartilhadas.
   final List<String> sharedAutoSkip;
@@ -1537,6 +1543,7 @@ class AppSettings {
     this.sharedAccountId,
     this.sharedBudgetMode = SharedBudgetMode.total,
     this.sharedGroupCardSince = const {},
+    this.dependentShareCards = const {},
     this.sharedAutoSkip = const [],
     this.calculatorNotes,
     this.calculatorHistory,
@@ -1576,6 +1583,7 @@ class AppSettings {
     String? sharedAccountId,
     SharedBudgetMode? sharedBudgetMode,
     Map<String, String>? sharedGroupCardSince,
+    Map<String, List<String>>? dependentShareCards,
     List<String>? sharedAutoSkip,
     List<Object?>? calculatorNotes,
     List<Object?>? calculatorHistory,
@@ -1611,6 +1619,7 @@ class AppSettings {
     sharedAccountId: sharedAccountId ?? this.sharedAccountId,
     sharedBudgetMode: sharedBudgetMode ?? this.sharedBudgetMode,
     sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
+    dependentShareCards: dependentShareCards ?? this.dependentShareCards,
     sharedAutoSkip: sharedAutoSkip ?? this.sharedAutoSkip,
     calculatorNotes: calculatorNotes ?? this.calculatorNotes,
     calculatorHistory: calculatorHistory ?? this.calculatorHistory,
@@ -1646,6 +1655,8 @@ class AppSettings {
       'sharedBudgetMode': sharedBudgetMode.name,
     if (sharedGroupCardSince.isNotEmpty)
       'sharedGroupCardSince': sharedGroupCardSince,
+    if (dependentShareCards.isNotEmpty)
+      'dependentShareCards': dependentShareCards,
     if (sharedAutoSkip.isNotEmpty) 'sharedAutoSkip': sharedAutoSkip,
     if (calculatorNotes?.isNotEmpty ?? false)
       'calculatorNotes': calculatorNotes,
@@ -1715,6 +1726,16 @@ class AppSettings {
         ? {
             for (final e in (j['sharedGroupCardSince'] as Map).entries)
               if (e.value is String) '${e.key}': e.value as String,
+          }
+        : const {},
+    dependentShareCards: j['dependentShareCards'] is Map
+        ? {
+            for (final e in (j['dependentShareCards'] as Map).entries)
+              if (e.value is List)
+                '${e.key}': [
+                  for (final x in e.value as List)
+                    if (x is String) x,
+                ],
           }
         : const {},
     sharedAutoSkip: j['sharedAutoSkip'] is List

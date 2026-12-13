@@ -9,7 +9,6 @@ import '../domain/engine/financial_engine.dart';
 import '../domain/engine/shared_engine.dart';
 import '../domain/models/entities.dart';
 import '../domain/models/shared.dart';
-import '../domain/open_finance/bank_sync.dart';
 import 'finance_controller.dart';
 
 /// Estado das despesas compartilhadas do usuário logado.
@@ -109,6 +108,10 @@ class SharedController extends ChangeNotifier {
         state = await api.state();
         error = null;
         loaded = true;
+        // Antes de enviar as compras do cartão do grupo: o que o banco trouxe
+        // e um dependente já lançou no grupo sai do meu orçamento (e não vai
+        // para o grupo como compra minha).
+        await finance.reconcileGroupCards(state);
         if (await _push()) state = await api.state();
       });
       await finance.applyShared(state);
@@ -349,24 +352,6 @@ class SharedController extends ChangeNotifier {
       if (g.archived) continue;
       ShareCategory? categoryFor(String? budgetCat) =>
           suggestCategory(g, budgetCat) ?? g.activeCategories.firstOrNull;
-      // Compras que outros participantes (dependentes do cartão) já
-      // lançaram no grupo: o banco do titular também as traz.
-      final others = [
-        for (final e in g.expenses)
-          if (!e.isDeleted &&
-              e.ownerId != me &&
-              (e.groupCardId != null || e.notes == 'Cartão do grupo'))
-            e,
-      ];
-      bool fromOthers(FinTransaction t) =>
-          t.externalId != null &&
-          BankSync.createdBySync(t) &&
-          others.any(
-            (e) =>
-                e.total == t.amount.cents &&
-                Dates.daysBetween(e.date, t.date).abs() <=
-                    BankSync.toleranceDays,
-          );
       // Todos os cartões do grupo (ex.: cartão casa dos dois).
       for (final card in finance.sharedGroupCardList(g.id)) {
         final since =
@@ -380,7 +365,6 @@ class SharedController extends ChangeNotifier {
               SharedBudgetSync.isDerived(t.id) ||
               shared.contains(t.id) ||
               skip.contains(t.id) ||
-              fromOthers(t) ||
               !taken.add(t.id)) {
             continue;
           }

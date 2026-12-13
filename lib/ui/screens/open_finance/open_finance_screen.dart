@@ -516,6 +516,8 @@ class _ConnectionCard extends StatelessWidget {
               value: c.autoImport && linkedToApp,
               onChanged: linkedToApp ? (v) => fc.setAutoImport(c, v) : null,
             ),
+            if (c.linkedCardId case final cardId?)
+              _DependentCards(cardId: cardId),
             const SizedBox(height: 4),
             Row(
               children: [
@@ -1139,6 +1141,56 @@ class _OpenFinanceDemoState extends State<OpenFinanceDemo> {
             onPressed: () => openSubscription(context),
             child: const Text('Ver planos'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cartões do grupo de outros participantes que são adicionais
+/// (dependentes) do cartão vinculado: as compras deles chegam no banco do
+/// titular e já estão no grupo, então não entram de novo.
+class _DependentCards extends StatelessWidget {
+  final String cardId;
+  const _DependentCards({required this.cardId});
+
+  @override
+  Widget build(BuildContext context) {
+    final fc = context.watch<FinanceController>();
+    final s = fc.sharedState;
+    final options = fc.dependentCardOptions(cardId, s);
+    if (options.isEmpty) return const SizedBox.shrink();
+    final chosen = fc.dependentShareCardIds(cardId, s);
+    return Padding(
+      key: const ValueKey('of-dependent-cards'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Cartões adicionais deste cartão',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          Text(
+            'Este é um cartão do grupo. Marque os cartões dos outros '
+            'participantes que são adicionais (dependentes) dele: o banco '
+            'traz as compras deles, que já estão no grupo, e elas não entram '
+            'de novo. Desmarque o cartão próprio de outra pessoa.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          for (final k in options)
+            CheckboxListTile(
+              key: ValueKey('of-dependent-${k.id}'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: chosen.contains(k.id),
+              title: Text(k.name),
+              subtitle: k.ownerName.isEmpty ? null : Text(k.ownerName),
+              onChanged: (v) => runAction(
+                context,
+                () => fc.setDependentShareCard(cardId, k.id, v ?? false),
+              ),
+            ),
         ],
       ),
     );

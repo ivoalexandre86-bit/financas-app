@@ -171,8 +171,14 @@ void main() {
           id: 'g1',
           name: 'Casa',
           ownerId: 'titular',
+          cards: const [
+            ShareCard(id: 'sc0', ownerId: 'titular', name: 'Casa'),
+            ShareCard(id: 'sc1', ownerId: 'dependente', name: 'Casa adicional'),
+            ShareCard(id: 'sc2', ownerId: 'conjuge', name: 'Cartão próprio'),
+          ],
           expenses: [
             exp('dep', 'dependente', card: 'sc1'),
+            exp('proprio', 'conjuge', card: 'sc2'),
             exp('minha', 'titular', card: 'sc1'),
             exp('avulsa', 'dependente'),
           ],
@@ -196,6 +202,19 @@ void main() {
         ),
       ],
     );
+    // Sem escolha: todos os cartões dos outros contam como adicionais.
+    expect(
+      fc.groupPurchasesFor(conn, s).map((g) => g.expenseId),
+      unorderedEquals(['dep', 'proprio']),
+    );
+    expect(
+      fc.dependentCardOptions('card_casa', s).map((k) => k.id),
+      unorderedEquals(['sc1', 'sc2']),
+    );
+    // O cartão próprio do cônjuge não é adicional do meu (a escolha parte
+    // das compartilhadas já recebidas).
+    await fc.applyShared(s);
+    await fc.setDependentShareCard('card_casa', 'sc2', false);
     final got = fc.groupPurchasesFor(conn, s);
     expect(got.map((g) => g.expenseId), ['dep']);
     expect(got.single.budgetTxId, 'sh_pr_dep');
@@ -298,6 +317,37 @@ void main() {
     expect(manual.externals.single.status, ExternalTxStatus.pending);
   });
 
+  test('compra minha já enviada ao grupo não é tomada pelo dependente', () {
+    final r = plan([bank('minha', 11, 10000, 'POSTO')]);
+    final t = r.transactions.single;
+    final g = GroupCardReconcile.plan(
+      connections: [conn],
+      externals: r.externals,
+      transactions: r.transactions,
+      purchasesFor: (_) => [dependent('e1', 12, 10000)],
+      categoryFor: (_, _) => null,
+      protectedTxIds: {t.id},
+    );
+    expect(g.isEmpty, isTrue);
+  });
+
+  test('item à espera de revisão também reconhece a compra do grupo', () {
+    final manual = conn.copyWith(autoImport: false);
+    final r = BankSync.plan(
+      connection: manual,
+      fetched: [bank('dep', 11, 7000, 'FARMACIA')],
+      existing: const [],
+      candidates: const [],
+      categoryFor: (_, _) => null,
+    );
+    expect(r.externals.single.status, ExternalTxStatus.pending);
+    final g = reconcile(r.externals, const [], [
+      dependent('e1', 10, 7000),
+    ], connection: manual);
+    expect(g.claimed, 1);
+    expect(g.externals.single.status, ExternalTxStatus.inGroup);
+    expect(g.deletedTransactionIds, isEmpty);
+  });
   test('lançamento conciliado ou feito à mão não sai', () {
     final mine = FinTransaction(
       id: 'tx_minha',
@@ -354,6 +404,9 @@ void main() {
           id: 'g1',
           name: 'Casa',
           ownerId: 'titular',
+          cards: const [
+            ShareCard(id: 'sc1', ownerId: 'dependente', name: 'Adicional'),
+          ],
           expenses: expenses,
         ),
       ],

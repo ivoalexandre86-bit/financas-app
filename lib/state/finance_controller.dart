@@ -3007,7 +3007,7 @@ class FinanceController extends ChangeNotifier {
     _lastShared = state;
     final account = sharedAccount;
     if (account == null || state.userId.isEmpty) {
-      return _reconcileGroupCards(state);
+      return reconcileGroupCards(state);
     }
     final mode = sharedBudgetMode;
     final shares = _sharesFor(data, state);
@@ -3035,7 +3035,7 @@ class FinanceController extends ChangeNotifier {
       mode: mode,
     );
     if (puts.isEmpty && deletes.isEmpty) {
-      return await _reconcileGroupCards(state) || changed;
+      return await reconcileGroupCards(state) || changed;
     }
     for (final c in SharedBudgetSync.missingCategories(data.categories)) {
       ops.add(WriteOp.put(Coll.categories, c.id, c.toJson()));
@@ -3043,17 +3043,23 @@ class FinanceController extends ChangeNotifier {
     ops.addAll(puts.map(_putTx));
     ops.addAll(deletes.map((id) => WriteOp.delete(Coll.transactions, id)));
     await _commit(ops);
-    await _reconcileGroupCards(state);
+    await reconcileGroupCards(state);
     return true;
   }
 
   /// Liga (ou desliga) os itens do banco do cartão do grupo às compras que
-  /// os dependentes lançaram no grupo ([GroupCardReconcile]). Retorna se
-  /// algo mudou.
-  Future<bool> _reconcileGroupCards(SharedState? s) async {
+  /// os dependentes lançaram no grupo ([GroupCardReconcile]). Chamado
+  /// também antes de enviar as compras do cartão ao grupo. Retorna se algo
+  /// mudou.
+  Future<bool> reconcileGroupCards(SharedState? s) async {
     if (s == null || s.userId.isEmpty) return false;
     final r = GroupCardReconcile.plan(
       connections: connections,
+      // Compras minhas já no grupo: nunca são de um dependente.
+      protectedTxIds: {
+        for (final e in s.allExpenses)
+          if (e.ownerId == s.userId && !e.isDeleted) ?e.sourceKey,
+      },
       externals: externalTransactions,
       transactions: data.transactions,
       purchasesFor: (c) => groupPurchasesFor(c, s),
@@ -3076,6 +3082,9 @@ class FinanceController extends ChangeNotifier {
   }
 
   SharedState? _lastShared;
+
+  /// Últimas despesas compartilhadas recebidas (nulo antes de chegarem).
+  SharedState? get sharedState => _lastShared;
 
   static bool _sameShares(
     Map<String, (int, int)> a,
@@ -3674,13 +3683,20 @@ class FinanceController extends ChangeNotifier {
   ) {
     final card = c.linkedCardId;
     if (card == null || s == null || s.userId.isEmpty) return const [];
+    final chosen = data.settings.dependentShareCards[card];
+    final extras = dependentShareCardIds(card, s);
+    if (extras.isEmpty) return const [];
     return [
       for (final g in s.groups)
         if (sharedGroupCardIds(g.id).contains(card))
           for (final e in g.expenses)
             if (!e.isDeleted &&
                 e.ownerId != s.userId &&
-                (e.groupCardId != null || e.notes == 'Cartão do grupo'))
+                (e.groupCardId == null
+                    // Compra antiga, sem o cartão anotado: só quando não
+                    // houve escolha (todos os cartões dos outros contam).
+                    ? chosen == null && e.notes == 'Cartão do grupo'
+                    : extras.contains(e.groupCardId)))
               GroupPurchase(
                 expenseId: e.id,
                 budgetTxId: 'sh_pr_${e.id}',
@@ -3690,6 +3706,50 @@ class FinanceController extends ChangeNotifier {
                 description: e.description,
               ),
     ];
+  }
+
+  /// Cartões do grupo de outros participantes nos grupos do meu cartão
+  /// [cardId]: os candidatos a adicionais (dependentes) dele.
+  List<ShareCard> dependentCardOptions(String cardId, SharedState? s) {
+    if (s == null || s.userId.isEmpty) return const [];
+    final seen = <String>{};
+    return [
+      for (final g in s.groups)
+        if (!g.archived && sharedGroupCardIds(g.id).contains(cardId))
+          for (final k in g.cards)
+            if (k.ownerId != s.userId && seen.add(k.id)) k,
+    ];
+  }
+
+  /// Adicionais escolhidos do meu cartão [cardId]; sem escolha, todos os
+  /// cartões dos outros participantes nos grupos dele.
+  Set<String> dependentShareCardIds(String cardId, SharedState? s) {
+    final chosen = data.settings.dependentShareCards[cardId];
+    if (chosen != null) return chosen.toSet();
+    return {for (final k in dependentCardOptions(cardId, s)) k.id};
+  }
+
+  /// Marca ([on]) ou desmarca o cartão do grupo [shareCardId] como adicional
+  /// do meu cartão [cardId] e refaz a ligação com o banco.
+  Future<void> setDependentShareCard(
+    String cardId,
+    String shareCardId,
+    bool on,
+  ) async {
+    final s = _lastShared;
+    final ids = dependentShareCardIds(cardId, s);
+    on ? ids.add(shareCardId) : ids.remove(shareCardId);
+    final st = data.settings;
+    final u = st.copyWith(
+      dependentShareCards: {
+        ...st.dependentShareCards,
+        cardId: ids.toList()..sort(),
+      },
+    );
+    data = data.copyWith(settings: u);
+    notifyListeners();
+    await repo.saveSettings(u);
+    await reconcileGroupCards(s);
   }
 
   Future<BankSyncResult> _syncOnce(OpenFinanceConnection c) async {
@@ -3736,7 +3796,12 @@ class FinanceController extends ChangeNotifier {
       connections = await repo.loadConnections();
       externalTransactions = await repo.loadExternalTransactions();
       notifyListeners();
-      await _reconcileGroupCards(_lastShared);
+      try {
+        await reconcileGroupCards(_lastShared);
+      } catch (e) {
+        // A sincronização já foi gravada; a ligação refaz na próxima vez.
+        debugPrint('Cartão do grupo: $e');
+      }
       return plan;
     } catch (e) {
       final failed = c.copyWith(lastError: _syncErrorText(e));
