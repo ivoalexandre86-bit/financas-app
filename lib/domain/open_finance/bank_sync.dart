@@ -29,6 +29,29 @@ class ProviderTransaction {
   });
 }
 
+/// Compra que outro participante já lançou no grupo compartilhado ligado ao
+/// cartão desta conexão (ex.: compra de um dependente do cartão). O banco
+/// traz a mesma compra; ela não deve entrar de novo no orçamento.
+class GroupPurchase {
+  final String expenseId;
+
+  /// Linha do meu orçamento que representa a compra (minha parte).
+  final String budgetTxId;
+  final String groupName;
+  final Money total;
+  final DateTime date;
+  final String description;
+
+  const GroupPurchase({
+    required this.expenseId,
+    required this.budgetTxId,
+    required this.groupName,
+    required this.total,
+    required this.date,
+    required this.description,
+  });
+}
+
 /// O que a sincronização deve gravar.
 class BankSyncResult {
   final List<ExternalTransaction> externals;
@@ -54,7 +77,11 @@ class BankSyncResult {
   /// Removidos no banco.
   final int removed;
 
+  /// Já lançados no grupo por outro participante (não importados).
+  final int inGroup;
+
   const BankSyncResult({
+    this.inGroup = 0,
     required this.externals,
     required this.transactions,
     required this.deletedTransactionIds,
@@ -117,6 +144,7 @@ class BankSync {
     required List<ExternalTransaction> existing,
     required List<FinTransaction> candidates,
     required String? Function(String description, bool income) categoryFor,
+    List<GroupPurchase> groupPurchases = const [],
   }) {
     final exts = <String, ExternalTransaction>{
       for (final e in existing)
@@ -135,7 +163,13 @@ class BankSync {
     final txOut = <String, FinTransaction>{};
     final orphans = <String>{};
     var added = 0, matched = 0, imported = 0, scheduled = 0;
-    var confirmed = 0, removed = 0;
+    var confirmed = 0, removed = 0, inGroup = 0;
+    // Cada compra do grupo representa um item do banco só.
+    final usedGroup = <String>{
+      for (final e in exts.values)
+        if (e.status == ExternalTxStatus.inGroup)
+          if (e.matchedTransactionId case final id?) id,
+    };
 
     void putExt(ExternalTransaction e) {
       exts[e.externalId] = e;
@@ -324,6 +358,32 @@ class BankSync {
         matched++;
         continue;
       }
+      // Sem par no meu orçamento: a compra pode ter sido lançada no grupo
+      // por outro participante (dependente do cartão). Fica registrada,
+      // mas não vira lançamento — a minha parte já vem do grupo.
+      if (!income) {
+        GroupPurchase? same;
+        var sameDiff = 1 << 30;
+        for (final g in groupPurchases) {
+          if (usedGroup.contains(g.budgetTxId) || g.total != amount) continue;
+          final diff = Dates.daysBetween(g.date, day).abs();
+          if (diff <= toleranceDays && diff < sameDiff) {
+            same = g;
+            sameDiff = diff;
+          }
+        }
+        if (same != null) {
+          usedGroup.add(same.budgetTxId);
+          putExt(
+            ext.copyWith(
+              status: ExternalTxStatus.inGroup,
+              matchedTransactionId: same.budgetTxId,
+            ),
+          );
+          inGroup++;
+          continue;
+        }
+      }
       final canCreate =
           connection.linkedAccountId != null || connection.linkedCardId != null;
       if (canCreate && (f.pending || connection.autoImport)) {
@@ -374,6 +434,7 @@ class BankSync {
       scheduled: scheduled,
       confirmed: confirmed,
       removed: removed,
+      inGroup: inGroup,
     );
   }
 }

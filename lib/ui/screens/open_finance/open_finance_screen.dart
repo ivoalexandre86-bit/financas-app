@@ -402,6 +402,9 @@ class _ConnectionCard extends StatelessWidget {
                   e.status == ExternalTxStatus.matched),
         )
         .length;
+    final inGroup = items
+        .where((e) => e.status == ExternalTxStatus.inGroup)
+        .length;
     final linkedToApp = c.linkedAccountId != null || c.linkedCardId != null;
     final color = !active
         ? context.fin.warning
@@ -444,6 +447,11 @@ class _ConnectionCard extends StatelessWidget {
             InfoRow.text('Transações recebidas', '${items.length}'),
             if (scheduled > 0)
               InfoRow.text('Previstas pelo banco', '$scheduled na projeção'),
+            if (inGroup > 0)
+              InfoRow.text(
+                'Já lançadas no grupo',
+                '$inGroup (compras de dependentes do cartão)',
+              ),
             if (status != null && status.message != null)
               _StatusNote(status: status),
             if (c.lastError != null)
@@ -653,13 +661,15 @@ String syncSummary(List<BankSyncResult> rs) {
   final scheduled = sum((r) => r.scheduled);
   final confirmed = sum((r) => r.confirmed);
   final removed = sum((r) => r.removed);
+  final inGroup = sum((r) => r.inGroup);
   if (added == 0 && confirmed == 0 && removed == 0) {
     return 'Tudo em dia: nada novo no banco';
   }
-  final review = added - matched - imported - scheduled;
+  final review = added - matched - imported - scheduled - inGroup;
   return [
     if (added > 0) '$added novas',
     if (matched > 0) '$matched conciliadas',
+    if (inGroup > 0) '$inGroup já lançadas no grupo',
     if (imported > 0) '$imported lançadas',
     if (scheduled > 0) '$scheduled previstas na projeção',
     if (confirmed > 0) '$confirmed confirmadas pelo banco',

@@ -3632,6 +3632,33 @@ class FinanceController extends ChangeNotifier {
 
   final _syncing = <String, Future<BankSyncResult>>{};
 
+  /// Compras que outros participantes (ex.: dependentes do cartão) já
+  /// lançaram nos grupos em que o cartão de [c] é cartão do grupo. O banco
+  /// do titular traz todas as compras do cartão; estas não entram de novo.
+  List<GroupPurchase> groupPurchasesFor(
+    OpenFinanceConnection c,
+    SharedState? s,
+  ) {
+    final card = c.linkedCardId;
+    if (card == null || s == null || s.userId.isEmpty) return const [];
+    return [
+      for (final g in s.groups)
+        if (sharedGroupCardIds(g.id).contains(card))
+          for (final e in g.expenses)
+            if (!e.isDeleted &&
+                e.ownerId != s.userId &&
+                (e.groupCardId != null || e.notes == 'Cartão do grupo'))
+              GroupPurchase(
+                expenseId: e.id,
+                budgetTxId: 'sh_pr_${e.id}',
+                groupName: g.name,
+                total: Money(e.total),
+                date: e.date,
+                description: e.description,
+              ),
+    ];
+  }
+
   Future<BankSyncResult> _syncOnce(OpenFinanceConnection c) async {
     if (c.consentStatus != ConsentStatus.active) {
       throw StateError('Consentimento não está ativo');
@@ -3658,6 +3685,7 @@ class FinanceController extends ChangeNotifier {
           d,
           income ? CategoryKind.income : CategoryKind.expense,
         ),
+        groupPurchases: groupPurchasesFor(c, _lastShared),
       );
       final updated = c.copyWith(
         lastSyncAt: DateTime.now(),

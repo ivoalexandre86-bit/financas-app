@@ -110,7 +110,12 @@ enum ExternalTxStatus {
   superseded('Substituído'),
 
   /// Removido pelo banco (agendamento cancelado, estorno do provedor).
-  removed('Removido no banco');
+  removed('Removido no banco'),
+
+  /// Compra no cartão do grupo que outro participante (por exemplo, um
+  /// dependente do cartão) já lançou no grupo compartilhado: não é
+  /// importada de novo; conta só a minha parte, que vem do grupo.
+  inGroup('Já lançada no grupo');
 
   final String label;
   const ExternalTxStatus(this.label);
