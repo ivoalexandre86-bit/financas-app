@@ -12,6 +12,7 @@ import 'package:financas_app/domain/open_finance/bank_sync.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'bank_sync_test.dart' show FakeBank;
 import 'controller_test.dart' show MemoryRepo;
 
 void main() {
@@ -25,13 +26,21 @@ void main() {
     autoImport: true,
   );
 
-  ProviderTransaction bank(String id, int day, int cents, String desc) =>
-      ProviderTransaction(
-        externalId: 'pluggy:$id',
-        date: DateTime(2026, 11, day),
-        signedAmount: Money(-cents),
-        description: desc,
-      );
+  ProviderTransaction bank(
+    String id,
+    int day,
+    int cents,
+    String desc, {
+    bool pending = false,
+    bool deleted = false,
+  }) => ProviderTransaction(
+    externalId: 'pluggy:$id',
+    date: DateTime(2026, 11, day),
+    signedAmount: Money(-cents),
+    description: desc,
+    pending: pending,
+    deleted: deleted,
+  );
 
   GroupPurchase dependent(String id, int day, int cents) => GroupPurchase(
     expenseId: id,
@@ -202,5 +211,174 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  ExternalTransaction extOf(BankSyncResult r, String id) =>
+      r.externals.lastWhere((e) => e.externalId == 'pluggy:$id');
+
+  test('previsto no grupo confirmado com outro ID continua no grupo', () {
+    final first = plan(
+      [bank('p1', 10, 4500, 'PADARIA', pending: true)],
+      group: [dependent('e1', 10, 4500)],
+    );
+    expect(extOf(first, 'p1').status, ExternalTxStatus.inGroup);
+
+    // Remoção do previsto e confirmação chegam juntas.
+    final both = plan(
+      [
+        bank('p1', 10, 4500, 'PADARIA', pending: true, deleted: true),
+        bank('c1', 10, 4500, 'PADARIA'),
+      ],
+      existing: first.externals,
+      group: [dependent('e1', 10, 4500)],
+    );
+    expect(both.transactions, isEmpty);
+    expect(extOf(both, 'c1').status, ExternalTxStatus.inGroup);
+    expect(extOf(both, 'p1').status, ExternalTxStatus.removed);
+
+    // Confirmação chega antes da remoção do previsto.
+    final early = plan(
+      [bank('c1', 10, 4500, 'PADARIA')],
+      existing: first.externals,
+      group: [dependent('e1', 10, 4500)],
+    );
+    expect(early.transactions, isEmpty);
+    expect(extOf(early, 'c1').status, ExternalTxStatus.inGroup);
+    expect(extOf(early, 'p1').status, ExternalTxStatus.superseded);
+  });
+
+  GroupCardReconcileResult reconcile(
+    List<ExternalTransaction> externals,
+    List<FinTransaction> transactions,
+    List<GroupPurchase> group, {
+    OpenFinanceConnection? connection,
+  }) => GroupCardReconcile.plan(
+    connections: [connection ?? conn],
+    externals: externals,
+    transactions: transactions,
+    purchasesFor: (_) => group,
+    categoryFor: (_, _) => null,
+  );
+
+  test('compra lançada no grupo depois do banco sai do orçamento', () {
+    // O banco chegou primeiro: virou lançamento no cartão.
+    final r = plan([bank('dep', 11, 12000, 'MERCADO')]);
+    expect(r.imported, 1);
+
+    // O dependente lança no grupo: o lançamento do banco sai.
+    final g = reconcile(r.externals, r.transactions, [
+      dependent('e1', 10, 12000),
+    ]);
+    expect(g.claimed, 1);
+    expect(g.deletedTransactionIds, [r.transactions.single.id]);
+    expect(g.externals.single.status, ExternalTxStatus.inGroup);
+    expect(g.externals.single.matchedTransactionId, 'sh_pr_e1');
+
+    // Rodar de novo não muda nada.
+    expect(
+      reconcile(g.externals, const [], [dependent('e1', 10, 12000)]).isEmpty,
+      isTrue,
+    );
+
+    // A compra sai do grupo: o item volta ao orçamento.
+    final back = reconcile(g.externals, const [], const []);
+    expect(back.released, 1);
+    expect(back.transactions.single.id, r.transactions.single.id);
+    expect(back.transactions.single.amount, Money(12000));
+    expect(back.externals.single.status, ExternalTxStatus.imported);
+
+    // Sem "lançar sozinho", volta para revisar.
+    final manual = reconcile(
+      g.externals,
+      const [],
+      const [],
+      connection: conn.copyWith(autoImport: false),
+    );
+    expect(manual.transactions, isEmpty);
+    expect(manual.externals.single.status, ExternalTxStatus.pending);
+  });
+
+  test('lançamento conciliado ou feito à mão não sai', () {
+    final mine = FinTransaction(
+      id: 'tx_minha',
+      type: TransactionType.expense,
+      amount: Money(12000),
+      description: 'Mercado',
+      categoryId: 'cat_other_expense',
+      date: d,
+      cardId: 'card_casa',
+    );
+    final r = plan([bank('x', 10, 12000, 'MERCADO')], candidates: [mine]);
+    expect(r.matched, 1);
+    final g = reconcile(
+      r.externals,
+      [...r.transactions],
+      [dependent('e1', 10, 12000)],
+    );
+    expect(g.isEmpty, isTrue);
+  });
+
+  test('banco lido antes do grupo: o grupo corrige ao chegar', () async {
+    final repo = MemoryRepo();
+    final bankApi = FakeBank();
+    final fc = FinanceController(
+      repo,
+      openFinance: bankApi,
+      autoSyncOnLoad: false,
+    );
+    addTearDown(fc.dispose);
+    await repo.write([
+      WriteOp.put(
+        Coll.cards,
+        'card_casa',
+        CreditCard(
+          id: 'card_casa',
+          name: 'Casa',
+          closingDay: 28,
+          dueDay: 3,
+        ).toJson(),
+      ),
+      WriteOp.put(Coll.openFinanceConnections, conn.id, conn.toJson()),
+    ]);
+    await fc.load();
+    await fc.saveSharedGroupCard('g1', 'card_casa');
+    bankApi.put('dep', d, -12000, 'MERCADO');
+    await fc.syncConnection(fc.connections.single);
+    bool fromBank() => fc.data.transactions.any((t) => t.externalId != null);
+    expect(fromBank(), isTrue, reason: 'sem o grupo, entra como lançamento');
+
+    SharedState stateWith(List<SharedExpense> expenses) => SharedState(
+      userId: 'titular',
+      groups: [
+        ShareGroup(
+          id: 'g1',
+          name: 'Casa',
+          ownerId: 'titular',
+          expenses: expenses,
+        ),
+      ],
+    );
+    final dep = SharedExpense(
+      id: 'e1',
+      groupId: 'g1',
+      ownerId: 'dependente',
+      categoryName: 'Mercado',
+      description: 'Mercado',
+      total: 12000,
+      date: d,
+      groupCardId: 'sc1',
+    );
+    await fc.applyShared(stateWith([dep]));
+    expect(fromBank(), isFalse);
+    expect(fc.externalTransactions.single.status, ExternalTxStatus.inGroup);
+
+    // Sincronizar de novo não traz de volta.
+    await fc.syncConnection(fc.connections.single);
+    expect(fromBank(), isFalse);
+
+    // O dependente exclui a compra do grupo: volta ao orçamento.
+    await fc.applyShared(stateWith(const []));
+    expect(fromBank(), isTrue);
+    expect(fc.externalTransactions.single.status, ExternalTxStatus.imported);
   });
 }

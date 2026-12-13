@@ -3006,7 +3006,9 @@ class FinanceController extends ChangeNotifier {
   Future<bool> applyShared(SharedState state) async {
     _lastShared = state;
     final account = sharedAccount;
-    if (account == null || state.userId.isEmpty) return false;
+    if (account == null || state.userId.isEmpty) {
+      return _reconcileGroupCards(state);
+    }
     final mode = sharedBudgetMode;
     final shares = _sharesFor(data, state);
     var changed = false;
@@ -3032,13 +3034,44 @@ class FinanceController extends ChangeNotifier {
       ),
       mode: mode,
     );
-    if (puts.isEmpty && deletes.isEmpty) return changed;
+    if (puts.isEmpty && deletes.isEmpty) {
+      return await _reconcileGroupCards(state) || changed;
+    }
     for (final c in SharedBudgetSync.missingCategories(data.categories)) {
       ops.add(WriteOp.put(Coll.categories, c.id, c.toJson()));
     }
     ops.addAll(puts.map(_putTx));
     ops.addAll(deletes.map((id) => WriteOp.delete(Coll.transactions, id)));
     await _commit(ops);
+    await _reconcileGroupCards(state);
+    return true;
+  }
+
+  /// Liga (ou desliga) os itens do banco do cartão do grupo às compras que
+  /// os dependentes lançaram no grupo ([GroupCardReconcile]). Retorna se
+  /// algo mudou.
+  Future<bool> _reconcileGroupCards(SharedState? s) async {
+    if (s == null || s.userId.isEmpty) return false;
+    final r = GroupCardReconcile.plan(
+      connections: connections,
+      externals: externalTransactions,
+      transactions: data.transactions,
+      purchasesFor: (c) => groupPurchasesFor(c, s),
+      categoryFor: (d, income) => ruleCategoryFor(
+        d,
+        income ? CategoryKind.income : CategoryKind.expense,
+      ),
+    );
+    if (r.isEmpty) return false;
+    await _commit([
+      ...r.transactions.map(_putTx),
+      for (final id in r.deletedTransactionIds)
+        WriteOp.delete(Coll.transactions, id),
+      for (final e in r.externals)
+        WriteOp.put(Coll.externalTransactions, e.id, e.toJson()),
+    ]);
+    externalTransactions = await repo.loadExternalTransactions();
+    notifyListeners();
     return true;
   }
 
@@ -3703,6 +3736,7 @@ class FinanceController extends ChangeNotifier {
       connections = await repo.loadConnections();
       externalTransactions = await repo.loadExternalTransactions();
       notifyListeners();
+      await _reconcileGroupCards(_lastShared);
       return plan;
     } catch (e) {
       final failed = c.copyWith(lastError: _syncErrorText(e));
