@@ -111,7 +111,7 @@ void main() {
       expect(find.text('Salário'), findsNothing);
       final chip = find.byKey(const ValueKey('f-types'));
       expect(chip, findsOneWidget);
-      expect(find.text('Tipo: Despesa'), findsOneWidget);
+      expect(find.text('Movimento: Despesa'), findsOneWidget);
 
       // Remover o filtro traz a receita de volta.
       await tester.tap(find.byTooltip('Remover filtro'));
@@ -122,31 +122,27 @@ void main() {
     },
   );
 
-  testWidgets('coluna Tipo e botões dinâmicos por tipo e categoria', (
+  testWidgets('tipo de registro no painel e remoção pelo cabeçalho', (
     tester,
   ) async {
     final fc = await setup(tester);
-    // Coluna Tipo: transações do usuário e linha de Outras despesas.
-    expect(find.text('TIPO'), findsOneWidget);
-    expect(find.text('Transação'), findsNWidgets(2));
-    expect(find.text('Outra despesa'), findsOneWidget);
+    final origin = find.byKey(const ValueKey('tx-filter-origins-otherExpense'));
+    await tester.tap(find.byKey(const ValueKey('tx-filters')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(origin);
+    await tester.pumpAndSettle();
+    expect(find.text('Transação (2)'), findsOneWidget);
+    await tester.tap(origin);
+    await tester.tap(find.byKey(const ValueKey('tx-filters-done')));
+    await tester.pumpAndSettle();
 
-    // Botões gerados a partir das linhas do mês, com a quantidade.
-    expect(find.byKey(const ValueKey('qo-transaction')), findsOneWidget);
-    expect(find.byKey(const ValueKey('qo-otherExpense')), findsOneWidget);
-    expect(find.byKey(const ValueKey('qo-shared')), findsNothing);
-    expect(find.text('Transação 2'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('qo-otherExpense')));
-    await tester.pump();
     expect(find.text('Aluguel'), findsNothing);
     expect(find.text('Salário'), findsNothing);
     expect(find.text('Outras despesas do mês'), findsOneWidget);
     expect(fc.gridFilter('transactions')!['origins'], ['otherExpense']);
 
-    // Desmarcar volta tudo.
-    await tester.tap(find.byKey(const ValueKey('qo-otherExpense')));
-    await tester.pump();
+    await tester.tap(find.byTooltip('Remover filtro'));
+    await tester.pumpAndSettle();
     expect(find.text('Aluguel'), findsOneWidget);
     expect(find.text('Salário'), findsOneWidget);
   });

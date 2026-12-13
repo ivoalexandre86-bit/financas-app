@@ -25,7 +25,6 @@ import '../../widgets/remembered_filters.dart';
 import '../../widgets/settle_dialog.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/tx_inline_edit.dart';
-import '../../widgets/view_mode.dart';
 import '../cards/invoice_details_screen.dart';
 import 'transaction_details_screen.dart';
 import 'transaction_form_screen.dart';
@@ -119,33 +118,27 @@ String locationName(FinanceData d, String loc) {
 String locationFilterLabel(FinanceData d, String loc) =>
     '${loc.startsWith('a:') ? 'Conta' : 'Cartão'}: ${locationName(d, loc)}';
 
-/// Filtro rápido de status (barra acima da lista).
-enum QuickStatus {
-  all('Todas'),
-  pending('Pendentes'),
-  completed('Concluídas');
+const _openStatuses = {TransactionStatus.planned, TransactionStatus.pending};
+
+bool _isOpenFilter(Set<TransactionStatus> statuses) =>
+    statuses.length == _openStatuses.length &&
+    statuses.containsAll(_openStatuses);
+
+enum _TxView {
+  statement('Extrato visual', Icons.receipt_long_outlined),
+  grid('Tabela detalhada', Icons.table_rows_outlined),
+  cards('Cartões', Icons.view_agenda_outlined);
 
   final String label;
-  const QuickStatus(this.label);
-
-  bool matches(TransactionStatus s) => switch (this) {
-    QuickStatus.all => true,
-    QuickStatus.pending =>
-      s == TransactionStatus.pending || s == TransactionStatus.planned,
-    QuickStatus.completed => s == TransactionStatus.completed,
-  };
+  final IconData icon;
+  const _TxView(this.label, this.icon);
 }
 
-/// Filtro rápido de seção (Receitas / Despesas).
-enum QuickType {
-  all('Tudo', null),
-  income('Receitas', TransactionType.income),
-  expense('Despesas', TransactionType.expense);
-
-  final String label;
-  final TransactionType? type;
-  const QuickType(this.label, this.type);
-}
+typedef _TxFilters = ({
+  TxListFilter details,
+  Set<EntryOrigin> origins,
+  String? category,
+});
 
 class TransactionsScreen extends StatefulWidget {
   /// Só as transações do próprio usuário: esconde as linhas geradas por
@@ -173,15 +166,23 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   bool searching = false;
   String query = '';
   TxListFilter filter = const TxListFilter();
-  QuickStatus quickStatus = QuickStatus.all;
-  QuickType quickType = QuickType.all;
-
-  /// Filtros rápidos dinâmicos (gerados a partir das linhas do período):
-  /// tipo de lançamento (coluna "Tipo") e categoria raiz.
-  Set<EntryOrigin> origins = {};
+  Set<EntryOrigin> origins = const {};
   String? quickCategory;
-  ViewMode view = ViewMode.grid;
+  _TxView view = _TxView.statement;
   final searchCtrl = TextEditingController();
+  final _filterFocus = FocusNode(debugLabel: 'Filtros de movimentações');
+
+  static const _TxFilters _defaultFilters = (
+    details: TxListFilter(),
+    origins: {},
+    category: null,
+  );
+
+  void _applyFilters(_TxFilters value) => setFilters(() {
+    filter = value.details;
+    origins = value.origins;
+    quickCategory = value.category;
+  });
 
   /// Fatura selecionada com clique simples (desktop).
   String? selectedInvoice;
@@ -306,8 +307,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     'tag': FilterJson.ids(filter.tags),
     'holder': FilterJson.ids(filter.holders),
     'inactive': filter.showInactive,
-    'quickStatus': quickStatus.name,
-    'quickType': quickType.name,
     'origins': FilterJson.enums(origins),
     'quickCategory': quickCategory,
     'sort': sort.name,
@@ -321,9 +320,28 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     month = FilterJson.month(j['month']) ?? month;
     allPeriods = j['allPeriods'] as bool? ?? allPeriods;
     showForecast = j['forecast'] as bool? ?? showForecast;
+    final savedTypes = FilterJson.enumSet(TransactionType.values, j['types']);
+    final savedStatuses = FilterJson.enumSet(
+      TransactionStatus.values,
+      j['statuses'],
+    );
+    // Em versões anteriores, os atalhos e o painel eram salvos em campos
+    // separados. A seleção explícita do painel tem precedência.
     filter = TxListFilter(
-      types: FilterJson.enumSet(TransactionType.values, j['types']),
-      statuses: FilterJson.enumSet(TransactionStatus.values, j['statuses']),
+      types: savedTypes.isNotEmpty
+          ? savedTypes
+          : switch (j['quickType']) {
+              'income' => const {TransactionType.income},
+              'expense' => const {TransactionType.expense},
+              _ => const {},
+            },
+      statuses: savedStatuses.isNotEmpty
+          ? savedStatuses
+          : switch (j['quickStatus']) {
+              'pending' => _openStatuses,
+              'completed' => const {TransactionStatus.completed},
+              _ => const {},
+            },
       locations: FilterJson.idsOrOne(j['location'], [
         for (final a in d.accounts) 'a:${a.id}',
         for (final c in d.cards) 'c:${c.id}',
@@ -340,26 +358,23 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       holders: FilterJson.idsOrOne(j['holder'], holderNames(d)),
       showInactive: j['inactive'] as bool? ?? false,
     );
-    quickStatus =
-        FilterJson.enumOrNull(QuickStatus.values, j['quickStatus']) ??
-        quickStatus;
-    quickType =
-        FilterJson.enumOrNull(QuickType.values, j['quickType']) ?? quickType;
     origins = FilterJson.enumSet(EntryOrigin.values, j['origins']);
     quickCategory = j['quickCategory'] as String?;
     sort = FilterJson.enumOrNull(GridColumn.values, j['sort']) ?? sort;
     ascending = j['asc'] as bool? ?? ascending;
-    view = FilterJson.enumOrNull(ViewMode.values, j['view']) ?? view;
+    view = FilterJson.enumOrNull(_TxView.values, j['view']) ?? view;
   }
 
   @override
   void dispose() {
     searchCtrl.dispose();
+    _filterFocus.dispose();
     _hScroll.dispose();
     super.dispose();
   }
 
-  List<_Entry> _items(FinanceController fc) {
+  List<_Entry> _items(FinanceController fc, {TxListFilter? draft}) {
+    final filter = draft ?? this.filter;
     final e = fc.engine;
     final until = allPeriods ? Dates.addMonths(e.today, 12) : month.lastDay;
     final from = allPeriods ? YearMonth(1970, 1) : month;
@@ -394,8 +409,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       if (filter.types.isNotEmpty && !filter.types.contains(t.type)) {
         return false;
       }
-      if (quickType.type != null && t.type != quickType.type) return false;
-      if (!quickStatus.matches(t.status)) return false;
       if (filter.statuses.isNotEmpty && !filter.statuses.contains(t.status)) {
         return false;
       }
@@ -462,7 +475,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         }
         continue;
       }
-      if (!_invoiceMatches(invoice, slice)) continue;
+      if (!_invoiceMatches(invoice, slice, filter)) continue;
       out.add(_InvoiceEntry(invoice, slice));
     }
     out.sort((a, b) {
@@ -498,60 +511,177 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     return true;
   }
 
-  /// Botões gerados a partir do que existe no período: filtros escondidos
-  /// no painel (com X para remover), tipos de lançamento e categorias, cada
-  /// um com a quantidade de linhas.
-  Widget _dynamicFilters(
-    BuildContext context,
-    FinanceController fc,
-    List<_Entry> base,
-  ) {
+  String _summaryCategory(FinancialEngine e, String key) => switch (key) {
+    'card' => 'Cartão',
+    'transfer' => 'Transferência',
+    '' => 'Sem categoria',
+    _ => e.categoryLabel(key),
+  };
+
+  Future<void> _openFilters(FinanceController fc) async {
+    var draft = (details: filter, origins: origins, category: quickCategory);
+    final result = await showFilterPanel<_TxFilters>(
+      context,
+      StatefulBuilder(
+        builder: (context, update) {
+          final e = fc.engine;
+          final originCount = <EntryOrigin, int>{
+            for (final origin in draft.origins) origin: 0,
+          };
+          final categoryCount = <String, int>{
+            if (draft.category case final selected?) selected: 0,
+          };
+          for (final item in _items(fc, draft: draft.details)) {
+            final origin = _originOf(item);
+            originCount.update(origin, (n) => n + 1, ifAbsent: () => 1);
+            if (draft.origins.isNotEmpty && !draft.origins.contains(origin)) {
+              continue;
+            }
+            final category = _categoryKey(e, item);
+            categoryCount.update(category, (n) => n + 1, ifAbsent: () => 1);
+          }
+          final categories = categoryCount.keys.toList()
+            ..sort((a, b) {
+              final count = categoryCount[b]!.compareTo(categoryCount[a]!);
+              return count != 0
+                  ? count
+                  : _summaryCategory(e, a).compareTo(_summaryCategory(e, b));
+            });
+          final count =
+              draft.details.count +
+              (draft.origins.isEmpty ? 0 : 1) +
+              (draft.category == null ? 0 : 1);
+
+          final standardFields = txFilterFields(
+            context,
+            fc,
+            draft.details,
+            (value) => update(
+              () => draft = (
+                details: value,
+                origins: draft.origins,
+                category: draft.category,
+              ),
+            ),
+          );
+
+          return FilterPanel(
+            keyPrefix: 'tx',
+            active: count,
+            fillHeight: true,
+            clearLabel: 'Limpar',
+            onClear: () => update(() => draft = _defaultFilters),
+            primary: FilledButton(
+              key: const ValueKey('tx-filters-done'),
+              onPressed: () => Navigator.of(context).pop(draft),
+              child: const Text('Aplicar filtros'),
+            ),
+            fields: (context) => [
+              ...standardFields.take(2),
+              if (originCount.isNotEmpty)
+                FilterChipGroup(
+                  keyName: 'tx-filter-origins',
+                  label: 'Tipo de registro',
+                  onClear: () => update(
+                    () => draft = (
+                      details: draft.details,
+                      origins: const {},
+                      category: draft.category,
+                    ),
+                  ),
+                  options: [
+                    for (final origin in EntryOrigin.values)
+                      if (originCount.containsKey(origin))
+                        (
+                          key: origin.name,
+                          label: '${origin.label} (${originCount[origin]})',
+                          color: null,
+                          selected: draft.origins.contains(origin),
+                          onTap: () => update(() {
+                            final selected = {...draft.origins};
+                            if (!selected.add(origin)) selected.remove(origin);
+                            draft = (
+                              details: draft.details,
+                              origins: selected,
+                              category: draft.category,
+                            );
+                          }),
+                        ),
+                  ],
+                ),
+              if (categories.isNotEmpty)
+                FilterCheckList(
+                  keyName: 'tx-filter-summary-category',
+                  label: 'Categoria no resumo',
+                  radio: true,
+                  options: [
+                    for (final category in categories)
+                      (
+                        key: category,
+                        label:
+                            '${_summaryCategory(e, category)} (${categoryCount[category]})',
+                        color: null,
+                        selected: draft.category == category,
+                        onTap: () => update(
+                          () => draft = (
+                            details: draft.details,
+                            origins: draft.origins,
+                            category: draft.category == category
+                                ? null
+                                : category,
+                          ),
+                        ),
+                      ),
+                  ],
+                  onClear: () => update(
+                    () => draft = (
+                      details: draft.details,
+                      origins: draft.origins,
+                      category: null,
+                    ),
+                  ),
+                ),
+              ...standardFields.skip(2),
+            ],
+          );
+        },
+      ),
+      fullScreenOnNarrow: true,
+    );
+    if (!mounted) return;
+    if (result != null) _applyFilters(result);
+    _filterFocus.requestFocus();
+  }
+
+  Widget _activeFilters(BuildContext context, FinanceController fc) {
     final e = fc.engine;
     final d = fc.data;
-    final originCount = <EntryOrigin, int>{};
-    final catCount = <String, int>{};
-    final catLabel = <String, String>{};
-    for (final it in base) {
-      final o = _originOf(it);
-      originCount[o] = (originCount[o] ?? 0) + 1;
-      // A contagem de categorias respeita o tipo escolhido.
-      if (origins.isNotEmpty && !origins.contains(o)) continue;
-      final k = _categoryKey(e, it);
-      catCount[k] = (catCount[k] ?? 0) + 1;
-      catLabel[k] ??= _cols(e, it).category;
-    }
-    if (quickCategory != null && !catCount.containsKey(quickCategory)) {
-      catCount[quickCategory!] = 0;
-      catLabel[quickCategory!] = quickCategory == 'card'
-          ? 'Cartão'
-          : quickCategory == 'transfer'
-          ? 'Transferência'
-          : e.categoryLabel(quickCategory);
-    }
-    for (final o in origins) {
-      originCount.putIfAbsent(o, () => 0);
-    }
-    final originList = EntryOrigin.values
-        .where(originCount.containsKey)
-        .toList();
-    final cats = catCount.keys.toList()
-      ..sort((a, b) {
-        final c = catCount[b]!.compareTo(catCount[a]!);
-        return c != 0 ? c : catLabel[a]!.compareTo(catLabel[b]!);
-      });
-
     final active = <(String, String, VoidCallback)>[
       if (filter.types.isNotEmpty)
         (
           'f-types',
-          'Tipo: ${filter.types.map((t) => t.label).join(', ')}',
+          'Movimento: ${filter.types.map((t) => t.label).join(', ')}',
           () => setFilters(() => filter = filter.withoutTypes()),
         ),
       if (filter.statuses.isNotEmpty)
         (
           'f-statuses',
-          'Status: ${filter.statuses.map((s) => s.label).join(', ')}',
+          _isOpenFilter(filter.statuses)
+              ? 'Em aberto'
+              : 'Situação: ${filter.statuses.map((s) => s.label).join(', ')}',
           () => setFilters(() => filter = filter.withoutStatuses()),
+        ),
+      if (origins.isNotEmpty)
+        (
+          'f-origins',
+          'Registro: ${origins.map((o) => o.label).join(', ')}',
+          () => setFilters(() => origins = const {}),
+        ),
+      if (quickCategory case final category?)
+        (
+          'f-summary-category',
+          'Resumo: ${_summaryCategory(e, category)}',
+          () => setFilters(() => quickCategory = null),
         ),
       if (filter.locations.isNotEmpty)
         (
@@ -592,90 +722,54 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           () => setFilters(() => filter = filter.copyWith(showInactive: false)),
         ),
     ];
-    final showOrigins = originList.length > 1 || origins.isNotEmpty;
-    final showCats = cats.length > 1 || quickCategory != null;
-    if (active.isEmpty && !showOrigins && !showCats) {
-      return const SizedBox.shrink();
-    }
+    if (active.isEmpty) return const SizedBox.shrink();
 
-    Widget gap() => Container(
-      width: 1,
-      height: 24,
-      margin: const EdgeInsets.only(left: 2, right: 8),
-      color: context.colors.outlineVariant,
-    );
-    Widget pad(Widget w) =>
-        Padding(padding: const EdgeInsets.only(right: 6), child: w);
-
-    final children = <Widget>[
-      for (final (key, label, onClear) in active)
-        pad(
-          InputChip(
-            key: ValueKey(key),
-            label: Text(label),
-            avatar: const Icon(Icons.filter_alt, size: 16),
-            visualDensity: VisualDensity.compact,
-            onDeleted: onClear,
-            deleteButtonTooltipMessage: 'Remover filtro',
-          ),
-        ),
-      if (active.length > 1)
-        pad(
-          ActionChip(
-            key: const ValueKey('f-clear'),
-            label: const Text('Limpar filtros'),
-            visualDensity: VisualDensity.compact,
-            onPressed: () => setFilters(() => filter = const TxListFilter()),
-          ),
-        ),
-      if (active.isNotEmpty && (showOrigins || showCats)) gap(),
-      if (showOrigins) ...[
-        for (final o in originList)
-          pad(
-            FilterChip(
-              key: ValueKey('qo-${o.name}'),
-              avatar: Icon(o.icon, size: 16),
-              label: Text('${o.label} ${originCount[o]}'),
-              selected: origins.contains(o),
-              showCheckmark: false,
-              visualDensity: VisualDensity.compact,
-              onSelected: (v) => setFilters(() {
-                origins = {...origins};
-                v ? origins.add(o) : origins.remove(o);
-              }),
-            ),
-          ),
-        if (showCats) gap(),
-      ],
-      if (showCats)
-        for (final k in cats)
-          pad(
-            FilterChip(
-              key: ValueKey('qc-$k'),
-              label: Text('${catLabel[k]} ${catCount[k]}'),
-              selected: quickCategory == k,
-              showCheckmark: false,
-              visualDensity: VisualDensity.compact,
-              onSelected: (v) => setFilters(() => quickCategory = v ? k : null),
-            ),
-          ),
-    ];
-    return SizedBox(
-      height: 44,
-      child: ListView(
-        key: const ValueKey('tx-dynamic-filters'),
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        children: children,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          const chipWidth = 152;
+          final slots = (bounds.maxWidth ~/ chipWidth).clamp(1, active.length);
+          final shown = slots == active.length
+              ? slots
+              : (slots - 1).clamp(1, slots);
+          return Row(
+            key: const ValueKey('tx-active-filters'),
+            children: [
+              for (final (key, label, remove) in active.take(shown))
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Tooltip(
+                    message: label,
+                    child: InputChip(
+                      key: ValueKey(key),
+                      visualDensity: VisualDensity.compact,
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 100),
+                        child: Text(label, overflow: TextOverflow.ellipsis),
+                      ),
+                      onDeleted: remove,
+                      deleteButtonTooltipMessage: 'Remover filtro',
+                    ),
+                  ),
+                ),
+              if (shown < active.length)
+                ActionChip(
+                  tooltip: 'Ver todos os filtros ativos',
+                  label: Text('+${active.length - shown}'),
+                  onPressed: () => _openFilters(fc),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  bool _invoiceMatches(Invoice inv, InvoiceSlice slice) {
+  bool _invoiceMatches(Invoice inv, InvoiceSlice slice, TxListFilter filter) {
     if (!showForecast && inv.transactions.every((t) => t.isVirtual)) {
       if (inv.payments.isEmpty) return false;
     }
-    if (quickType == QuickType.income) return false;
     if (!filter.showInactive && !inv.card.active) return false;
     if (filter.types.isNotEmpty &&
         !filter.types.contains(TransactionType.expense)) {
@@ -686,7 +780,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         : inv.status == InvoiceStatus.future
         ? TransactionStatus.planned
         : TransactionStatus.pending;
-    if (!quickStatus.matches(status)) return false;
     if (filter.statuses.isNotEmpty && !filter.statuses.contains(status)) {
       return false;
     }
@@ -715,7 +808,11 @@ class _TransactionsScreenState extends State<TransactionsScreen>
         if (_quickMatches(e, it)) it,
     ];
     final hiddenFilters =
-        filter.count + origins.length + (quickCategory == null ? 0 : 1);
+        filter.count +
+        (origins.isEmpty ? 0 : 1) +
+        (quickCategory == null ? 0 : 1);
+    final filtered =
+        query.trim().isNotEmpty || hiddenFilters > 0 || !showForecast;
     var inc = Money.zero, exp = Money.zero;
     var incOpen = Money.zero, expOpen = Money.zero;
     // A fatura conta uma única vez; as compras dentro dela não são somadas
@@ -764,26 +861,26 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           }
         }),
       ),
-      ViewModeToggle(
-        keyPrefix: 'tx',
-        mode: view,
-        onChanged: (v) => setFilters(() => view = v),
+      PopupMenuButton<_TxView>(
+        key: const ValueKey('tx-visualization'),
+        tooltip: 'Visualização: ${view.label}',
+        icon: Icon(view.icon),
+        onSelected: (value) => setFilters(() => view = value),
+        itemBuilder: (_) => [
+          for (final mode in _TxView.values)
+            CheckedPopupMenuItem(
+              key: ValueKey('tx-view-${mode.name}'),
+              value: mode,
+              checked: view == mode,
+              child: Text(mode.label),
+            ),
+        ],
       ),
       FilterButton(
         keyPrefix: 'tx',
-        active: filter.count,
-        panel: FilterPanel(
-          keyPrefix: 'tx',
-          title: 'Filtrar transações',
-          active: filter.count,
-          onClear: () => setFilters(() => filter = const TxListFilter()),
-          fields: (context) => txFilterFields(
-            context,
-            fc,
-            filter,
-            (f) => setFilters(() => filter = f),
-          ),
-        ),
+        active: hiddenFilters,
+        focusNode: _filterFocus,
+        onPressed: () => _openFilters(fc),
       ),
     ];
     final menu = PopupMenuButton<String>(
@@ -826,7 +923,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             title: Text(selecting ? 'Sair da seleção' : 'Dar baixa em vários'),
           ),
         ),
-        if (view == ViewMode.grid)
+        if (view == _TxView.grid)
           const PopupMenuItem(
             value: 'columns',
             child: ListTile(
@@ -847,12 +944,18 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     );
     // Dentro de Movimentações os botões vão para a barra de título, com
     // Filtros no canto superior direito.
+    final addTransaction = IconButton.filled(
+      tooltip: 'Nova transação',
+      icon: const Icon(Icons.add),
+      onPressed: () => push(context, const TransactionFormScreen()),
+    );
     final inHeader =
         widget.embedded &&
         HeaderActionsScope.publish(context, [
           ...actions.take(actions.length - 1),
           menu,
           actions.last,
+          if (!selecting) addTransaction,
         ]);
     final searchField = TextField(
       controller: searchCtrl,
@@ -869,7 +972,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           ? null
           : AppBar(
               title: searching ? searchField : const Text('Transações'),
-              actions: actions,
+              actions: [...actions, if (!selecting) addTransaction],
             ),
       bottomNavigationBar: selecting
           ? _SelectionBar(
@@ -907,15 +1010,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               },
             )
           : null,
-      floatingActionButton: selecting
-          ? null
-          : FloatingActionButton.extended(
-              isExtended: !isPhone(context),
-              heroTag: 'fab-tx',
-              onPressed: () => push(context, const TransactionFormScreen()),
-              icon: const Icon(Icons.add),
-              label: const Text('Nova transação'),
-            ),
       body: Column(
         children: [
           if (widget.embedded && searching)
@@ -944,28 +1038,15 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                           ),
                   ),
                 ),
-                if (!inHeader) ...[if (widget.embedded) ...actions, menu],
+                if (!inHeader) ...[
+                  if (widget.embedded) ...actions,
+                  menu,
+                  if (widget.embedded && !selecting) addTransaction,
+                ],
               ],
             ),
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _QuickFilters(
-              type: quickType,
-              status: quickStatus,
-              onType: (v) => setFilters(() {
-                quickType = v;
-                // O botão manda: um filtro de tipo esquecido no painel de
-                // filtros escondia, por exemplo, todas as receitas.
-                if (v != QuickType.all) filter = filter.withoutTypes();
-              }),
-              onStatus: (v) => setFilters(() {
-                quickStatus = v;
-                if (v != QuickStatus.all) filter = filter.withoutStatuses();
-              }),
-            ),
-          ),
-          _dynamicFilters(context, fc, base),
+          _activeFilters(context, fc),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Row(
@@ -976,16 +1057,16 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                     spacing: 16,
                     runSpacing: 4,
                     children: [
-                      if (quickType != QuickType.expense)
-                        _Total('Receitas', inc, context.fin.positive, incOpen),
-                      if (quickType != QuickType.income)
-                        _Total('Despesas', exp, context.fin.negative, expOpen),
+                      _Total('Receitas', inc, context.fin.positive, incOpen),
+                      _Total('Despesas', exp, context.fin.negative, expOpen),
                     ],
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '${items.length} itens',
+                  '${items.length} ${items.length == 1 ? 'item' : 'itens'}'
+                  '${filtered ? ' no recorte' : ''}',
+                  key: const ValueKey('tx-item-count'),
                   style: context.text.labelMedium?.copyWith(
                     color: context.fin.subtle,
                   ),
@@ -998,18 +1079,18 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             child: items.isEmpty
                 ? EmptyState(
                     icon: Icons.receipt_long_outlined,
-                    title: query.isNotEmpty || hiddenFilters > 0
+                    title: filtered
                         ? 'Nada encontrado'
                         : 'Sem transações neste período',
-                    message: query.isNotEmpty || hiddenFilters > 0
+                    message: filtered
                         ? 'Ajuste a busca ou os filtros.'
                         : 'Registre receitas, despesas e transferências.',
                     actionLabel: 'Nova transação',
                     onAction: () =>
                         push(context, const TransactionFormScreen()),
                   )
-                : view == ViewMode.cards
-                ? _cardsList(context, fc, items)
+                : view != _TxView.grid
+                ? _movementList(context, e, items)
                 : LayoutBuilder(
                     builder: (context, box) {
                       final pad = box.maxWidth < 640 ? 8.0 : 16.0;
@@ -1294,129 +1375,219 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     };
   }
 
-  /// Modo cartões: lançamentos agrupados por dia, um cartão por item.
-  Widget _cardsList(
+  /// Extrato agrupado por dia e cartões em uma grade responsiva.
+  Widget _movementList(
     BuildContext context,
-    FinanceController fc,
+    FinancialEngine e,
     List<_Entry> items,
   ) {
-    final e = fc.engine;
-    final days = <DateTime, List<_Entry>>{};
-    for (final it in items) {
-      days.putIfAbsent(Dates.dateOnly(it.date), () => []).add(it);
-    }
-    const wd = [
-      'segunda-feira',
-      'terça-feira',
-      'quarta-feira',
-      'quinta-feira',
-      'sexta-feira',
-      'sábado',
-      'domingo',
-    ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
-      children: [
-        for (final MapEntry(key: day, value: list) in days.entries) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-            child: Text(
-              '${Dates.format(day)} · ${wd[day.weekday - 1]}',
-              style: context.text.labelLarge?.copyWith(
-                color: context.fin.subtle,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          for (final it in list)
-            _selectable(it, switch (it) {
-              final _TxEntry it => _txCard(context, e, it),
-              final _InvoiceEntry it => Card(
-                margin: const EdgeInsets.symmetric(vertical: 3),
+    final cards = view == _TxView.cards;
+    Widget entry(_Entry item) {
+      final content = _movementRow(context, e, item, card: cards);
+      return _selectable(
+        item,
+        cards
+            ? Card(
+                margin: EdgeInsets.zero,
                 clipBehavior: Clip.antiAlias,
-                child: InvoiceTile(
-                  invoice: it.invoice,
-                  slice: it.slice,
-                  selected: selectedInvoice == it.key,
-                  onOpen: () => _openInvoice(it.invoice),
-                  onSelect: () => _select(it),
-                ),
-              ),
-            }),
-        ],
-      ],
+                child: content,
+              )
+            : content,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final columns = cards && bounds.maxWidth >= 860 ? 2 : 1;
+        return ListView.builder(
+          key: ValueKey('tx-${view.name}-list'),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          itemCount: (items.length + columns - 1) ~/ columns,
+          itemBuilder: (context, row) {
+            final i = row * columns;
+            final item = items[i];
+            if (cards) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: columns == 1
+                    ? entry(item)
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: entry(item)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: i + 1 < items.length
+                                ? entry(items[i + 1])
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
+              );
+            }
+
+            final day = Dates.dateOnly(item.date);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (i == 0 || day != Dates.dateOnly(items[i - 1].date))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 4),
+                    child: Text(
+                      Dates.format(day),
+                      style: context.text.labelMedium?.copyWith(
+                        color: context.fin.subtle,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                entry(item),
+                const Divider(height: 1),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
-  Widget _txCard(BuildContext context, FinancialEngine e, _TxEntry it) {
-    final tx = it.tx;
-    final cat = e.data.categoryById[tx.categoryId];
-    final isIncome = tx.type == TransactionType.income;
-    final color = tx.isTransfer
-        ? context.fin.subtle
-        : Color(cat?.color ?? context.fin.subtle.toARGB32());
-    final icon = tx.isTransfer ? Icons.swap_horiz : categoryIcon(cat?.icon);
-    final cancelled = tx.status == TransactionStatus.cancelled;
-    final (statusLabel, statusColor) = _txStatus(context, e, tx);
-    final subtitle = [
-      tx.isTransfer ? 'Transferência' : e.categoryLabel(tx.categoryId),
-      e.locationLabel(tx),
-      if (tx.isInstallment) 'Parcela ${tx.installmentLabel}',
-    ].join(' · ');
-    return Card(
-      key: ValueKey('tx-card-${tx.id}-${tx.date.toIso8601String()}'),
-      margin: const EdgeInsets.symmetric(vertical: 3),
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        onTap: () => push(context, TransactionDetailsScreen(tx: tx)),
-        leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha: 0.12),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        title: Row(
+  Widget _movementRow(
+    BuildContext context,
+    FinancialEngine e,
+    _Entry item, {
+    required bool card,
+  }) {
+    final (:category, :sub, :desc, notes: _) = _cols(e, item);
+    final metadata = <String>[if (card) Dates.format(item.date), category];
+    final Color iconColor;
+    final IconData icon;
+    final amount = _amount(item);
+    final String status;
+    final Color statusColor;
+    final bool transfer;
+    final bool needsAttention;
+    final bool cancelled;
+    final VoidCallback onOpen;
+    switch (item) {
+      case _TxEntry(:final tx):
+        final cat = e.data.categoryById[tx.categoryId];
+        transfer = tx.isTransfer;
+        icon = transfer ? Icons.swap_horiz : categoryIcon(cat?.icon);
+        iconColor = tx.isTransfer
+            ? context.fin.subtle
+            : Color(cat?.color ?? context.fin.subtle.toARGB32());
+        (status, statusColor) = _txStatus(context, e, tx);
+        needsAttention = _openStatuses.contains(tx.status);
+        cancelled = tx.status == TransactionStatus.cancelled;
+        if (sub.isNotEmpty) metadata.add(sub);
+        if (card && !transfer) {
+          metadata.add(e.locationLabel(tx));
+          final dueDate = tx.shownDueDate;
+          if (needsAttention && dueDate != null) {
+            metadata.add('Vence ${Dates.format(dueDate)}');
+          }
+        }
+        if (tx.isInstallment) metadata.add('Parcela ${tx.installmentLabel}');
+        onOpen = () => push(context, TransactionDetailsScreen(tx: tx));
+      case _InvoiceEntry(:final invoice, :final slice):
+        transfer = false;
+        icon = Icons.credit_card_outlined;
+        iconColor = Color(invoice.card.color);
+        status = invoiceSliceStatus(invoice, slice);
+        statusColor = invoiceSliceColor(context, invoice, slice);
+        needsAttention = !slice.settled && !invoice.isCredit;
+        cancelled = false;
+        final count = invoice.transactions.length;
+        metadata.add('$count ${count == 1 ? 'lançamento' : 'lançamentos'}');
+        if (card) {
+          metadata.add(sub);
+          if (!slice.settled) {
+            metadata.add('Vence ${Dates.format(invoice.dueDate)}');
+          }
+        }
+        onOpen = () => _openInvoice(invoice);
+    }
+    return InkWell(
+      key: ValueKey('tx-${view.name}-${_pickKey(item)}'),
+      onTap: onOpen,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: card ? 12 : 4, vertical: 12),
+        child: Row(
           children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                color: iconColor.withValues(alpha: .12),
+              ),
+              child: Icon(icon, size: 19, color: iconColor),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    desc,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      decoration: cancelled ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  Text(
+                    metadata.join(' · '),
+                    maxLines: card ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.fin.subtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
             Flexible(
-              child: Text(
-                tx.description,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  decoration: cancelled ? TextDecoration.lineThrough : null,
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: MoneyText(
+                        amount,
+                        showPlus: !transfer,
+                        color: transfer
+                            ? context.fin.subtle
+                            : amount.isNegative
+                            ? context.fin.negative
+                            : context.fin.positive,
+                        style: context.text.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          decoration: cancelled
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                    ),
+                    if (card || needsAttention || cancelled)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Pill(status, color: statusColor),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            if (tx.isRecurring) ...[
-              const SizedBox(width: 6),
-              Icon(Icons.autorenew, size: 14, color: context.fin.subtle),
-            ],
-          ],
-        ),
-        subtitle: Text(
-          subtitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            MoneyText(
-              isIncome || tx.isTransfer ? it.amount : -it.amount,
-              showPlus: isIncome,
-              color: tx.isTransfer
-                  ? context.fin.subtle
-                  : isIncome
-                  ? context.fin.positive
-                  : context.fin.expense,
-              style: context.text.bodyLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                decoration: cancelled ? TextDecoration.lineThrough : null,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Pill(statusLabel, color: statusColor),
           ],
         ),
       ),
@@ -2351,85 +2522,13 @@ class _Total extends StatelessWidget {
       ),
       MoneyText(value, style: context.text.titleSmall?.copyWith(color: color)),
       Text(
-        open.isZero ? 'Tudo concluído' : 'Pendente ${open.format()}',
+        open.isZero ? 'Tudo concluído' : 'Em aberto ${open.format()}',
         style: context.text.labelSmall?.copyWith(
           color: open.isZero ? context.fin.subtle : context.fin.warning,
         ),
       ),
     ],
   );
-}
-
-/// Barra de filtros rápidos: seção (receitas/despesas) e status.
-class _QuickFilters extends StatelessWidget {
-  final QuickType type;
-  final QuickStatus status;
-  final ValueChanged<QuickType> onType;
-  final ValueChanged<QuickStatus> onStatus;
-  const _QuickFilters({
-    required this.type,
-    required this.status,
-    required this.onType,
-    required this.onStatus,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Widget chip(String label, bool selected, VoidCallback onTap, {Key? key}) =>
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: ChoiceChip(
-            key: key,
-            label: Text(label),
-            selected: selected,
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            onSelected: (_) => onTap(),
-          ),
-        );
-    // Em telas estreitas os dois grupos quebram em duas linhas.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Wrap(
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Wrap(
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final t in QuickType.values)
-                chip(
-                  t.label,
-                  type == t,
-                  () => onType(t),
-                  key: ValueKey('qt-${t.name}'),
-                ),
-              Container(
-                width: 1,
-                height: 24,
-                margin: const EdgeInsets.only(left: 2, right: 8),
-                color: context.colors.outlineVariant,
-              ),
-            ],
-          ),
-          Wrap(
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final s in QuickStatus.values)
-                chip(
-                  s.label,
-                  status == s,
-                  () => onStatus(s),
-                  key: ValueKey('qs-${s.name}'),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Campos do painel de filtros da lista de transações.
@@ -2484,19 +2583,55 @@ List<Widget> txFilterFields(
   return [
     group(
       'types',
-      'Tipo',
+      'Movimento',
       TransactionType.values,
       (t) => t.label,
       f.types,
       (v) => f.copyWith(types: v),
     ),
-    group(
-      'statuses',
-      'Status',
-      TransactionStatus.values,
-      (t) => t.label,
-      f.statuses,
-      (v) => f.copyWith(statuses: v),
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FilterChipGroup(
+          keyName: 'tx-filter-statuses',
+          label: 'Situação',
+          onClear: () => set(f.withoutStatuses()),
+          options: [
+            (
+              key: 'open',
+              label: 'Em aberto',
+              color: null,
+              selected: _isOpenFilter(f.statuses),
+              onTap: () => set(
+                f.copyWith(
+                  statuses: _isOpenFilter(f.statuses)
+                      ? const {}
+                      : _openStatuses,
+                ),
+              ),
+            ),
+            for (final status in TransactionStatus.values)
+              (
+                key: status.name,
+                label: status.label,
+                color: null,
+                selected:
+                    !_isOpenFilter(f.statuses) && f.statuses.contains(status),
+                onTap: () {
+                  final selected = _isOpenFilter(f.statuses)
+                      ? <TransactionStatus>{}
+                      : {...f.statuses};
+                  if (!selected.add(status)) selected.remove(status);
+                  set(f.copyWith(statuses: selected));
+                },
+              ),
+          ],
+        ),
+        Text(
+          'Em aberto inclui os status Prevista e Pendente.',
+          style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
+        ),
+      ],
     ),
     select(
       'location',
@@ -2528,13 +2663,24 @@ List<Widget> txFilterFields(
         ),
       ),
     ),
-    select(
-      'category',
-      'Categoria',
-      {for (final c in d.categories) c.id: fc.engine.categoryLabel(c.id)},
-      f.categoryIds,
-      (v) => f.copyWith(categoryIds: v),
-      allLabel: 'Todas',
+    FilterCheckList(
+      label: 'Categoria do lançamento',
+      keyName: 'tx-filter-category',
+      onClear: () => set(f.withoutCategory()),
+      options: [
+        for (final c in d.categories)
+          (
+            key: c.id,
+            label: fc.engine.categoryLabel(c.id),
+            color: Color(c.color),
+            selected: f.categoryIds.contains(c.id),
+            onTap: () {
+              final selected = {...f.categoryIds};
+              if (!selected.add(c.id)) selected.remove(c.id);
+              set(f.copyWith(categoryIds: selected));
+            },
+          ),
+      ],
     ),
     select(
       'project',

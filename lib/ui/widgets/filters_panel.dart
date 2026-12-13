@@ -51,6 +51,7 @@ class FilterButton extends StatefulWidget {
   /// Painel aberto pelo botão. Use [onPressed] para abrir outro conteúdo.
   final FilterPanel? panel;
   final VoidCallback? onPressed;
+  final FocusNode? focusNode;
 
   /// Prefixo da chave (testes): `$keyPrefix-filters`.
   final String keyPrefix;
@@ -60,6 +61,7 @@ class FilterButton extends StatefulWidget {
     required this.active,
     this.panel,
     this.onPressed,
+    this.focusNode,
   }) : assert(panel != null || onPressed != null);
 
   @override
@@ -108,6 +110,7 @@ class _FilterButtonState extends State<FilterButton> {
     child: IconButton(
       key: ValueKey('${widget.keyPrefix}-filters'),
       tooltip: 'Filtros',
+      focusNode: widget.focusNode,
       onPressed: _open,
       isSelected: widget.active > 0,
       icon: Badge(
@@ -134,21 +137,27 @@ class FilterPanelScope extends InheritedWidget {
 /// Abre o painel de filtros padrão: no computador, um painel à direita;
 /// no celular, uma folha que sobe de baixo. [child] é o conteúdo (em geral
 /// um [FilterPanel]).
-Future<T?> showFilterPanel<T>(BuildContext context, Widget child) {
+Future<T?> showFilterPanel<T>(
+  BuildContext context,
+  Widget child, {
+  bool fullScreenOnNarrow = false,
+}) {
   final wide = MediaQuery.sizeOf(context).width >= 760;
   final content = FilterPanelScope(child: child);
   if (!wide) {
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
+      showDragHandle: !fullScreenOnNarrow,
       useSafeArea: true,
-      builder: (_) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
-        ),
-        child: content,
-      ),
+      builder: (_) => fullScreenOnNarrow
+          ? SizedBox.expand(child: SafeArea(top: false, child: content))
+          : ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+              ),
+              child: content,
+            ),
     );
   }
   return showGeneralDialog<T>(
@@ -199,11 +208,15 @@ class FilterPanel extends StatelessWidget {
 
   /// Botão principal do rodapé. Padrão: "Pronto" (os filtros já valem).
   final Widget? primary;
+  final bool fillHeight;
+  final String clearLabel;
 
   /// Prefixo das chaves (testes).
   final String keyPrefix;
   const FilterPanel({
     this.primary,
+    this.fillHeight = false,
+    this.clearLabel = 'Limpar tudo',
     super.key,
     required this.keyPrefix,
     required this.active,
@@ -218,7 +231,7 @@ class FilterPanel extends StatelessWidget {
       final n = active;
       final p = GridPalette.of(context);
       return Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -268,8 +281,9 @@ class FilterPanel extends StatelessWidget {
           ),
           const Divider(height: 1),
           Flexible(
+            fit: fillHeight ? FlexFit.tight : FlexFit.loose,
             child: ListView(
-              shrinkWrap: true,
+              shrinkWrap: !fillHeight,
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
               children: [
                 for (final (i, w) in fields(context).indexed) ...[
@@ -287,14 +301,16 @@ class FilterPanel extends StatelessWidget {
               16,
               8 + MediaQuery.of(context).viewInsets.bottom,
             ),
-            child: Row(
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
               children: [
                 TextButton(
                   key: ValueKey('$keyPrefix-filters-clear'),
                   onPressed: n > 0 ? onClear : null,
-                  child: const Text('Limpar tudo'),
+                  child: Text(clearLabel),
                 ),
-                const Spacer(),
                 primary ??
                     FilledButton(
                       key: ValueKey('$keyPrefix-filters-done'),
