@@ -11,7 +11,7 @@ enum TransactionType {
 }
 
 enum TransactionStatus {
-  planned('Planejada'),
+  planned('Prevista'),
   pending('Pendente'),
   completed('Concluída'),
   cancelled('Cancelada');

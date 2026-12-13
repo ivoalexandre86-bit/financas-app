@@ -377,6 +377,15 @@ void main() {
       }
 
       await open();
+      // O filtro usa o mesmo nome de status do lançamento e da ajuda.
+      expect(
+        find.descendant(
+          of: key('tx-filter-statuses-planned'),
+          matching: find.text('Prevista'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Planejada'), findsNothing);
       await tap('tx-filter-statuses-pending');
       await tap('tx-filters-close');
       expect(find.text('Seguro previsto'), findsOneWidget);

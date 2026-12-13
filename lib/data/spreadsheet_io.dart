@@ -898,8 +898,8 @@ class _TplCol {
             'geradas como em uma compra parcelada.',
       ImportColumn.project => 'Nome de um projeto existente (opcional).',
       ImportColumn.status =>
-        'Concluída, Pendente, Planejada ou Cancelada. Vazio = Concluída (ou '
-            'Planejada se a data for futura, em conta).',
+        'Concluída, Pendente, Prevista ou Cancelada. Vazio = Concluída (ou '
+            'Prevista se a data for futura, em conta).',
       ImportColumn.notes => 'Texto livre (opcional).',
       ImportColumn.invoice =>
         'Opcional. Mês da fatura (mm/aaaa, ex.: 12/2026). Se preenchido, a '
