@@ -141,6 +141,16 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
+    // Abre na tabela, com os indicadores no topo e as colunas à mão.
+    for (final k in ['income', 'expenses', 'net', 'open']) {
+      expect(find.byKey(ValueKey('tx-kpi-$k')), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('tx-columns')), findsOneWidget);
+    // Extrato visual (Movimentações abre na tabela).
+    await tester.tap(find.byKey(const ValueKey('tx-options')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tx-view-statement')));
+    await tester.pumpAndSettle();
 
     // Uma linha só para o cartão, com o total e o que falta receber.
     expect(find.text('Mercado dividido'), findsNothing);
