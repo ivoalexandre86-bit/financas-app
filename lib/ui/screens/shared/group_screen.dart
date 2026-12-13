@@ -331,7 +331,7 @@ class GroupScreen extends StatelessWidget {
                 ],
               ),
             ),
-            if (manage) GroupCardSection(group: g),
+            if (manage || g.cards.isNotEmpty) GroupCardSection(group: g),
             SectionCard(
               title: 'Percentuais por categoria',
               trailing: manage

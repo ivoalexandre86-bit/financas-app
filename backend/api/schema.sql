@@ -622,3 +622,28 @@ create table if not exists suggestions (
 );
 create index if not exists suggestions_user_idx on suggestions (user_id, created_at desc);
 create index if not exists suggestions_status_idx on suggestions (status, created_at desc);
+
+-- Cartões do grupo -------------------------------------------------------------
+-- Cartão que um participante usa nas compras do grupo (ex.: "Cartão casa").
+-- O cartão continua no orçamento de quem o vinculou (card_key é o id dele
+-- lá); aqui fica o que todos do grupo veem: nome, cor, de quem é e desde
+-- quando as compras entram. removed_at: saiu do grupo (as compras já
+-- compartilhadas continuam, com o cartão de origem).
+create table if not exists share_cards (
+  id         uuid primary key default gen_random_uuid(),
+  group_id   uuid not null references share_groups (id) on delete cascade,
+  owner_id   uuid not null references users (id) on delete cascade,
+  card_key   text not null,
+  name       text not null,
+  color      bigint,
+  since      date,
+  removed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists share_cards_key_idx
+  on share_cards (group_id, owner_id, card_key) where removed_at is null;
+create index if not exists share_cards_group_idx on share_cards (group_id);
+-- Compra feita num cartão do grupo: o cartão de origem.
+alter table share_expenses add column if not exists card_id uuid
+  references share_cards (id) on delete set null;

@@ -7,7 +7,10 @@ import '../../../domain/models/shared.dart';
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
-import '../shared/group_screen.dart' show createGroupFlow;
+import '../../../core/dates.dart';
+import '../../../core/money.dart';
+import '../../nav.dart';
+import '../shared/group_screen.dart' show GroupScreen, createGroupFlow;
 
 /// [SharedController] do app, ou null fora dele (ex.: testes sem o grupo).
 SharedController? sharedControllerOf(
@@ -166,4 +169,90 @@ String sharedGroupNames(BuildContext context, CreditCard card) {
     for (final id in sharedGroupsOfCard(fc, card.id))
       if (sc.group(id) case final g? when !g.archived) g.name,
   ].join(', ');
+}
+
+/// Cartão de outra pessoa usado num grupo de que eu participo.
+typedef SharedGroupCardEntry = ({ShareGroup group, ShareCard card});
+
+/// Cartões dos grupos de que participo vinculados por outras pessoas
+/// (ex.: o "Cartão casa" do Robson no grupo Casa).
+List<SharedGroupCardEntry> sharedGroupCardsOf(BuildContext context) {
+  final sc = sharedControllerOf(context, listen: true);
+  if (sc == null || !sc.loaded) return const [];
+  return [
+    for (final g in sc.state.groups)
+      if (!g.archived)
+        for (final c in g.cards)
+          if (c.ownerId != sc.me) (group: g, card: c),
+  ];
+}
+
+/// Seção "Cartões compartilhados comigo" em Cartões de crédito: o cartão é
+/// de outra pessoa (a fatura é dela); aqui aparece com a minha parte nas
+/// compras do mês. Abre a tela do grupo.
+class SharedGroupCardsSection extends StatelessWidget {
+  final List<SharedGroupCardEntry> entries;
+  const SharedGroupCardsSection({super.key, required this.entries});
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = sharedControllerOf(context, listen: true);
+    final me = sc?.me;
+    final month = YearMonth.now();
+    final small = context.text.bodySmall?.copyWith(color: context.fin.subtle);
+    return Padding(
+      key: const ValueKey('cards-shared-with-me'),
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Cartões compartilhados comigo',
+            style: context.text.titleMedium,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+              'Cartões de outras pessoas usados nos seus grupos. A fatura é de '
+              'quem tem o cartão; a sua parte em cada compra entra no seu '
+              'orçamento.',
+              style: small,
+            ),
+          ),
+          for (final x in entries)
+            Card(
+              key: ValueKey('cards-shared-${x.card.id}'),
+              child: ListTile(
+                leading: Icon(
+                  Icons.credit_card,
+                  color: x.card.color == null ? null : Color(x.card.color!),
+                ),
+                title: Text(x.card.name),
+                subtitle: Text(_subtitle(x, me, month)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => push(context, GroupScreen(groupId: x.group.id)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _subtitle(SharedGroupCardEntry x, String? me, YearMonth m) {
+    final owner = x.card.ownerName.isEmpty
+        ? x.group.nameOf(x.card.ownerId)
+        : x.card.ownerName;
+    final list = [
+      for (final e in x.group.expensesOfCard(x.card.id))
+        if (e.month == m) e,
+    ];
+    final mine = me == null
+        ? 0
+        : list.fold(0, (a, e) => a + (e.allocationOf(me)?.amount ?? 0));
+    final buys = list.isEmpty
+        ? 'nenhuma compra em ${m.longLabel.toLowerCase()}'
+        : '${list.length} ${list.length == 1 ? 'compra' : 'compras'} em '
+              '${m.longLabel.toLowerCase()} · sua parte ${Money(mine).format()}';
+    return 'De $owner · grupo ${x.group.name} · $buys';
+  }
 }

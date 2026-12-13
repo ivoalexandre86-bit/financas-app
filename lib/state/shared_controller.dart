@@ -128,7 +128,9 @@ class SharedController extends ChangeNotifier {
         dels.isEmpty &&
         duplicateRecurrences().isEmpty &&
         paidInBudget().isEmpty &&
-        groupCardPlan().isEmpty) {
+        groupCardPlan().isEmpty &&
+        groupCardLinks().isEmpty &&
+        groupCardTags().isEmpty) {
       return;
     }
     await refresh();
@@ -188,6 +190,21 @@ class SharedController extends ChangeNotifier {
     for (final id in dup) {
       await api.cancelRecurrence(id, Dates.today());
     }
+    // Cartões do grupo: o servidor guarda o vínculo para todos os
+    // participantes verem o cartão (antes das compras, que apontam para ele).
+    final links = groupCardLinks();
+    for (final x in links.put) {
+      await api.upsertGroupCard(
+        x.groupId,
+        cardKey: x.card.id,
+        name: _cardName(x.card),
+        color: x.card.color,
+        since: x.since,
+      );
+    }
+    for (final x in links.remove) {
+      await api.removeGroupCard(x.groupId, x.cardKey);
+    }
     // Compras novas do cartão do grupo (ex.: cartão casa) entram no grupo.
     final auto = groupCardPlan();
     for (final x in auto.expenses) {
@@ -196,7 +213,13 @@ class SharedController extends ChangeNotifier {
         'categoryId': x.categoryId,
         'budgetCategoryId': ?x.budgetCategoryId,
         'notes': 'Cartão do grupo',
+        'cardKey': x.cardId,
       });
+    }
+    // Compras já no grupo que ainda não apontam para o cartão de origem.
+    final tags = groupCardTags();
+    for (final body in tags) {
+      await api.upsertExpense(body);
     }
     for (final x in auto.rules) {
       await api.createRecurrence({
@@ -210,7 +233,86 @@ class SharedController extends ChangeNotifier {
         ups.isNotEmpty ||
         dels.isNotEmpty ||
         dup.isNotEmpty ||
-        !auto.isEmpty;
+        !auto.isEmpty ||
+        !links.isEmpty ||
+        tags.isNotEmpty;
+  }
+
+  /// Nome do cartão como o servidor guarda (sem espaços nas pontas, até 80).
+  static String _cardName(CreditCard c) {
+    final n = c.name.trim();
+    if (n.isEmpty) return 'Cartão';
+    return n.length > 80 ? n.substring(0, 80) : n;
+  }
+
+  /// Vínculos dos meus cartões com os grupos que eu gerencio, a acertar no
+  /// servidor para que todos do grupo vejam o cartão: os que faltam ou
+  /// mudaram (nome, cor, desde quando) e os que saíram do grupo.
+  GroupCardLinks groupCardLinks() {
+    final put = <({String groupId, CreditCard card, DateTime? since})>[];
+    final remove = <({String groupId, String cardKey})>[];
+    String? day(DateTime? d) => d == null ? null : Dates.toIso(d);
+    for (final g in managedGroups) {
+      if (g.archived) continue;
+      final local = finance.sharedGroupCardList(g.id);
+      final server = {
+        for (final c in g.cards)
+          if (c.ownerId == me && c.cardKey != null) c.cardKey!: c,
+      };
+      for (final card in local) {
+        final since = finance.sharedGroupCardSinceOf(g.id, card.id);
+        final s = server[card.id];
+        if (s == null ||
+            s.name != _cardName(card) ||
+            s.color != card.color ||
+            day(s.since) != day(since)) {
+          put.add((groupId: g.id, card: card, since: since));
+        }
+      }
+      for (final key in server.keys) {
+        if (!local.any((c) => c.id == key)) {
+          remove.add((groupId: g.id, cardKey: key));
+        }
+      }
+    }
+    return GroupCardLinks(put, remove);
+  }
+
+  /// Despesas minhas já no grupo, feitas num cartão do grupo, que ainda não
+  /// apontam para ele (compartilhadas antes de o vínculo ir para o
+  /// servidor). Reenviadas com o cartão, sem mudar mais nada.
+  List<Map<String, Object?>> groupCardTags() {
+    final out = <Map<String, Object?>>[];
+    for (final g in managedGroups) {
+      if (g.archived) continue;
+      final keys = {
+        for (final c in g.cards)
+          if (c.ownerId == me && c.cardKey != null) c.cardKey!,
+      };
+      if (keys.isEmpty) continue;
+      for (final e in g.expenses) {
+        if (e.ownerId != me ||
+            e.isDeleted ||
+            e.groupCardId != null ||
+            e.sourceKey == null) {
+          continue;
+        }
+        final cardId = sourceTxOf(e)?.cardId ?? sourceRuleOf(e)?.cardId;
+        if (cardId == null || !keys.contains(cardId)) continue;
+        out.add({
+          'groupId': g.id,
+          'sourceKey': e.sourceKey,
+          'description': e.description,
+          'total': e.total,
+          'date': Dates.toIso(e.date),
+          'dueDate': e.dueDate == null ? null : Dates.toIso(e.dueDate!),
+          'source': e.source,
+          'recurrenceId': ?e.recurrenceId,
+          'cardKey': cardId,
+        });
+      }
+    }
+    return out;
   }
 
   /// Recorrências compartilhadas repetidas (mesma regra do orçamento) a
@@ -274,6 +376,7 @@ class SharedController extends ChangeNotifier {
               OwnerReconcile.sourceOf(engine, t, groupId: g.id),
               cat.id,
               t.categoryId,
+              cardId: card.id,
             ),
           );
         }
@@ -1173,7 +1276,23 @@ class GroupCardExpense {
   final ShareSource source;
   final String categoryId;
   final String? budgetCategoryId;
-  const GroupCardExpense(this.source, this.categoryId, this.budgetCategoryId);
+
+  /// Cartão do grupo em que a compra foi feita (id no meu orçamento).
+  final String? cardId;
+  const GroupCardExpense(
+    this.source,
+    this.categoryId,
+    this.budgetCategoryId, {
+    this.cardId,
+  });
+}
+
+/// Vínculos de cartões com grupos a acertar no servidor.
+class GroupCardLinks {
+  final List<({String groupId, CreditCard card, DateTime? since})> put;
+  final List<({String groupId, String cardKey})> remove;
+  const GroupCardLinks(this.put, this.remove);
+  bool get isEmpty => put.isEmpty && remove.isEmpty;
 }
 
 /// Recorrência no cartão do grupo a compartilhar.

@@ -227,7 +227,8 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
     if (!ids.length) return res.json(out);
 
     const q = (sql) => pool.query(sql, [ids]).then((r) => r.rows);
-    const [members, categories, recurrences, expenses, allocations, payments, settlements, skipped] =
+    const [members, categories, recurrences, expenses, allocations, payments, settlements, skipped,
+      cards] =
       await Promise.all([
         q(`select m.group_id, m.user_id, m.role, m.status, coalesce(m.guest_name, u.name) as name,
                   u.email, m.guest_name is not null as guest
@@ -254,6 +255,11 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
         q(`select distinct recurrence_id, source_key from share_expenses
            where group_id = any($1) and recurrence_id is not null
              and source_key is not null and deleted_at is not null`),
+        // Cartões do grupo: todos os participantes veem (nome, cor, de quem é).
+        q(`select c.*, u.name as owner_name from share_cards c
+           left join users u on u.id = c.owner_id
+           where c.group_id = any($1) and c.removed_at is null
+           order by c.created_at`),
       ]);
     const by = (list, key) => {
       const m = new Map();
@@ -332,6 +338,7 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
             occurrenceDate: iso(e.occurrence_date),
             overridden: e.overridden,
             notes: e.notes,
+            cardId: e.card_id,
             deletedAt: e.deleted_at,
             createdAt: e.created_at,
             updatedAt: e.updated_at,
@@ -349,6 +356,18 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
               settlementId: p.settlement_id,
               recordedBy: p.recorded_by,
             })),
+          })),
+        cards: cards
+          .filter((c) => c.group_id === gid)
+          .map((c) => ({
+            id: c.id,
+            ownerId: c.owner_id,
+            ownerName: c.owner_name,
+            // O id do cartão no orçamento só interessa (e só é exposto) ao dono.
+            cardKey: c.owner_id === me ? c.card_key : null,
+            name: c.name,
+            color: c.color == null ? null : Number(c.color),
+            since: iso(c.since),
           })),
         settlements: settlements
           .filter((s) => s.group_id === gid)
@@ -749,6 +768,80 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
     res.status(204).end();
   }));
 
+  // Cartões do grupo -------------------------------------------------------------
+
+  /// Põe (ou atualiza) um cartão meu entre os cartões do grupo. Todos os
+  /// participantes passam a vê-lo, com as compras dele no grupo.
+  app.put('/shared/groups/:id/cards', authed, wrap(async (req, res) => {
+    const b = req.body ?? {};
+    const cardKey = text(b.cardKey, 'o cartão', 200);
+    const name = text(b.name, 'o nome do cartão', 80);
+    const n = b.color == null ? null : Number(b.color);
+    const color = Number.isInteger(n) && n >= 0 && n <= 0xffffffff ? n : null;
+    const since = optDate(b.since);
+    const out = await inGroupTx(req.params.id, async (c) => {
+      const m = await membership(c, req.params.id, req.user.id);
+      requireManager(m);
+      if (m.archived) throw bad('Grupo arquivado');
+      const { rows } = await c.query(
+        `select * from share_cards where group_id = $1 and owner_id = $2 and card_key = $3
+           and removed_at is null`,
+        [m.group_id, req.user.id, cardKey],
+      );
+      if (rows.length) {
+        const cur = rows[0];
+        const changed = cur.name !== name || (cur.color == null ? null : Number(cur.color)) !== color ||
+          iso(cur.since) !== since;
+        if (changed) {
+          await c.query(
+            `update share_cards set name = $2, color = $3, since = $4, updated_at = now()
+             where id = $1`,
+            [cur.id, name, color, since],
+          );
+        }
+        return { id: cur.id, created: false };
+      }
+      const { rows: ins } = await c.query(
+        `insert into share_cards (group_id, owner_id, card_key, name, color, since)
+         values ($1, $2, $3, $4, $5, $6) returning id`,
+        [m.group_id, req.user.id, cardKey, name, color, since],
+      );
+      await audit(c, m.group_id, req.user.id, 'card.linked', { cardId: ins[0].id, name });
+      return { id: ins[0].id, created: true };
+    });
+    res.status(out.created ? 201 : 200).json(out);
+  }));
+
+  /// Tira um cartão meu do grupo. As compras já compartilhadas continuam.
+  app.delete('/shared/groups/:id/cards/:cardKey', authed, wrap(async (req, res) => {
+    await inGroupTx(req.params.id, async (c) => {
+      const m = await membership(c, req.params.id, req.user.id);
+      const { rows } = await c.query(
+        `update share_cards set removed_at = now(), updated_at = now()
+         where group_id = $1 and owner_id = $2 and card_key = $3 and removed_at is null
+         returning id, name`,
+        [m.group_id, req.user.id, String(req.params.cardKey).slice(0, 200)],
+      );
+      if (!rows.length) throw notFound();
+      await audit(c, m.group_id, req.user.id, 'card.unlinked', {
+        cardId: rows[0].id,
+        name: rows[0].name,
+      });
+    });
+    res.status(204).end();
+  }));
+
+  /// Cartão do grupo de [userId] com o id [cardKey] do orçamento dele.
+  async function shareCardOf(c, groupId, userId, cardKey) {
+    if (cardKey == null || cardKey === '') return null;
+    const { rows } = await c.query(
+      `select id from share_cards where group_id = $1 and owner_id = $2 and card_key = $3
+         and removed_at is null`,
+      [groupId, userId, String(cardKey).slice(0, 200)],
+    );
+    return rows[0]?.id ?? null;
+  }
+
   // Categorias e percentuais ----------------------------------------------------
 
   app.post('/shared/groups/:id/categories', authed, wrap(async (req, res) => {
@@ -913,6 +1006,8 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
       const source = SOURCES.includes(b.source) ? b.source : 'manual';
       const sourceKey = b.sourceKey == null ? null : String(b.sourceKey).slice(0, 200);
       const notes = String(b.notes ?? '').slice(0, 1000);
+      // Compra num cartão do grupo: guarda de qual (todos veem o cartão).
+      const cardId = await shareCardOf(c, groupId, userId, b.cardKey);
       let rec = null;
       if (b.recurrenceId) {
         const { rows } = await c.query(
@@ -949,6 +1044,9 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
           const changed = Number(e.total) !== total || iso(e.date) !== d ||
             iso(e.due_date) !== due || e.description !== description ||
             e.source !== newSource;
+          if (cardId && e.card_id !== cardId) {
+            await c.query('update share_expenses set card_id = $2 where id = $1', [e.id, cardId]);
+          }
           if (changed) {
             await c.query(
               `update share_expenses set total = $2, date = $3, due_date = $4, description = $5,
@@ -996,10 +1094,10 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
       const { rows } = await c.query(
         `insert into share_expenses (group_id, owner_id, category_id, category_name, description,
            total, date, due_date, source, source_key, recurrence_id, occurrence_date,
-           overridden, notes)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+           overridden, notes, card_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
         [groupId, userId, cat.id, cat.name, description, total, d, due, source, sourceKey,
-          rec?.id ?? null, optDate(b.occurrenceDate), overridden, notes],
+          rec?.id ?? null, optDate(b.occurrenceDate), overridden, notes, cardId],
       );
       const id = rows[0].id;
       const alloc = await writeAllocations(c, id, total, shares);
