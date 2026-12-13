@@ -69,6 +69,12 @@ void main() {
     expect(find.textContaining('3 lançamentos'), findsOneWidget);
     expect(find.textContaining('60,00'), findsWidgets);
 
+    // A tabela detalhada preserva as ações de fatura.
+    await tester.tap(find.byKey(const ValueKey('tx-visualization')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tx-view-grid')));
+    await tester.pumpAndSettle();
+
     // Chevron abre os detalhes da fatura.
     await tester.tap(find.byTooltip('Abrir fatura'));
     await tester.pumpAndSettle();

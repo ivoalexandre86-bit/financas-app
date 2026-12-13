@@ -15,13 +15,28 @@ import 'package:provider/provider.dart';
 import 'controller_test.dart' show MemoryRepo;
 
 void main() {
-  Future<FinanceController> setup(WidgetTester tester, Size size) async {
+  Finder key(String value) => find.byKey(ValueKey(value));
+
+  Future<void> chooseView(WidgetTester tester, String view) async {
+    await tester.tap(key('tx-visualization'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('tx-view-$view'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<FinanceController> setup(
+    WidgetTester tester,
+    Size size, {
+    bool grid = true,
+    bool demo = false,
+    bool planned = false,
+  }) async {
     Intl.defaultLocale = 'pt_BR';
     await initializeDateFormatting('pt_BR');
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final fc = FinanceController(MemoryRepo());
+    final fc = FinanceController(MemoryRepo(), isDemo: demo);
     await tester.runAsync(() async {
       await fc.load();
       await fc.saveAccount(Account(id: 'a', name: 'Conta'));
@@ -29,6 +44,7 @@ void main() {
       for (final (id, desc, cents) in [
         ('t1', 'Aluguel', 210000),
         ('t2', 'Mercado', 50000),
+        if (planned) ('t3', 'Seguro previsto', 23000),
       ]) {
         final notes = id == 't1' ? 'Reajuste em janeiro' : '';
         await fc.saveTransaction(
@@ -39,7 +55,9 @@ void main() {
             description: desc,
             date: today,
             accountId: 'a',
-            status: TransactionStatus.pending,
+            status: id == 't3'
+                ? TransactionStatus.planned
+                : TransactionStatus.pending,
             notes: notes,
           ),
         );
@@ -55,6 +73,7 @@ void main() {
       ),
     );
     await tester.pump();
+    if (grid) await chooseView(tester, 'grid');
     return fc;
   }
 
@@ -274,18 +293,22 @@ void main() {
     expect(l.totalWidth, closeTo(1000, 0.01));
   });
 
-  testWidgets('modo cartões: lançamentos agrupados por dia', (tester) async {
-    await setup(tester, const Size(1200, 800));
-    expect(find.text('DATA'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('tx-view-cards')));
-    await tester.pump();
-    expect(find.text('DATA'), findsNothing);
-    final card = find.byWidgetPredicate(
-      (w) =>
-          w.key is ValueKey<String> &&
-          (w.key! as ValueKey<String>).value.startsWith('tx-card-t1-'),
+  testWidgets('extrato padrão e cartões com acesso aos detalhes', (
+    tester,
+  ) async {
+    final fc = await setup(tester, const Size(1200, 800), grid: false);
+    expect(key('tx-statement-list'), findsOneWidget);
+    expect(
+      find.text(DateFormat('dd/MM/yyyy').format(fc.engine.today)),
+      findsOneWidget,
     );
+    expect(find.text('Aluguel'), findsOneWidget);
+    expect(find.text('Mercado'), findsOneWidget);
+
+    await chooseView(tester, 'cards');
+    expect(fc.gridFilter('transactions')?['view'], 'cards');
+    expect(find.text('DATA'), findsNothing);
+    final card = key('tx-cards-t:t1|${fc.engine.today.toIso8601String()}');
     expect(card, findsOneWidget);
     expect(
       find.descendant(of: card, matching: find.text('Aluguel')),
@@ -302,4 +325,101 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TransactionDetailsScreen), findsOneWidget);
   });
+  testWidgets('demo: alterna os três formatos preservando o recorte', (
+    tester,
+  ) async {
+    final fc = await setup(
+      tester,
+      const Size(1280, 800),
+      grid: false,
+      demo: true,
+    );
+    expect(fc.data.settings.isSampleData, isTrue);
+    expect(fc.data.transactions.length, greaterThan(2));
+    final count = key('tx-item-count');
+    expect(count, findsOneWidget);
+    final fullCount = tester.widget<Text>(count).data;
+    await chooseView(tester, 'grid');
+    expect(find.text('DATA'), findsOneWidget);
+    expect(find.text(fullCount!), findsOneWidget);
+
+    await tester.tap(key('tx-filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('tx-filter-statuses-open'));
+    await tester.tap(key('tx-filters-done'));
+    await tester.pumpAndSettle();
+    final filteredCount = key('tx-item-count');
+    expect(filteredCount, findsOneWidget);
+    final result = tester.widget<Text>(filteredCount).data!;
+    expect(result, endsWith('no recorte'));
+    expect(result.split(' ').first, isNot(fullCount.split(' ').first));
+    for (final view in ['cards', 'statement']) {
+      await chooseView(tester, view);
+      expect(key('tx-$view-list'), findsOneWidget);
+      expect(find.text(result), findsOneWidget);
+      expect(find.text('Em aberto'), findsOneWidget);
+    }
+  });
+
+  for (final size in [const Size(1280, 800), const Size(360, 740)]) {
+    testWidgets('filtros com confirmação em ${size.width.toInt()} px', (
+      tester,
+    ) async {
+      await setup(tester, size, grid: false, planned: true);
+      Future<void> open() async {
+        await tester.tap(key('tx-filters'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(String name) async {
+        await tester.tap(key(name));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tap('tx-filter-statuses-pending');
+      await tap('tx-filters-close');
+      expect(find.text('Seguro previsto'), findsOneWidget);
+      expect(key('tx-active-filters'), findsNothing);
+
+      await open();
+      await tap('tx-filter-statuses-pending');
+      await tap('tx-filters-done');
+      expect(find.text('Seguro previsto'), findsNothing);
+      expect(find.text('Mercado'), findsOneWidget);
+      expect(find.text('Situação: Pendente'), findsOneWidget);
+
+      await open();
+      await tap('tx-filters-clear');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('tx-filters-close'), findsNothing);
+      expect(find.text('Seguro previsto'), findsNothing);
+
+      await open();
+      await tap('tx-filter-statuses-open');
+      await tap('tx-filters-done');
+      expect(find.text('Mercado'), findsOneWidget);
+      expect(find.text('Seguro previsto'), findsOneWidget);
+      expect(find.text('Em aberto'), findsOneWidget);
+
+      if (size.width > 760) {
+        await open();
+        await tap('tx-filters-clear');
+        await tester.tapAt(const Offset(20, 200));
+        await tester.pumpAndSettle();
+        expect(find.text('Em aberto'), findsOneWidget);
+      }
+
+      await open();
+      await tap('tx-filters-clear');
+      await tap('tx-filters-done');
+      expect(key('tx-active-filters'), findsNothing);
+      expect(find.text('Seguro previsto'), findsOneWidget);
+      await chooseView(tester, 'cards');
+      expect(key('tx-cards-list'), findsOneWidget);
+      expect(find.text('Seguro previsto'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
