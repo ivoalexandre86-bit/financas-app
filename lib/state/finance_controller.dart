@@ -3715,7 +3715,8 @@ class FinanceController extends ChangeNotifier {
     final seen = <String>{};
     return [
       for (final g in s.groups)
-        if (!g.archived && sharedGroupCardIds(g.id).contains(cardId))
+        // Grupos arquivados também: as partes deles seguem no orçamento.
+        if (sharedGroupCardIds(g.id).contains(cardId))
           for (final k in g.cards)
             if (k.ownerId != s.userId && seen.add(k.id)) k,
     ];

@@ -111,7 +111,12 @@ class SharedController extends ChangeNotifier {
         // Antes de enviar as compras do cartão do grupo: o que o banco trouxe
         // e um dependente já lançou no grupo sai do meu orçamento (e não vai
         // para o grupo como compra minha).
-        await finance.reconcileGroupCards(state);
+        try {
+          await finance.reconcileGroupCards(state);
+        } catch (e) {
+          // Não impede o resto da sincronização do grupo.
+          debugPrint('Cartão do grupo: $e');
+        }
         if (await _push()) state = await api.state();
       });
       await finance.applyShared(state);
