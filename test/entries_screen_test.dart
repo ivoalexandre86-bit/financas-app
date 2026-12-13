@@ -1,7 +1,8 @@
 import 'package:financas_app/core/money.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/state/finance_controller.dart';
-import 'package:financas_app/ui/screens/simulations/other_entries.dart';
+import 'package:financas_app/core/dates.dart';
+import 'package:financas_app/domain/models/other_entry.dart';
 import 'package:financas_app/ui/screens/transactions/entries_screen.dart';
 import 'package:financas_app/ui/theme.dart';
 import 'package:flutter/material.dart';
@@ -63,39 +64,53 @@ void main() {
     return fc;
   }
 
-  testWidgets('uma tela com botões: Todos, Transações e Outras despesas', (
-    tester,
-  ) async {
+  testWidgets('lista única com resumo e atalho por origem', (tester) async {
     final fc = await setup(tester);
+    await tester.runAsync(
+      () => fc.saveOtherEntry(
+        OtherEntry(
+          id: 'despesa-teste',
+          description: 'Material dividido',
+          type: TransactionType.expense,
+          month: YearMonth.of(fc.engine.today),
+          amount: 12000,
+          linked: false,
+          allocations: const [Allocation('visitante', AllocMode.fixed, 5000)],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Movimentações'), findsOneWidget);
-    expect(find.byKey(const ValueKey('entries-all')), findsOneWidget);
-    expect(find.byKey(const ValueKey('entries-own')), findsOneWidget);
-    expect(find.byKey(const ValueKey('entries-other')), findsOneWidget);
-    // Sem nuvem não há compartilhadas; sem outras receitas, sem o botão.
-    expect(find.byKey(const ValueKey('entries-shared')), findsNothing);
-    expect(find.byKey(const ValueKey('entries-otherIncome')), findsNothing);
-
-    // Todos: inclui a linha gerada por Outras despesas.
+    expect(find.byKey(const ValueKey('entries-views')), findsNothing);
     expect(find.text('Aluguel'), findsOneWidget);
-    expect(find.text('Outras despesas do mês'), findsOneWidget);
+    expect(find.text('Material dividido'), findsOneWidget);
+    expect(
+      find.text('Total de outras despesas: ${Money(12000).format()}'),
+      findsOneWidget,
+    );
+    expect(find.text('A receber: ${Money(5000).format()}'), findsOneWidget);
 
-    // Transações: só as lançadas pelo usuário.
-    await tester.tap(find.byKey(const ValueKey('entries-own')));
-    await tester.pump();
-    expect(find.text('Aluguel'), findsOneWidget);
-    expect(find.text('Outras despesas do mês'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('movements-summary')));
+    await tester.pumpAndSettle();
+    expect(find.text('Por pessoa'), findsOneWidget);
 
-    // Outras despesas: a grade de outras despesas, e a escolha é lembrada.
-    await tester.tap(find.byKey(const ValueKey('entries-other')));
-    await tester.pump();
-    expect(find.byType(OtherEntriesView), findsOneWidget);
-    expect(fc.gridFilter('entries'), {'view': 'other'});
-
-    // Atalho de menu antigo abre direto no botão.
-    EntriesScreen.requested.value = EntriesView.own;
-    await tester.pump();
-    expect(fc.gridFilter('entries'), {'view': 'own'});
+    EntriesScreen.requested.value = EntriesView.other;
+    await tester.pumpAndSettle();
+    expect(find.text('Aluguel'), findsNothing);
+    expect(find.text('Material dividido'), findsWidgets);
     expect(EntriesScreen.requested.value, isNull);
+    await tester.tap(find.byKey(const ValueKey('movements-summary')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tx-options')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tx-view-grid')));
+    await tester.pumpAndSettle();
+    expect(find.text('ORIGEM'), findsOneWidget);
+    expect(find.text('Material dividido'), findsOneWidget);
+    expect(fc.gridFilter('transactions')?['origins'], [
+      'otherExpense',
+      'shared',
+    ]);
   });
 
   testWidgets(
