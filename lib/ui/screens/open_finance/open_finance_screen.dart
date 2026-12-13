@@ -402,6 +402,9 @@ class _ConnectionCard extends StatelessWidget {
                   e.status == ExternalTxStatus.matched),
         )
         .length;
+    final inGroup = items
+        .where((e) => e.status == ExternalTxStatus.inGroup)
+        .length;
     final linkedToApp = c.linkedAccountId != null || c.linkedCardId != null;
     final color = !active
         ? context.fin.warning
@@ -444,6 +447,11 @@ class _ConnectionCard extends StatelessWidget {
             InfoRow.text('Transações recebidas', '${items.length}'),
             if (scheduled > 0)
               InfoRow.text('Previstas pelo banco', '$scheduled na projeção'),
+            if (inGroup > 0)
+              InfoRow.text(
+                'Já lançadas no grupo',
+                '$inGroup (compras de dependentes do cartão)',
+              ),
             if (status != null && status.message != null)
               _StatusNote(status: status),
             if (c.lastError != null)
@@ -508,6 +516,8 @@ class _ConnectionCard extends StatelessWidget {
               value: c.autoImport && linkedToApp,
               onChanged: linkedToApp ? (v) => fc.setAutoImport(c, v) : null,
             ),
+            if (c.linkedCardId case final cardId?)
+              _DependentCards(cardId: cardId),
             const SizedBox(height: 4),
             Row(
               children: [
@@ -653,13 +663,15 @@ String syncSummary(List<BankSyncResult> rs) {
   final scheduled = sum((r) => r.scheduled);
   final confirmed = sum((r) => r.confirmed);
   final removed = sum((r) => r.removed);
+  final inGroup = sum((r) => r.inGroup);
   if (added == 0 && confirmed == 0 && removed == 0) {
     return 'Tudo em dia: nada novo no banco';
   }
-  final review = added - matched - imported - scheduled;
+  final review = added - matched - imported - scheduled - inGroup;
   return [
     if (added > 0) '$added novas',
     if (matched > 0) '$matched conciliadas',
+    if (inGroup > 0) '$inGroup já lançadas no grupo',
     if (imported > 0) '$imported lançadas',
     if (scheduled > 0) '$scheduled previstas na projeção',
     if (confirmed > 0) '$confirmed confirmadas pelo banco',
@@ -1129,6 +1141,56 @@ class _OpenFinanceDemoState extends State<OpenFinanceDemo> {
             onPressed: () => openSubscription(context),
             child: const Text('Ver planos'),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cartões do grupo de outros participantes que são adicionais
+/// (dependentes) do cartão vinculado: as compras deles chegam no banco do
+/// titular e já estão no grupo, então não entram de novo.
+class _DependentCards extends StatelessWidget {
+  final String cardId;
+  const _DependentCards({required this.cardId});
+
+  @override
+  Widget build(BuildContext context) {
+    final fc = context.watch<FinanceController>();
+    final s = fc.sharedState;
+    final options = fc.dependentCardOptions(cardId, s);
+    if (options.isEmpty) return const SizedBox.shrink();
+    final chosen = fc.dependentShareCardIds(cardId, s);
+    return Padding(
+      key: const ValueKey('of-dependent-cards'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Cartões adicionais deste cartão',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          Text(
+            'Este é um cartão do grupo. Marque os cartões dos outros '
+            'participantes que são adicionais (dependentes) dele: o banco '
+            'traz as compras deles, que já estão no grupo, e elas não entram '
+            'de novo. Desmarque o cartão próprio de outra pessoa.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          for (final k in options)
+            CheckboxListTile(
+              key: ValueKey('of-dependent-${k.id}'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: chosen.contains(k.id),
+              title: Text(k.name),
+              subtitle: k.ownerName.isEmpty ? null : Text(k.ownerName),
+              onChanged: (v) => runAction(
+                context,
+                () => fc.setDependentShareCard(cardId, k.id, v ?? false),
+              ),
+            ),
         ],
       ),
     );
