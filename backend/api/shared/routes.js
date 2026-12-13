@@ -204,7 +204,7 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
     const me = req.user.id;
     const { rows: mine } = await pool.query(
       `select m.group_id, m.role, m.status, m.category_map, g.name, g.kind, g.owner_id,
-              g.archived, o.name as owner_name, i.name as inviter_name
+              g.archived, g.merged_into, g.merge_map, o.name as owner_name, i.name as inviter_name
        from share_members m
        join share_groups g on g.id = m.group_id
        join users o on o.id = g.owner_id
@@ -282,6 +282,8 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
         kind: g.kind,
         ownerId: g.owner_id,
         archived: g.archived,
+        mergedInto: g.merged_into ?? null,
+        mergeMap: g.merged_into ? (g.merge_map ?? {}) : null,
         myRole: g.role,
         categoryMap: g.category_map,
         // Dono do grupo vê todos (com e-mail e situação); os demais veem
@@ -445,6 +447,181 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
       await audit(c, m.group_id, req.user.id, 'group.updated', { name, kind, archived });
     });
     res.status(204).end();
+  }));
+
+  /// Junta o grupo :id no grupo `into` (os dois do mesmo dono). Tudo passa
+  /// para o grupo de destino: participantes, categorias (mesmo nome = a
+  /// mesma), recorrências, despesas com divisões e pagamentos, acertos e
+  /// cartões. A mesma despesa nos dois grupos (mesma descrição e valor, a
+  /// até 3 dias) fica uma só: a que tem pagamento, senão a do destino. O
+  /// grupo de origem é arquivado e aponta para o destino (o app de cada
+  /// participante ajusta as próprias referências).
+  app.post('/shared/groups/:id/merge', authed, wrap(async (req, res) => {
+    const fromId = uuid(req.params.id);
+    const intoId = uuid(req.body?.into);
+    if (fromId === intoId) throw bad('Escolha outro grupo');
+    const out = await inGroupTx(null, async (c) => {
+      for (const id of [fromId, intoId].sort()) {
+        await c.query("select pg_advisory_xact_lock(hashtext('share:' || $1))", [id]);
+      }
+      const src = await membership(c, fromId, req.user.id);
+      const dst = await membership(c, intoId, req.user.id);
+      requireOwner(src);
+      requireOwner(dst);
+      if (dst.archived) throw bad('O grupo de destino está arquivado');
+      if (src.archived) throw bad('Este grupo já está arquivado');
+
+      // Participantes que só estão na origem.
+      await c.query(
+        `insert into share_members (group_id, user_id, role, status, invited_by, category_map, guest_name)
+         select $2, m.user_id, case when m.role = 'owner' then 'manager' else m.role end,
+                m.status, m.invited_by, '{}'::jsonb, m.guest_name
+         from share_members m where m.group_id = $1
+         on conflict (group_id, user_id) do nothing`,
+        [fromId, intoId],
+      );
+
+      // Categorias: mesmo nome = a mesma; as demais passam para o destino.
+      const catMap = {};
+      const { rows: srcCats } = await c.query(
+        'select * from share_categories where group_id = $1', [fromId]);
+      const { rows: dstCats } = await c.query(
+        'select * from share_categories where group_id = $1', [intoId]);
+      const norm = (v) => String(v ?? '').trim().toLowerCase();
+      for (const cat of srcCats) {
+        const hit = dstCats.find((d) => norm(d.name) === norm(cat.name) && !d.archived) ??
+          dstCats.find((d) => norm(d.name) === norm(cat.name));
+        if (hit) {
+          catMap[cat.id] = hit.id;
+        } else {
+          await c.query('update share_categories set group_id = $2, updated_at = now() where id = $1',
+            [cat.id, intoId]);
+          catMap[cat.id] = cat.id;
+        }
+      }
+      // Escolhas de categoria de cada participante (orçamento → grupo).
+      const { rows: maps } = await c.query(
+        'select user_id, category_map from share_members where group_id = $1', [fromId]);
+      for (const m of maps) {
+        const mapped = {};
+        for (const [k, v] of Object.entries(m.category_map ?? {})) {
+          if (catMap[v]) mapped[k] = catMap[v];
+        }
+        if (Object.keys(mapped).length) {
+          await c.query(
+            `update share_members set category_map = $3::jsonb || category_map
+             where group_id = $1 and user_id = $2`,
+            [intoId, m.user_id, JSON.stringify(mapped)],
+          );
+        }
+      }
+
+      // Recorrências: a mesma regra do mesmo dono fica uma só.
+      const recMap = {};
+      const { rows: srcRecs } = await c.query(
+        'select * from share_recurrences where group_id = $1 and canceled_at is null', [fromId]);
+      for (const r of srcRecs) {
+        const { rows: same } = await c.query(
+          `select id from share_recurrences where group_id = $1 and owner_id = $2
+             and source_rule_id = $3 and canceled_at is null`,
+          [intoId, r.owner_id, r.source_rule_id]);
+        if (same.length) {
+          recMap[r.id] = same[0].id;
+          await c.query('update share_recurrences set canceled_at = now(), updated_at = now() where id = $1',
+            [r.id]);
+        } else {
+          await c.query(
+            `update share_recurrences set group_id = $2, category_id = $3, updated_at = now()
+             where id = $1`,
+            [r.id, intoId, r.category_id ? (catMap[r.category_id] ?? null) : null]);
+          recMap[r.id] = r.id;
+        }
+      }
+
+      // Despesas.
+      const paidSql = `exists (select 1 from share_payments p
+        where p.expense_id = e.id and p.deleted_at is null)`;
+      const { rows: srcExp } = await c.query(
+        `select e.*, ${paidSql} as paid from share_expenses e
+         where e.group_id = $1 and e.deleted_at is null order by e.date, e.created_at`,
+        [fromId]);
+      let moved = 0;
+      let merged = 0;
+      const kept = [];
+      for (const e of srcExp) {
+        const { rows: dup } = await c.query(
+          `select e.*, ${paidSql} as paid from share_expenses e
+           where e.group_id = $1 and e.deleted_at is null and e.id <> all($6::uuid[]) and (
+             (e.owner_id = $2 and e.source_key is not null and e.source_key = $3)
+             or (lower(trim(e.description)) = lower(trim($4)) and e.total = $5
+                 and abs(e.date - $7::date) <= 3))
+           order by (e.owner_id = $2 and e.source_key = $3) desc, abs(e.date - $7::date)
+           limit 1`,
+          [intoId, e.owner_id, e.source_key, e.description, e.total, kept, e.date]);
+        const d = dup[0];
+        if (d && d.paid && e.paid) {
+          // Os dois têm pagamento: mantém os dois (a pessoa decide depois).
+          const key = d.owner_id === e.owner_id && d.source_key === e.source_key
+            ? (e.source_key ? `${e.source_key}#merge` : null) : e.source_key;
+          await c.query(
+            `update share_expenses set group_id = $2, source_key = $3,
+               category_id = $4, recurrence_id = $5, updated_at = now() where id = $1`,
+            [e.id, intoId, key, e.category_id ? (catMap[e.category_id] ?? null) : null,
+              e.recurrence_id ? (recMap[e.recurrence_id] ?? null) : null]);
+          moved++;
+          kept.push(e.id);
+          continue;
+        }
+        if (d && !e.paid) {
+          // Igual a uma do destino: fica a do destino.
+          await c.query('update share_expenses set deleted_at = now(), updated_at = now() where id = $1',
+            [e.id]);
+          merged++;
+          kept.push(d.id);
+          continue;
+        }
+        if (d) {
+          // A da origem tem pagamento: ela fica e a do destino sai.
+          await c.query('update share_expenses set deleted_at = now(), updated_at = now() where id = $1',
+            [d.id]);
+          merged++;
+        }
+        await c.query(
+          `update share_expenses set group_id = $2, category_id = $3, recurrence_id = $4,
+             updated_at = now() where id = $1`,
+          [e.id, intoId, e.category_id ? (catMap[e.category_id] ?? null) : null,
+            e.recurrence_id ? (recMap[e.recurrence_id] ?? null) : null]);
+        moved++;
+        kept.push(e.id);
+      }
+
+      // Acertos e cartões.
+      await c.query('update share_settlements set group_id = $2 where group_id = $1', [fromId, intoId]);
+      const { rows: cards } = await c.query(
+        'select * from share_cards where group_id = $1 and removed_at is null', [fromId]);
+      for (const card of cards) {
+        const { rows: same } = await c.query(
+          `select id from share_cards where group_id = $1 and owner_id = $2 and card_key = $3
+             and removed_at is null`, [intoId, card.owner_id, card.card_key]);
+        if (same.length) {
+          await c.query('update share_expenses set card_id = $2 where card_id = $1', [card.id, same[0].id]);
+          await c.query('update share_cards set removed_at = now() where id = $1', [card.id]);
+        } else {
+          await c.query('update share_cards set group_id = $2, updated_at = now() where id = $1',
+            [card.id, intoId]);
+        }
+      }
+
+      await c.query(
+        `update share_groups set archived = true, merged_into = $2, merge_map = $3,
+           updated_at = now() where id = $1`,
+        [fromId, intoId, JSON.stringify({ categories: catMap })]);
+      const summary = { into: intoId, moved, merged };
+      await audit(c, fromId, req.user.id, 'group.merged', summary);
+      await audit(c, intoId, req.user.id, 'group.merged_from', { from: fromId, moved, merged });
+      return summary;
+    });
+    res.json(out);
   }));
 
   // Participantes -------------------------------------------------------------

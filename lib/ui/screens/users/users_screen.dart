@@ -14,6 +14,7 @@ import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import 'invites_screen.dart';
+import '../admin/user_support_screen.dart';
 import '../../app_shell.dart';
 
 /// Lista de usuários do dispositivo (somente administradores). Cada usuário
@@ -489,6 +490,22 @@ class _UserFormScreenState extends State<UserFormScreen> {
             if (_editing) ...[
               const SizedBox(height: 24),
               const Divider(),
+              ListTile(
+                key: const ValueKey('user-support'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.support_agent),
+                title: const Text('Ver dados do usuário (suporte)'),
+                subtitle: const Text(
+                  'Cartões, grupos, Open Finance e duplicadas, só leitura',
+                ),
+                onTap: () => push(
+                  context,
+                  UserSupportScreen(
+                    userId: widget.user!.id,
+                    userName: widget.user!.name,
+                  ),
+                ),
+              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.lock_reset),

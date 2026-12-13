@@ -2032,6 +2032,95 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
+  /// Depois que o grupo [from] foi juntado no [to]: passa para o [to] os
+  /// cartões do grupo (com a data de início de cada um) e as categorias do
+  /// grupo usadas no WhatsApp dos cartões ([cats]: categoria antiga → nova).
+  /// Retorna se mudou algo.
+  Future<bool> remapSharedGroup(
+    String from,
+    String to,
+    Map<String, String> cats,
+  ) async {
+    final st = data.settings;
+    var changed = false;
+    final fromIds = sharedGroupCardIds(from);
+    if (fromIds.isNotEmpty ||
+        st.sharedGroupCardSince.keys.any(
+          (k) => k == from || k.startsWith('$from|'),
+        )) {
+      final ids = [
+        ...sharedGroupCardIds(to),
+        for (final id in fromIds)
+          if (!sharedGroupCardIds(to).contains(id)) id,
+      ];
+      final cards = Map.of(st.sharedGroupCards)..remove(from);
+      final more = Map.of(st.sharedGroupMoreCards)..remove(from);
+      final since = Map.of(st.sharedGroupCardSince);
+      for (final id in fromIds) {
+        final d =
+            since['$from|$id'] ??
+            (st.sharedGroupCards[from] == id ? since[from] : null);
+        if (d != null) since['$to|$id'] ??= d;
+      }
+      since.removeWhere((k, _) => k == from || k.startsWith('$from|'));
+      if (ids.isNotEmpty) {
+        cards[to] = ids.first;
+        since[to] ??= since['$to|${ids.first}'] ?? since[to] ?? '';
+        if (since[to] == '') since.remove(to);
+        if (ids.length > 1) {
+          more[to] = ids.sublist(1);
+        } else {
+          more.remove(to);
+        }
+      }
+      final s = st.copyWith(
+        sharedGroupCards: cards,
+        sharedGroupMoreCards: more,
+        sharedGroupCardSince: since,
+      );
+      data = data.copyWith(settings: s);
+      await repo.saveSettings(s);
+      changed = true;
+    }
+    final ops = <WriteOp>[];
+    for (final c in data.cards) {
+      if (!c.whatsappCategories.any((w) => w.groupId == from)) continue;
+      final next = [
+        for (final w in c.whatsappCategories)
+          w.groupId == from
+              ? CardWhatsCategory(
+                  categoryId: w.categoryId,
+                  groupId: to,
+                  shareCategoryId: cats[w.shareCategoryId] ?? w.shareCategoryId,
+                  percentages: w.percentages,
+                )
+              : w,
+      ];
+      ops.add(
+        WriteOp.put(
+          Coll.cards,
+          c.id,
+          c.copyWith(whatsappCategories: next).toJson(),
+        ),
+      );
+    }
+    if (ops.isNotEmpty) {
+      await _commit(ops);
+      changed = true;
+    } else if (changed) {
+      notifyListeners();
+    }
+    return changed;
+  }
+
+  /// Ainda há referências ao grupo [from] (juntado em outro)?
+  bool refersToSharedGroup(String from) =>
+      sharedGroupCardIds(from).isNotEmpty ||
+      data.settings.sharedGroupCardSince.keys.any(
+        (k) => k == from || k.startsWith('$from|'),
+      ) ||
+      data.cards.any((c) => c.whatsappCategories.any((w) => w.groupId == from));
+
   /// Deixa só o cartão [cardId] no grupo [groupId] (nulo = nenhum cartão).
   Future<void> saveSharedGroupCard(String groupId, String? cardId) =>
       _saveGroupCards(groupId, [?cardId]);

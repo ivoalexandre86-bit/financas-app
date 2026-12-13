@@ -440,6 +440,12 @@ class ShareGroup {
   /// Cartões do grupo, de todos os participantes.
   final List<ShareCard> cards;
 
+  /// Grupo em que este foi juntado (fica arquivado); nulo = não foi.
+  final String? mergedInto;
+
+  /// Categorias equivalentes da junção (id aqui → id no grupo de destino).
+  final Map<String, String> mergedCategories;
+
   const ShareGroup({
     required this.id,
     required this.name,
@@ -454,6 +460,8 @@ class ShareGroup {
     this.expenses = const [],
     this.settlements = const [],
     this.cards = const [],
+    this.mergedInto,
+    this.mergedCategories = const {},
   });
 
   List<ShareMember> get activeMembers =>
@@ -526,6 +534,12 @@ class ShareGroup {
       ],
       settlements: list('settlements').map(ShareSettlement.fromJson).toList(),
       cards: list('cards').map(ShareCard.fromJson).toList(),
+      mergedInto: j['mergedInto'] as String?,
+      mergedCategories: {
+        if (j['mergeMap'] case {'categories': final Map<dynamic, dynamic> m})
+          for (final e in m.entries)
+            if (e.value is String) '${e.key}': e.value as String,
+      },
     );
   }
 }

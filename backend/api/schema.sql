@@ -701,3 +701,20 @@ create index if not exists share_account_entries_date_idx
 create unique index if not exists share_account_entries_key_idx
   on share_account_entries (account_id, source_key)
   where source_key is not null and deleted_at is null;
+
+-- Suporte do administrador: cada consulta aos dados de um usuário fica
+-- registrada (quem consultou, de quem e o quê).
+create table if not exists admin_access_log (
+  id             uuid primary key default gen_random_uuid(),
+  admin_id       uuid not null references users (id) on delete cascade,
+  target_user_id uuid not null references users (id) on delete cascade,
+  action         text not null,
+  at             timestamptz not null default now()
+);
+create index if not exists admin_access_log_at_idx on admin_access_log (at desc);
+
+-- Grupo juntado a outro: fica arquivado e aponta para o destino; merge_map
+-- traz as categorias equivalentes (origem → destino) para o app ajustar as
+-- referências guardadas no orçamento de cada participante.
+alter table share_groups add column if not exists merged_into uuid references share_groups (id) on delete set null;
+alter table share_groups add column if not exists merge_map jsonb;
