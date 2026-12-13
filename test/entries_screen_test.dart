@@ -113,6 +113,75 @@ void main() {
     ]);
   });
 
+  testWidgets('compras divididas no mesmo cartão viram uma linha', (
+    tester,
+  ) async {
+    final fc = await setup(tester);
+    final month = YearMonth.of(fc.engine.today);
+    await tester.runAsync(() async {
+      await fc.saveCard(
+        CreditCard(id: 'casa', name: 'Casa', closingDay: 25, dueDay: 5),
+      );
+      for (final (id, desc, cents) in [
+        ('m1', 'Mercado dividido', 9000),
+        ('m2', 'Feira dividida', 3000),
+      ]) {
+        await fc.saveOtherEntry(
+          OtherEntry(
+            id: id,
+            description: desc,
+            type: TransactionType.expense,
+            month: month,
+            amount: cents,
+            linked: false,
+            cardId: 'casa',
+            allocations: [Allocation('visitante', AllocMode.fixed, cents ~/ 3)],
+          ),
+        );
+      }
+    });
+    await tester.pumpAndSettle();
+
+    // Uma linha só para o cartão, com o total e o que falta receber.
+    expect(find.text('Mercado dividido'), findsNothing);
+    expect(find.text('Feira dividida'), findsNothing);
+    final row = find.textContaining('Casa – ');
+    expect(row, findsOneWidget);
+    expect(find.textContaining('2 compras'), findsOneWidget);
+    expect(
+      find.textContaining('A receber ${Money(4000).format()}'),
+      findsOneWidget,
+    );
+
+    // Os detalhes listam cada compra.
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('card-group-sheet')), findsOneWidget);
+    expect(find.text('Mercado dividido'), findsOneWidget);
+    expect(find.text('Feira dividida'), findsOneWidget);
+    expect(find.text('Total: ${Money(12000).format()}'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Feira dividida'))).pop();
+    await tester.pumpAndSettle();
+
+    // Na Tabela detalhada também é uma linha só.
+    await tester.tap(find.byKey(const ValueKey('tx-options')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tx-view-grid')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Casa – '), findsOneWidget);
+    expect(find.text('2 compras'), findsOneWidget);
+    expect(find.text('Mercado dividido'), findsNothing);
+
+    // Na busca, cada compra volta a aparecer.
+    await tester.tap(find.byTooltip('Buscar'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, 'divid');
+    await tester.pumpAndSettle();
+    expect(find.text('Mercado dividido'), findsOneWidget);
+    expect(find.text('Feira dividida'), findsOneWidget);
+    expect(find.textContaining('Casa – '), findsNothing);
+  });
+
   testWidgets(
     'filtro escondido no painel vira botão removível; receitas voltam',
     (tester) async {

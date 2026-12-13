@@ -204,10 +204,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     _TxEntry(:final other?) => 'o:${other.sharedId ?? other.entry.id}',
     _TxEntry(:final tx) => 't:${tx.id}|${tx.date.toIso8601String()}',
     _InvoiceEntry it => 'i:${it.key}',
+    _CardGroupEntry it => 'g:${it.key}',
   };
 
   /// Pode entrar na seleção: título em conta (aberto ou baixado) ou fatura.
   static bool _pickable(_Entry it) => switch (it) {
+    _CardGroupEntry() => false,
     _TxEntry(other: final _OtherDetail _) => false,
     _TxEntry(:final tx) =>
       FinanceController.canSettle(tx) || FinanceController.canUnsettle(tx),
@@ -426,16 +428,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             .map((c) => c.id),
       );
     }
-    // Compras do cartão aparecem uma a uma quando a preferência pede, e
-    // sempre que o usuário busca ou filtra por categoria/projeto (para que
-    // relatórios e buscas encontrem cada compra).
-    final individualCards =
-        !fc.data.settings.groupCardInvoices ||
-        cats.isNotEmpty ||
-        filter.projectIds.isNotEmpty ||
-        filter.tags.isNotEmpty ||
-        filter.holders.isNotEmpty ||
-        q.isNotEmpty;
+    final individualCards = _individualCards(fc, filter);
 
     bool matches(FinTransaction t) {
       if (!showForecast && t.isVirtual) return false;
@@ -607,13 +600,88 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     return out;
   }
 
+  /// Compras do cartão aparecem uma a uma quando a preferência pede, e
+  /// sempre que o usuário busca ou filtra por categoria/projeto (para que
+  /// relatórios e buscas encontrem cada compra).
+  bool _individualCards(FinanceController fc, TxListFilter filter) =>
+      !fc.data.settings.groupCardInvoices ||
+      filter.categoryIds.isNotEmpty ||
+      filter.projectIds.isNotEmpty ||
+      filter.tags.isNotEmpty ||
+      filter.holders.isNotEmpty ||
+      query.trim().isNotEmpty;
+
+  /// Reúne em uma linha por cartão e fatura as outras despesas e as
+  /// compartilhadas pagas no cartão, como a fatura faz com as compras
+  /// próprias. Só muda a exibição: totais e filtros usam as compras.
+  static List<_Entry> _groupCardPurchases(
+    FinancialEngine e,
+    List<_Entry> items,
+  ) {
+    final groups = <String, List<_TxEntry>>{};
+    for (final it in items) {
+      if (it case _TxEntry(:final tx, other: final _OtherDetail _)
+          when tx.cardId != null && !tx.isTransfer) {
+        groups.putIfAbsent(_cardGroupKey(e, it), () => []).add(it);
+      }
+    }
+    final out = <_Entry>[];
+    final done = <String>{};
+    for (final it in items) {
+      if (it is _TxEntry &&
+          it.other != null &&
+          it.tx.cardId != null &&
+          !it.tx.isTransfer) {
+        final key = _cardGroupKey(e, it);
+        final group = groups[key]!;
+        if (group.length < 2) {
+          out.add(it);
+        } else if (done.add(key)) {
+          final card = e.data.cardById[it.tx.cardId];
+          out.add(
+            _CardGroupEntry(
+              key: key,
+              cardName: card?.name ?? 'Cartão do grupo',
+              cardColor: card == null ? null : Color(card.color),
+              dueDate: card == null ? null : e.invoiceOf(it.tx)?.dueDate,
+              items: group,
+            ),
+          );
+        }
+        continue;
+      }
+      out.add(it);
+    }
+    out.sort((a, b) {
+      final c = b.date.compareTo(a.date);
+      return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+    });
+    return out;
+  }
+
+  static String _cardGroupKey(FinancialEngine e, _TxEntry it) {
+    final tx = it.tx;
+    final due = e.data.cardById[tx.cardId] == null
+        ? null
+        : e.invoiceOf(tx)?.dueDate;
+    return '${tx.cardId}|${due == null ? it.other!.entry.month.key : Dates.dateOnly(due).toIso8601String()}';
+  }
+
+  /// Linhas exibidas com os grupos de cartão abertos em suas compras.
+  static Iterable<_TxEntry> _purchasesOf(_Entry it) => switch (it) {
+    _CardGroupEntry(:final items) => items,
+    final _TxEntry tx => [tx],
+    _InvoiceEntry() => const [],
+  };
+
   static String _holderOf(FinancialEngine e, _Entry it) => switch (it) {
-    _InvoiceEntry() => '',
+    _InvoiceEntry() || _CardGroupEntry() => '',
     _TxEntry(:final tx) => e.data.holderName(tx).toLowerCase(),
   };
 
   static EntryOrigin _originOf(_Entry it) => switch (it) {
     _InvoiceEntry() => EntryOrigin.invoice,
+    _CardGroupEntry(:final items) => _originOf(items.first),
     _TxEntry(:final other?) =>
       other.sharedId != null
           ? EntryOrigin.shared
@@ -626,7 +694,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   /// Chave da categoria raiz de uma linha (a mesma da coluna Categoria):
   /// faturas = 'card', transferências = 'transfer', sem categoria = ''.
   static String _categoryKey(FinancialEngine e, _Entry it) => switch (it) {
-    _InvoiceEntry() => 'card',
+    _InvoiceEntry() || _CardGroupEntry() => 'card',
     _TxEntry(:final tx) when tx.isTransfer => 'transfer',
     _TxEntry(:final tx) => e.rootCategoryId(tx.categoryId),
   };
@@ -937,10 +1005,13 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     final shared = widget.embedded ? sharedControllerOf(context) : null;
     final ledger = <_Entry>[];
     final base = _items(fc, shared: shared, ledger: ledger);
-    final items = [
+    final matching = [
       for (final it in base)
         if (_quickMatches(e, it)) it,
     ];
+    final items = widget.embedded && !_individualCards(fc, filter)
+        ? _groupCardPurchases(e, matching)
+        : matching;
     final hiddenFilters =
         filter.count +
         (origins.isEmpty ? 0 : 1) +
@@ -973,6 +1044,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               : e.invoiceBudgetPart(invoice, slice);
           exp += part;
           if (!slice.settled) expOpen += part;
+        case _CardGroupEntry():
+          break; // só existe na exibição; o razão traz as compras
       }
     }
 
@@ -1275,7 +1348,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           ),
           if (widget.embedded)
             _otherOverview(context, [
-              for (final item in items.whereType<_TxEntry>())
+              for (final item in items.expand(_purchasesOf))
                 if (item.other case final other?) other,
             ]),
           const Divider(),
@@ -1305,9 +1378,9 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                             .showingIf(
                               GridColumn.mine,
                               e.budgetShares.isNotEmpty ||
-                                  items.whereType<_TxEntry>().any(
-                                    (it) => it.other != null,
-                                  ),
+                                  items
+                                      .expand(_purchasesOf)
+                                      .any((it) => it.other != null),
                             )
                             .showingIf(
                               GridColumn.split,
@@ -1330,6 +1403,13 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                               ),
                               final _InvoiceEntry it => _invoiceRow(
                                 context,
+                                it,
+                                i,
+                                layout,
+                              ),
+                              final _CardGroupEntry it => _groupGridRow(
+                                context,
+                                e,
                                 it,
                                 i,
                                 layout,
@@ -1478,6 +1558,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           desc: invoice.title,
           notes: '',
         );
+      case _CardGroupEntry(:final cardName, :final title):
+        return (category: 'Cartão', sub: cardName, desc: title, notes: '');
       case _TxEntry(:final tx):
         final notes = tx.notes.trim();
         if (tx.isTransfer) {
@@ -1513,12 +1595,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   /// informado pelo usuário para os demais lançamentos.
   static DateTime? _due(FinancialEngine e, _Entry it) => switch (it) {
     _InvoiceEntry(:final invoice) => invoice.dueDate,
+    _CardGroupEntry(:final dueDate) => dueDate,
     _TxEntry(:final tx) =>
       tx.cardId != null ? e.invoiceOf(tx)?.dueDate : tx.shownDueDate,
   };
 
   /// Parte do titular com sinal ([GridColumn.mine]).
   static Money _mine(FinancialEngine e, _Entry it) => switch (it) {
+    _CardGroupEntry(:final myPart) => Money(myPart),
     _TxEntry(:final other?) => Money(other.values.myPart),
     _InvoiceEntry(:final invoice, :final slice) => -e.invoiceBudgetPart(
       invoice,
@@ -1553,12 +1637,17 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   /// Valor com sinal: receitas positivas, despesas negativas.
   static Money _amount(_Entry it) => switch (it) {
     _InvoiceEntry(:final slice) => -slice.amount,
+    _CardGroupEntry(:final items) => items.fold(
+      Money.zero,
+      (total, it) => total + _amount(it),
+    ),
     _TxEntry(:final tx, :final amount) =>
       tx.type == TransactionType.expense ? -amount : amount,
   };
 
   static int _statusRank(FinancialEngine e, _Entry it) => switch (it) {
     _InvoiceEntry(:final slice) => slice.settled ? 3 : 1,
+    _CardGroupEntry(:final items) => _groupLead(e, items).$2,
     _TxEntry(:final tx) => switch (tx.status) {
       TransactionStatus.completed => 3,
       TransactionStatus.cancelled => 4,
@@ -1566,6 +1655,20 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       TransactionStatus.pending => e.isOverdue(tx) ? 0 : 1,
     },
   };
+
+  /// Compra que define o status do grupo (a mais urgente) e seu peso.
+  static (FinTransaction, int) _groupLead(
+    FinancialEngine e,
+    List<_TxEntry> items,
+  ) {
+    var lead = items.first.tx;
+    var rank = _statusRank(e, items.first);
+    for (final it in items.skip(1)) {
+      final r = _statusRank(e, it);
+      if (r < rank) (lead, rank) = (it.tx, r);
+    }
+    return (lead, rank);
+  }
 
   /// Rótulo e cor do status de um lançamento (grade e cartões).
   static (String, Color) _txStatus(
@@ -1727,6 +1830,21 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           }
         }
         onOpen = () => _openInvoice(invoice);
+      case _CardGroupEntry group:
+        transfer = false;
+        icon = Icons.credit_card_outlined;
+        iconColor = group.cardColor ?? context.fin.subtle;
+        final (lead, _) = _groupLead(e, group.items);
+        (status, statusColor) = _txStatus(context, e, lead);
+        needsAttention = _openStatuses.contains(lead.status);
+        cancelled = false;
+        final count = group.items.length;
+        metadata.insert(card ? 1 : 0, _originOf(item).label);
+        metadata.add('$count compras');
+        if (group.outstanding > 0) {
+          metadata.add('A receber ${Money(group.outstanding).format()}');
+        }
+        onOpen = () => _openCardGroup(context, group);
     }
     return InkWell(
       key: ValueKey('tx-${view.name}-${_pickKey(item)}'),
@@ -1811,6 +1929,158 @@ class _TransactionsScreenState extends State<TransactionsScreen>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Detalhes do grupo do cartão: totais e cada compra, que abre os
+  /// detalhes originais (despesa compartilhada ou outra despesa).
+  Future<void> _openCardGroup(
+    BuildContext context,
+    _CardGroupEntry group,
+  ) async {
+    final e = context.read<FinanceController>().engine;
+    final total = _amount(group);
+    final picked = await showModalBottomSheet<_OtherDetail>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        key: const ValueKey('card-group-sheet'),
+        expand: false,
+        initialChildSize: .7,
+        minChildSize: .4,
+        maxChildSize: .95,
+        builder: (sheet, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            Text(group.title, style: sheet.text.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              [
+                '${group.items.length} compras',
+                if (group.dueDate case final due?) 'Vence ${Dates.format(due)}',
+              ].join(' · '),
+              style: sheet.text.bodySmall?.copyWith(color: sheet.fin.subtle),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              children: [
+                Text('Total: ${Money(total.cents.abs()).format()}'),
+                Text('Minha parte: ${Money(group.myPart.abs()).format()}'),
+                Text('A receber: ${Money(group.outstanding).format()}'),
+              ],
+            ),
+            const Divider(height: 24),
+            for (final it in [
+              ...group.items,
+            ]..sort((a, b) => b.date.compareTo(a.date)))
+              ListTile(
+                key: ValueKey('card-group-item-${it.tx.id}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(it.tx.description),
+                subtitle: Text(
+                  [
+                    Dates.format(it.date),
+                    _txStatus(sheet, e, it.tx).$1,
+                    if (it.other!.values.outstanding > 0)
+                      'A receber ${Money(it.other!.values.outstanding).format()}',
+                  ].join(' · '),
+                ),
+                trailing: MoneyText(_amount(it)),
+                onTap: () => Navigator.pop(sheet, it.other),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && context.mounted) _openOther(context, picked);
+  }
+
+  Widget _groupGridRow(
+    BuildContext context,
+    FinancialEngine e,
+    _CardGroupEntry group,
+    int index,
+    GridLayout layout,
+  ) {
+    if (layout.compact) return _movementRow(context, e, group, card: false);
+    final (lead, _) = _groupLead(e, group.items);
+    final (status, statusColor) = _txStatus(context, e, lead);
+    final count = group.items.length;
+    Widget cell(GridColumn column) => switch (column) {
+      GridColumn.kind => GridCell(child: EntryOriginLabel(_originOf(group))),
+      GridColumn.amount => GridCell(
+        right: true,
+        child: MoneyText(_amount(group)),
+      ),
+      GridColumn.mine => GridCell(
+        right: true,
+        child: MoneyText(Money(group.myPart)),
+      ),
+      GridColumn.status => GridCell(
+        child: NeonStatus(label: status, color: statusColor),
+      ),
+      GridColumn.description => GridCell(
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                group.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '$count compras',
+              style: context.text.bodySmall?.copyWith(
+                color: context.fin.subtle,
+              ),
+            ),
+          ],
+        ),
+      ),
+      _ => GridCell(
+        child: Text(
+          switch (column) {
+            GridColumn.date => Dates.format(group.date),
+            GridColumn.dueDate =>
+              group.dueDate == null ? '—' : Dates.format(group.dueDate!),
+            GridColumn.category => 'Cartão',
+            GridColumn.subcategory => group.cardName,
+            GridColumn.split when group.outstanding > 0 =>
+              'A receber ${Money(group.outstanding).format()}',
+            _ => '—',
+          },
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    };
+    return GridRowShell(
+      key: ValueKey('tx-group-${group.key}'),
+      accent: group.cardColor ?? context.fin.expense,
+      zebra: index.isOdd,
+      height: GridLayout.rowH,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (col, width) in layout.cells)
+            SizedBox(width: width, child: cell(col)),
+          SizedBox(
+            width: GridLayout.actionW,
+            child: IconButton(
+              tooltip: 'Ver as compras',
+              icon: const Icon(Icons.chevron_right),
+              onPressed: () => _openCardGroup(context, group),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2809,6 +3079,37 @@ class _InvoiceEntry extends _Entry {
   DateTime get createdAt => invoice.dueDate;
 }
 
+/// Compras de outras despesas e compartilhadas feitas no mesmo cartão (e na
+/// mesma fatura), reunidas em uma linha. Os detalhes listam cada compra.
+class _CardGroupEntry extends _Entry {
+  final String key;
+  final String cardName;
+  final Color? cardColor;
+  final DateTime? dueDate;
+  final List<_TxEntry> items;
+  _CardGroupEntry({
+    required this.key,
+    required this.cardName,
+    required this.cardColor,
+    required this.dueDate,
+    required this.items,
+  });
+
+  @override
+  DateTime get date =>
+      dueDate ??
+      items.map((it) => it.date).reduce((a, b) => a.isAfter(b) ? a : b);
+  @override
+  DateTime get createdAt => date;
+
+  String get title => '$cardName – ${YearMonth.of(dueDate ?? date).shortLabel}';
+
+  int get outstanding =>
+      items.fold(0, (total, it) => total + it.other!.values.outstanding);
+  int get myPart =>
+      items.fold(0, (total, it) => total + it.other!.values.myPart);
+}
+
 /// Barra inferior do modo de seleção: quantos títulos, total em aberto e
 /// as ações em lote (dar baixa, estornar).
 class _SelectionBar extends StatelessWidget {
@@ -2833,11 +3134,13 @@ class _SelectionBar extends StatelessWidget {
     _TxEntry(:final tx) => FinanceController.canSettle(tx),
     _InvoiceEntry(:final invoice) =>
       !invoice.isSettled && invoice.remaining.isPositive,
+    _CardGroupEntry() => false,
   };
 
   static Money _value(_Entry it) => switch (it) {
     _TxEntry(:final tx) => tx.amount,
     _InvoiceEntry(:final invoice) => invoice.remaining,
+    _CardGroupEntry() => Money.zero,
   };
 
   @override
