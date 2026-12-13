@@ -532,7 +532,7 @@ class ExpenseSheetParser {
         if (status == null) {
           errors.add(
             'Status inválido: "$statusCell" (use Concluída, Pendente, '
-            'Planejada ou Cancelada)',
+            'Prevista ou Cancelada)',
           );
         }
       }
