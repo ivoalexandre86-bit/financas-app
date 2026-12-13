@@ -182,6 +182,62 @@ void main() {
     expect(find.textContaining('Casa – '), findsNothing);
   });
 
+  Future<void> twoOnCard(
+    WidgetTester tester,
+    FinanceController fc, {
+    bool oneShared = false,
+  }) async {
+    final month = YearMonth.of(fc.engine.today);
+    await tester.runAsync(() async {
+      await fc.saveCard(
+        CreditCard(id: 'casa', name: 'Casa', closingDay: 25, dueDay: 5),
+      );
+      for (final (id, desc, cents) in [
+        ('m1', 'Mercado dividido', 9000),
+        ('m2', 'Feira dividida', 3000),
+      ]) {
+        await fc.saveOtherEntry(
+          OtherEntry(
+            id: id,
+            description: desc,
+            type: id == 'm2' && oneShared
+                ? TransactionType.income
+                : TransactionType.expense,
+            month: month,
+            amount: cents,
+            linked: false,
+            cardId: 'casa',
+            categoryId: id == 'm2' && oneShared ? null : 'cat_other_expense',
+            allocations: [Allocation('visitante', AllocMode.fixed, cents ~/ 3)],
+          ),
+        );
+      }
+    });
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('filtro rápido de categoria mostra as compras uma a uma', (
+    tester,
+  ) async {
+    final fc = await setup(
+      tester,
+      txFilter: {'quickCategory': 'cat_other_expense'},
+    );
+    await twoOnCard(tester, fc);
+    expect(find.textContaining('Casa – '), findsNothing);
+    expect(find.text('Mercado dividido'), findsOneWidget);
+    expect(find.text('Feira dividida'), findsOneWidget);
+  });
+
+  testWidgets('receita no cartão não entra no grupo de despesas', (
+    tester,
+  ) async {
+    final fc = await setup(tester);
+    await twoOnCard(tester, fc, oneShared: true);
+    // Uma despesa e uma receita: não há duas da mesma origem para juntar.
+    expect(find.textContaining('Casa – '), findsNothing);
+    expect(find.text('Mercado dividido'), findsOneWidget);
+  });
   testWidgets(
     'filtro escondido no painel vira botão removível; receitas voltam',
     (tester) async {

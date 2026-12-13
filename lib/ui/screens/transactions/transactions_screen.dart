@@ -609,6 +609,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       filter.projectIds.isNotEmpty ||
       filter.tags.isNotEmpty ||
       filter.holders.isNotEmpty ||
+      quickCategory != null ||
       query.trim().isNotEmpty;
 
   /// Reúne em uma linha por cartão e fatura as outras despesas e as
@@ -620,18 +621,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   ) {
     final groups = <String, List<_TxEntry>>{};
     for (final it in items) {
-      if (it case _TxEntry(:final tx, other: final _OtherDetail _)
-          when tx.cardId != null && !tx.isTransfer) {
+      if (it is _TxEntry && _groupable(it)) {
         groups.putIfAbsent(_cardGroupKey(e, it), () => []).add(it);
       }
     }
     final out = <_Entry>[];
     final done = <String>{};
     for (final it in items) {
-      if (it is _TxEntry &&
-          it.other != null &&
-          it.tx.cardId != null &&
-          !it.tx.isTransfer) {
+      if (it is _TxEntry && _groupable(it)) {
         final key = _cardGroupKey(e, it);
         final group = groups[key]!;
         if (group.length < 2) {
@@ -659,12 +656,23 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     return out;
   }
 
+  /// Outras despesas e compartilhadas pagas no cartão (receitas ficam
+  /// fora).
+  static bool _groupable(_Entry it) =>
+      it is _TxEntry &&
+      it.other != null &&
+      it.tx.cardId != null &&
+      !it.tx.isTransfer &&
+      _originOf(it) != EntryOrigin.otherIncome;
+
+  /// Cartão, fatura e origem: compartilhadas e outras despesas ficam em
+  /// linhas separadas, para a coluna Origem dizer a verdade.
   static String _cardGroupKey(FinancialEngine e, _TxEntry it) {
     final tx = it.tx;
     final due = e.data.cardById[tx.cardId] == null
         ? null
         : e.invoiceOf(tx)?.dueDate;
-    return '${tx.cardId}|${due == null ? it.other!.entry.month.key : Dates.dateOnly(due).toIso8601String()}';
+    return '${_originOf(it).name}|${tx.cardId}|${due == null ? it.other!.entry.month.key : Dates.dateOnly(due).toIso8601String()}';
   }
 
   /// Linhas exibidas com os grupos de cartão abertos em suas compras.
