@@ -109,7 +109,7 @@ class _SettleDialogState extends State<_SettleDialog> {
     }
     // Com conta do casal, a baixa de um título pergunta sempre de qual
     // conta sai (ou em qual entra) o dinheiro.
-    if (single && widget.fc.jointAccounts.isNotEmpty) account = null;
+    if (single && JointChoiceField.asks(widget.fc)) account = null;
   }
 
   bool? joint;

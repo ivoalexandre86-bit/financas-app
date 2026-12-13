@@ -62,7 +62,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
     );
     // Com conta do casal, pergunta sempre de qual conta sai o pagamento.
     bool? joint;
-    String? account = fc.jointAccounts.isNotEmpty
+    String? account = JointChoiceField.asks(fc)
         ? null
         : inv.card.paymentAccountId ?? fc.activeAccounts.firstOrNull?.id;
     var date = fc.today;

@@ -31,6 +31,10 @@ class JointChoiceField extends StatelessWidget {
     return side.firstOrNull?.id;
   }
 
+  /// Há escolha a fazer: contas do casal **e** contas só minhas.
+  static bool asks(FinanceController fc) =>
+      fc.jointAccounts.isNotEmpty && fc.personalAccounts.isNotEmpty;
+
   /// A conta [accountId] é do casal (nulo quando não há conta).
   static bool? isJoint(FinanceController fc, String? accountId) {
     if (accountId == null) return null;
@@ -39,7 +43,7 @@ class JointChoiceField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (fc.jointAccounts.isEmpty) return const SizedBox.shrink();
+    if (!asks(fc)) return const SizedBox.shrink();
     return FormField<bool>(
       key: const ValueKey('joint-choice'),
       validator: (_) => value == null

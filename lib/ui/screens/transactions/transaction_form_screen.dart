@@ -195,7 +195,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       final accs = fc.activeAccounts;
       if (widget.initialCardId != null) {
         funding = Funding(cardId: widget.initialCardId);
-      } else if (fc.jointAccounts.isNotEmpty) {
+      } else if (JointChoiceField.asks(fc)) {
         // Com conta do casal, a pessoa escolhe sempre de onde sai.
         funding = null;
       } else if (accs.isNotEmpty) {
@@ -299,6 +299,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           fc.data.accounts.any((a) => a.id == r.accountId)) {
         funding = Funding(accountId: r.accountId);
       }
+      // A conta sugerida já responde "minha ou do casal".
+      joint = JointChoiceField.isJoint(fc, funding?.accountId) ?? joint;
       recurring = false;
       installment = r.type == TransactionType.expense && r.installments > 1;
       if (installment) installmentsCtrl.text = '${r.installments}';
