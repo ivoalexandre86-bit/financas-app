@@ -113,8 +113,8 @@ Future<void> linkCardToExpense(
 }
 
 /// Seção "Cartões do grupo" na tela do grupo: os cartões usados nas compras
-/// do grupo (ex.: "Cartão casa" dos dois). São meus, não aparecem para os
-/// outros.
+/// do grupo (ex.: "Cartão casa" dos dois). Todos os participantes veem os
+/// cartões e as compras deles; só quem vinculou um cartão o tira do grupo.
 class GroupCardSection extends StatelessWidget {
   final ShareGroup group;
   const GroupCardSection({super.key, required this.group});
@@ -123,14 +123,28 @@ class GroupCardSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final sc = context.watch<SharedController>();
     final fc = context.watch<FinanceController>();
-    final cards = sc.groupCards(group.id);
+    final manage = group.myRole.canManage;
+    // Meus cartões (no meu orçamento) e os dos outros (vindos do servidor).
+    final cards = manage ? sc.groupCards(group.id) : const <CreditCard>[];
+    final others = [
+      for (final c in group.cards)
+        if (c.ownerId != sc.me) c,
+    ];
     final free = fc.activeCards.where((c) => !cards.contains(c)).toList();
+    final count = cards.length + others.length;
     return SectionCard(
-      title: cards.length > 1 ? 'Cartões do grupo' : 'Cartão do grupo',
+      title: count > 1 ? 'Cartões do grupo' : 'Cartão do grupo',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (cards.isEmpty)
+          if (cards.isEmpty && others.isEmpty && !manage)
+            const ListTile(
+              key: ValueKey('group-card'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.credit_card_off_outlined),
+              title: Text('Nenhum cartão no grupo'),
+            )
+          else if (cards.isEmpty && manage)
             ListTile(
               key: const ValueKey('group-card'),
               contentPadding: EdgeInsets.zero,
@@ -164,7 +178,21 @@ class GroupCardSection extends StatelessWidget {
                   ),
                 ),
               ),
-          if (cards.isNotEmpty && free.isNotEmpty)
+          for (final c in others)
+            ListTile(
+              key: ValueKey('group-card-shared-${c.id}'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.credit_card,
+                color: c.color == null ? null : Color(c.color!),
+              ),
+              title: Text(c.name),
+              subtitle: Text(
+                'Cartão de ${c.ownerName.isEmpty ? group.nameOf(c.ownerId) : c.ownerName}'
+                ' · compras no grupo${c.since == null ? '' : ' (faturas pagas desde ${DateFormat('MMMM/yyyy', 'pt_BR').format(c.since!)})'}',
+              ),
+            ),
+          if (manage && cards.isNotEmpty && free.isNotEmpty)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -174,20 +202,32 @@ class GroupCardSection extends StatelessWidget {
                 onPressed: () => _add(context, sc, cards),
               ),
             ),
-          if (cards.isNotEmpty) ...[
-            _CardMonthSplit(group: group, cards: cards),
+          if (count > 0) ...[
+            _CardMonthSplit(
+              group: group,
+              mine: cards,
+              shared: {for (final c in group.cards) c.id},
+              label: count == 1
+                  ? (cards.firstOrNull?.name ?? others.first.name)
+                  : null,
+            ),
             const SizedBox(height: 8),
           ],
           Text(
-            'Cada compra dos cartões do grupo vira uma despesa do grupo com a '
-            'divisão da categoria. Dá para ter mais de um cartão (ex.: o '
-            'cartão casa de cada um). O % de cada pessoa aparece com o valor '
-            'ao lado e pode ser ajustado direto aqui (vale para as compras do '
-            'mês) ou em cada compra, na fatura e no detalhe do cartão (coluna '
-            'Divisão). Para tirar uma compra do grupo, exclua a despesa '
-            'compartilhada: ela não volta. Só você vê este vínculo; a compra '
-            'entra uma única vez na sua fatura e os outros veem só a parte '
-            'deles. Também dá para vincular pelo cadastro do cartão.',
+            manage
+                ? 'Cada compra dos cartões do grupo vira uma despesa do grupo '
+                      'com a divisão da categoria. Dá para ter mais de um cartão '
+                      '(ex.: o cartão casa de cada um). Todos do grupo veem os '
+                      'cartões e as compras; cada um vê a parte que lhe cabe. O % '
+                      'de cada pessoa aparece com o valor ao lado e pode ser '
+                      'ajustado direto aqui (vale para as compras do mês) ou em '
+                      'cada compra, na fatura e no detalhe do cartão (coluna '
+                      'Divisão). Para tirar uma compra do grupo, exclua a despesa '
+                      'compartilhada: ela não volta. A compra entra uma única vez '
+                      'na fatura de quem tem o cartão. Também dá para vincular '
+                      'pelo cadastro do cartão.'
+                : 'Os cartões usados nas compras do grupo. Cada compra vira uma '
+                      'despesa do grupo, e a sua parte aparece no seu orçamento.',
             style: context.text.bodySmall,
           ),
         ],
@@ -228,8 +268,21 @@ class GroupCardSection extends StatelessWidget {
 /// editável (aplica a todas as compras do mês).
 class _CardMonthSplit extends StatefulWidget {
   final ShareGroup group;
-  final List<CreditCard> cards;
-  const _CardMonthSplit({required this.group, required this.cards});
+
+  /// Meus cartões do grupo (compras achadas pelo meu orçamento).
+  final List<CreditCard> mine;
+
+  /// Cartões do grupo no servidor (compras de qualquer participante).
+  final Set<String> shared;
+
+  /// Nome do cartão, quando é um só.
+  final String? label;
+  const _CardMonthSplit({
+    required this.group,
+    required this.mine,
+    required this.shared,
+    this.label,
+  });
 
   @override
   State<_CardMonthSplit> createState() => _CardMonthSplitState();
@@ -241,15 +294,15 @@ class _CardMonthSplitState extends State<_CardMonthSplit> {
   @override
   Widget build(BuildContext context) {
     final sc = context.watch<SharedController>();
-    final ids = {for (final c in widget.cards) c.id};
-    final label = widget.cards.length == 1
-        ? widget.cards.first.name
-        : 'Cartões do grupo';
+    final ids = {for (final c in widget.mine) c.id};
+    final single = widget.label != null;
+    final label = widget.label ?? 'Cartões do grupo';
     final list = [
       for (final e in widget.group.expenses)
         if (!e.isDeleted &&
             e.month == month &&
-            ids.contains(sc.paidWith(e)?.cardId))
+            (widget.shared.contains(e.groupCardId) ||
+                ids.contains(sc.paidWith(e)?.cardId)))
           e,
     ];
     return Column(
@@ -267,7 +320,7 @@ class _CardMonthSplitState extends State<_CardMonthSplit> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              'Nenhuma compra ${widget.cards.length == 1 ? 'do $label' : 'dos cartões'} no grupo neste mês.',
+              'Nenhuma compra ${single ? 'do $label' : 'dos cartões'} no grupo neste mês.',
               style: context.text.bodySmall,
             ),
           )

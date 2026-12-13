@@ -38,7 +38,7 @@ const url = process.env.TEST_DATABASE_URL;
 test('API de despesas compartilhadas', { skip: !url && 'TEST_DATABASE_URL não definido' }, async (t) => {
   const pool = new Pool({ connectionString: url });
   await pool.query(
-    'drop table if exists account_members, funnel_events, referrals, marketing_spend, openfinance_interest, share_audit, share_payments, share_settlements, share_allocations, share_expenses, share_recurrences, share_categories, share_members, share_groups, of_items, whatsapp_config, whatsapp_links, whatsapp_link_codes, whatsapp_drafts, whatsapp_seen, app_docs, users cascade',
+    'drop table if exists account_members, funnel_events, referrals, marketing_spend, openfinance_interest, share_cards, share_audit, share_payments, share_settlements, share_allocations, share_expenses, share_recurrences, share_categories, share_members, share_groups, of_items, whatsapp_config, whatsapp_links, whatsapp_link_codes, whatsapp_drafts, whatsapp_seen, app_docs, users cascade',
   );
   await migrate(pool);
   const app = createApp({ pool, jwtSecret: 'x'.repeat(40) });
@@ -135,6 +135,70 @@ test('API de despesas compartilhadas', { skip: !url && 'TEST_DATABASE_URL não d
       name: 'Pets', percentages: { [ana.id]: 3000, [bia.id]: 7000 },
     });
     assert.equal(custom.status, 201);
+  });
+
+  await t.test('cartão do grupo: todos os participantes veem o cartão e as compras', async () => {
+    // Participante comum não põe cartão no grupo (as compras são do gestor).
+    const member = await call('PUT', `/shared/groups/${gid}/cards`, bia.token, {
+      cardKey: 'c-bia', name: 'Cartão Bia',
+    });
+    assert.equal(member.status, 403);
+    const put = await call('PUT', `/shared/groups/${gid}/cards`, ana.token, {
+      cardKey: 'c-casa', name: 'Cartão casa', color: 4282339765, since: '2026-11-01',
+    });
+    assert.equal(put.status, 201);
+    // Idempotente: atualiza o nome, mesmo id.
+    const again = await call('PUT', `/shared/groups/${gid}/cards`, ana.token, {
+      cardKey: 'c-casa', name: 'Cartão da casa', color: 4282339765, since: '2026-11-01',
+    });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.id, put.body.id);
+    // Compra no cartão do grupo leva o cartão de origem.
+    const buy = await call('POST', '/shared/expenses', ana.token, {
+      groupId: gid, categoryId: luz.id, description: 'Mercado', total: 20000,
+      date: '2026-11-10', source: 'card', sourceKey: 'tx-cartao-1', cardKey: 'c-casa',
+    });
+    assert.equal(buy.status, 201);
+    // A participante vê o cartão (sem o id do orçamento da dona) e a compra.
+    const s = await state(bia);
+    const card = s.groups[0].cards.find((c) => c.id === put.body.id);
+    assert.equal(card.name, 'Cartão da casa');
+    assert.equal(card.ownerId, ana.id);
+    assert.equal(card.ownerName, 'Ana');
+    assert.equal(card.cardKey, null);
+    assert.equal(card.since, '2026-11-01');
+    assert.equal(card.color, 4282339765);
+    assert.equal(s.groups[0].expenses.find((e) => e.id === buy.body.id).cardId, put.body.id);
+    // A dona vê o próprio id do cartão.
+    const own = (await state(ana)).groups[0].cards.find((c) => c.id === put.body.id);
+    assert.equal(own.cardKey, 'c-casa');
+    // Compra antiga, compartilhada antes do vínculo: ganha o cartão ao reenviar.
+    const old = await call('POST', '/shared/expenses', ana.token, {
+      groupId: gid, categoryId: luz.id, description: 'Farmácia', total: 5000,
+      date: '2026-11-11', source: 'card', sourceKey: 'tx-cartao-2',
+    });
+    const linked = await call('POST', '/shared/expenses', ana.token, {
+      groupId: gid, categoryId: luz.id, description: 'Farmácia', total: 5000,
+      date: '2026-11-11', source: 'card', sourceKey: 'tx-cartao-2', cardKey: 'c-casa',
+    });
+    assert.equal(linked.body.id, old.body.id);
+    assert.equal(
+      (await state(bia)).groups[0].expenses.find((e) => e.id === old.body.id).cardId,
+      put.body.id,
+    );
+    // Tirar do grupo: some da lista; as compras continuam com o cartão.
+    assert.equal((await call('DELETE', `/shared/groups/${gid}/cards/c-casa`, ana.token)).status, 204);
+    assert.equal((await call('DELETE', `/shared/groups/${gid}/cards/c-casa`, ana.token)).status, 404);
+    const after = await state(bia);
+    assert.equal(after.groups[0].cards.length, 0);
+    assert.equal(after.groups[0].expenses.find((e) => e.id === buy.body.id).cardId, put.body.id);
+    // Quem não participa não vê nem mexe.
+    assert.equal((await call('PUT', `/shared/groups/${gid}/cards`, caio.token, {
+      cardKey: 'x', name: 'X',
+    })).status, 404);
+    // Limpa as compras de teste para não mexer nos próximos testes.
+    await call('DELETE', `/shared/expenses/${buy.body.id}`, ana.token);
+    await call('DELETE', `/shared/expenses/${old.body.id}`, ana.token);
   });
 
   let exp;

@@ -253,6 +253,9 @@ class SharedExpense {
   final DateTime? occurrenceDate;
   final bool overridden;
   final String notes;
+
+  /// Cartão do grupo em que a compra foi feita ([ShareCard.id]), se houver.
+  final String? groupCardId;
   final DateTime? deletedAt;
   final List<ShareAllocation> allocations;
   final List<SharePayment> payments;
@@ -273,6 +276,7 @@ class SharedExpense {
     this.occurrenceDate,
     this.overridden = false,
     this.notes = '',
+    this.groupCardId,
     this.deletedAt,
     this.allocations = const [],
     this.payments = const [],
@@ -341,6 +345,7 @@ class SharedExpense {
         occurrenceDate: _date(j['occurrenceDate']),
         overridden: j['overridden'] as bool? ?? false,
         notes: j['notes'] as String? ?? '',
+        groupCardId: j['cardId'] as String?,
         deletedAt: _ts(j['deletedAt']),
         allocations: [
           for (final a in (j['allocations'] as List? ?? const []))
@@ -379,6 +384,43 @@ class ShareSettlement {
   );
 }
 
+/// Cartão usado nas compras do grupo (ex.: "Cartão casa"). Fica no
+/// orçamento de quem o vinculou; todos os participantes o veem, com as
+/// compras dele no grupo.
+class ShareCard {
+  final String id;
+  final String ownerId;
+  final String ownerName;
+
+  /// Id do cartão no orçamento do dono (só vem para o próprio dono).
+  final String? cardKey;
+  final String name;
+  final int? color;
+
+  /// Mês a partir do qual as compras (pela fatura) entram no grupo.
+  final DateTime? since;
+
+  const ShareCard({
+    required this.id,
+    required this.ownerId,
+    this.ownerName = '',
+    this.cardKey,
+    required this.name,
+    this.color,
+    this.since,
+  });
+
+  factory ShareCard.fromJson(Map<String, Object?> j) => ShareCard(
+    id: j['id'] as String,
+    ownerId: j['ownerId'] as String,
+    ownerName: j['ownerName'] as String? ?? '',
+    cardKey: j['cardKey'] as String?,
+    name: j['name'] as String? ?? '',
+    color: (j['color'] as num?)?.toInt(),
+    since: _date(j['since']),
+  );
+}
+
 class ShareGroup {
   final String id;
   final String name;
@@ -395,6 +437,9 @@ class ShareGroup {
   final List<SharedExpense> expenses;
   final List<ShareSettlement> settlements;
 
+  /// Cartões do grupo, de todos os participantes.
+  final List<ShareCard> cards;
+
   const ShareGroup({
     required this.id,
     required this.name,
@@ -408,6 +453,7 @@ class ShareGroup {
     this.recurrences = const [],
     this.expenses = const [],
     this.settlements = const [],
+    this.cards = const [],
   });
 
   List<ShareMember> get activeMembers =>
@@ -447,6 +493,15 @@ class ShareGroup {
   List<SharedExpense> get liveExpenses =>
       expenses.where((e) => !e.isDeleted).toList();
 
+  ShareCard? card(String? id) =>
+      id == null ? null : cards.where((c) => c.id == id).firstOrNull;
+
+  /// Compras do cartão do grupo [cardId] (as excluídas ficam de fora).
+  List<SharedExpense> expensesOfCard(String cardId) => [
+    for (final e in expenses)
+      if (!e.isDeleted && e.groupCardId == cardId) e,
+  ];
+
   factory ShareGroup.fromJson(Map<String, Object?> j) {
     final id = j['id'] as String;
     List<Map<String, Object?>> list(String k) => [
@@ -470,6 +525,7 @@ class ShareGroup {
         for (final e in list('expenses')) SharedExpense.fromJson(id, e),
       ],
       settlements: list('settlements').map(ShareSettlement.fromJson).toList(),
+      cards: list('cards').map(ShareCard.fromJson).toList(),
     );
   }
 }

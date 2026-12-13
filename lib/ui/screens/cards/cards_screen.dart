@@ -61,6 +61,8 @@ class _CardsScreenState extends State<CardsScreen> with RememberedFilters {
             ? a.name.compareTo(b.name)
             : (a.active ? -1 : 1),
       );
+    // Cartões de outras pessoas nos meus grupos (ex.: o cartão casa).
+    final shared = sharedGroupCardsOf(context);
     return Scaffold(
       appBar: AppBar(
         leading: ShellMenuButton.maybe(context),
@@ -96,7 +98,21 @@ class _CardsScreenState extends State<CardsScreen> with RememberedFilters {
         icon: const Icon(Icons.add),
         label: const Text('Novo cartão'),
       ),
-      body: all.isEmpty
+      body: shared.isNotEmpty
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+              children: [
+                if (view == ViewMode.grid && cards.isNotEmpty)
+                  CardsGrid(cards: cards)
+                else
+                  for (final c in cards) ...[
+                    CreditCardVisual(card: c),
+                    const SizedBox(height: 12),
+                  ],
+                SharedGroupCardsSection(entries: shared),
+              ],
+            )
+          : all.isEmpty
           ? EmptyState(
               icon: Icons.credit_card,
               title: 'Nenhum cartão cadastrado',

@@ -50,6 +50,18 @@ abstract class SharedApi {
   Future<int> recalculate(String groupId, {String? categoryId});
 
   Future<String> upsertExpense(Map<String, Object?> body);
+
+  /// Põe/atualiza um cartão meu entre os cartões do grupo (todos veem).
+  Future<void> upsertGroupCard(
+    String groupId, {
+    required String cardKey,
+    required String name,
+    int? color,
+    DateTime? since,
+  });
+
+  /// Tira um cartão meu do grupo.
+  Future<void> removeGroupCard(String groupId, String cardKey);
   Future<void> updateExpense(String id, Map<String, Object?> body);
   Future<void> deleteExpense(String id);
 
@@ -192,6 +204,25 @@ class HttpSharedApi implements SharedApi {
   @override
   Future<String> upsertExpense(Map<String, Object?> body) async =>
       (await api.post('shared/expenses', body))['id'] as String;
+
+  @override
+  Future<void> upsertGroupCard(
+    String groupId, {
+    required String cardKey,
+    required String name,
+    int? color,
+    DateTime? since,
+  }) => api.put('shared/groups/$groupId/cards', {
+    'cardKey': cardKey,
+    'name': name,
+    'color': color,
+    'since': since == null ? null : Dates.toIso(since),
+  });
+
+  @override
+  Future<void> removeGroupCard(String groupId, String cardKey) => api.delete(
+    'shared/groups/$groupId/cards/${Uri.encodeComponent(cardKey)}',
+  );
 
   @override
   Future<void> updateExpense(String id, Map<String, Object?> body) =>
