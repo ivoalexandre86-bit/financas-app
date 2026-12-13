@@ -229,6 +229,31 @@ void main() {
     expect(find.text('Feira dividida'), findsOneWidget);
   });
 
+  testWidgets('filtro rápido Cartão continua mostrando as faturas', (
+    tester,
+  ) async {
+    final fc = await setup(tester, txFilter: {'quickCategory': 'card'});
+    await tester.runAsync(() async {
+      await fc.saveSettings(fc.data.settings.copyWith(groupCardInvoices: true));
+      await fc.saveCard(
+        CreditCard(id: 'casa', name: 'Casa', closingDay: 5, dueDay: 20),
+      );
+      // Fecha dia 5 e vence dia 20: a fatura é deste mês.
+      await fc.saveTransaction(
+        FinTransaction(
+          id: 'c1',
+          type: TransactionType.expense,
+          amount: Money(5000),
+          description: 'Compra no cartão',
+          date: DateTime(fc.engine.today.year, fc.engine.today.month),
+          cardId: 'casa',
+        ),
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Casa'), findsWidgets);
+    expect(find.text('Aluguel'), findsNothing);
+  });
   testWidgets('receita no cartão não entra no grupo de despesas', (
     tester,
   ) async {

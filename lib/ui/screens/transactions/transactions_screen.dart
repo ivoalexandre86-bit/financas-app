@@ -609,7 +609,6 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       filter.projectIds.isNotEmpty ||
       filter.tags.isNotEmpty ||
       filter.holders.isNotEmpty ||
-      quickCategory != null ||
       query.trim().isNotEmpty;
 
   /// Reúne em uma linha por cartão e fatura as outras despesas e as
@@ -1017,7 +1016,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
       for (final it in base)
         if (_quickMatches(e, it)) it,
     ];
-    final items = widget.embedded && !_individualCards(fc, filter)
+    // Com categoria escolhida no resumo, as compras aparecem uma a uma (as
+    // faturas continuam juntas: a categoria delas é Cartão).
+    final items =
+        widget.embedded &&
+            !_individualCards(fc, filter) &&
+            quickCategory == null
         ? _groupCardPurchases(e, matching)
         : matching;
     final hiddenFilters =
