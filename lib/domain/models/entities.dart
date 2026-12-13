@@ -99,6 +99,11 @@ class Account {
 
   /// Dependentes / portadores adicionais (ver [Dependent]).
   final List<Dependent> dependents;
+
+  /// Conta compartilhada do casal: o dinheiro é dos dois. Ao lançar, o app
+  /// pergunta se debita (ou credita) a minha conta ou a do casal, e o saldo
+  /// dela aparece à parte do meu.
+  final bool joint;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -112,6 +117,7 @@ class Account {
     this.active = true,
     this.color = 0xFF2457D6,
     this.dependents = const [],
+    this.joint = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -126,6 +132,7 @@ class Account {
     bool? active,
     int? color,
     List<Dependent>? dependents,
+    bool? joint,
   }) => Account(
     id: id,
     name: name ?? this.name,
@@ -136,6 +143,7 @@ class Account {
     active: active ?? this.active,
     color: color ?? this.color,
     dependents: dependents ?? this.dependents,
+    joint: joint ?? this.joint,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -151,6 +159,7 @@ class Account {
     'color': color,
     if (dependents.isNotEmpty)
       'dependents': dependents.map((d) => d.toJson()).toList(),
+    if (joint) 'joint': true,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -169,6 +178,7 @@ class Account {
     active: (j['active'] as bool?) ?? true,
     color: (j['color'] as int?) ?? 0xFF2457D6,
     dependents: Dependent.listFromJson(j['dependents']),
+    joint: j['joint'] == true,
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
   );
