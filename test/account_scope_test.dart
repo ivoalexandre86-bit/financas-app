@@ -1,7 +1,9 @@
 // Escopo de conta global (seletor no topo, ao lado do mês): filtra as telas
 // de leitura por uma conta. Dados fictícios.
 
+import 'package:financas_app/core/dates.dart';
 import 'package:financas_app/core/money.dart';
+import 'package:financas_app/domain/engine/projection_filter.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -86,6 +88,21 @@ void main() {
     expect(fc.viewData.transactions.map((t) => t.id).toSet(), {'t1', 't3'});
     // 50000 + 10000 − 5000 = 55000.
     expect(fc.viewEngine.currentBalance, const Money(55000));
+  });
+
+  test('projeção filtrada por conta inclui as transferências dela', () {
+    // A tela de Projeção, com escopo numa conta, projeta pelo filtro de conta
+    // nativo (accountIds). O motor então conta a transferência no acumulado,
+    // e o saldo projetado bate com o saldo real da conta (não o infla).
+    final mes = YearMonth(2026, 12);
+    final r = fc.engine.projection(
+      MonthRange(mes, mes),
+      filter: const ProjectionFilter(accountIds: {'eu'}),
+    );
+    final col = r.columns.single;
+    expect(col.transfersNet, const Money(-5000));
+    expect(col.accumulated, const Money(55000));
+    expect(col.accumulated, fc.engine.accountBalance('eu'));
   });
 
   test('escopo é lembrado e restaurado ao recarregar', () async {

@@ -1,5 +1,6 @@
 import 'package:financas_app/core/money.dart';
 import 'package:financas_app/domain/models/entities.dart';
+import 'package:financas_app/domain/models/scenario.dart';
 import 'package:financas_app/core/dates.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/ui/screens/projection/drilldown_screen.dart';
@@ -162,6 +163,82 @@ void main() {
       expect(find.byType(GridHeader), findsOneWidget);
       expect(find.text('Despesa 0'), findsOneWidget);
       expect(find.text('Despesa 1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'escopo de conta: mostra o seletor e não aplica o cenário à conta',
+    (tester) async {
+      Intl.defaultLocale = 'pt_BR';
+      await initializeDateFormatting('pt_BR');
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fc = FinanceController(MemoryRepo());
+      await tester.runAsync(() async {
+        await fc.load();
+        await fc.saveAccount(
+          Account(id: 'eu', name: 'Minha', initialBalance: const Money(50000)),
+        );
+        await fc.saveAccount(
+          Account(
+            id: 'casal',
+            name: 'Casal',
+            initialBalance: const Money(30000),
+            joint: true,
+          ),
+        );
+        await fc.saveTransaction(
+          FinTransaction(
+            id: 't3',
+            type: TransactionType.transfer,
+            amount: const Money(5000),
+            description: 'Aporte',
+            date: DateTime.now(),
+            accountId: 'eu',
+            destinationAccountId: 'casal',
+            status: TransactionStatus.completed,
+          ),
+        );
+        await fc.saveScenario(
+          PlanScenario(
+            id: 's1',
+            name: 'Plano',
+            flows: [
+              ScenarioFlow(
+                id: 'f1',
+                date: DateTime.now(),
+                amount: const Money(100000),
+                description: 'Bônus',
+              ),
+            ],
+          ),
+        );
+        fc.selectScenario('s1');
+        fc.setAccountScope('eu');
+      });
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: fc,
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            home: const ProjectionScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Com 2+ contas, o seletor aparece; com uma conta escopada, o cenário
+      // (fluxos globais) não se aplica e a barra de cenário some.
+      expect(
+        find.byKey(const ValueKey('account-scope-picker')),
+        findsOneWidget,
+      );
+      expect(find.byType(ScenarioBar), findsNothing);
+      // E o Tudo/Titular/Casal some no escopo de uma conta.
+      expect(find.byKey(const ValueKey('proj-balance-view')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

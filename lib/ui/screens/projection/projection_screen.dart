@@ -271,8 +271,11 @@ class _ProjectionScreenState extends State<ProjectionScreen>
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     // Conta escolhida no topo: projeta só ela e esconde Tudo/Titular/Casal.
+    // Usa o motor completo com filtro de conta nativo (accountIds) em vez do
+    // viewEngine, para que as transferências que entram/saem da conta entrem
+    // no saldo projetado (o viewEngine desligaria esse tratamento).
     final scoped = fc.hasAccountScope;
-    final e = scoped ? fc.viewEngine : fc.engine;
+    final e = fc.engine;
     final gratis = isGratisPlan(context);
     final shown = ProjectionScreen.limitRange(range, gratis: gratis);
     final shownPreset = identical(shown, range)
@@ -284,28 +287,36 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     // quando uma conta específica está escolhida no topo.
     final couple = !scoped && fc.jointAccounts.isNotEmpty;
     final shownView = couple ? view : BalanceView.all;
-    final viewFilter = shownView.applyTo(
-      filter,
-      personal: {
-        for (final a in fc.data.accounts)
-          if (!a.joint) a.id,
-      },
-      joint: {
-        for (final a in fc.data.accounts)
-          if (a.joint) a.id,
-      },
-      cards: {for (final c in fc.data.cards) c.id},
-    );
+    final viewFilter = scoped
+        // Conta específica: filtra por ela e zera cartões (conta não tem
+        // cartão). O motor então trata as transferências dela no acumulado.
+        ? filter.copyWith(accountIds: {fc.accountScope!}, cardIds: const {})
+        : shownView.applyTo(
+            filter,
+            personal: {
+              for (final a in fc.data.accounts)
+                if (!a.joint) a.id,
+            },
+            joint: {
+              for (final a in fc.data.accounts)
+                if (a.joint) a.id,
+            },
+            cards: {for (final c in fc.data.cards) c.id},
+          );
     _viewFilter = viewFilter;
     final baseResult = e.projection(
       shown,
       filter: viewFilter,
       openingOverride: openingOverride,
     );
-    // Cenário escolhido: soma os fluxos dele só na visão completa.
+    // Cenário escolhido: soma os fluxos dele só na visão completa. Os fluxos
+    // são globais da carteira (sem conta), então não se aplicam a uma conta
+    // específica escopada no topo.
     final scenario = fc.selectedScenario;
-    final scenarioOn =
-        scenario != null && filter.isEmpty && shownView == BalanceView.all;
+    final scenarioOn = scenario != null &&
+        filter.isEmpty &&
+        shownView == BalanceView.all &&
+        !scoped;
     final result = scenarioOn
         ? fc.scenarioEngine.apply(baseResult, scenario.pendingFlows)
         : baseResult;
@@ -447,7 +458,8 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                 'No plano Grátis a projeção mostra 3 meses. Assine para ver 12.',
               ),
             ),
-          if (fc.scenarios.any((x) => !x.archived) || scenario != null)
+          if (!scoped &&
+              (fc.scenarios.any((x) => !x.archived) || scenario != null))
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: ScenarioBar(
