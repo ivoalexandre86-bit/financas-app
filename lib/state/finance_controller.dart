@@ -44,6 +44,7 @@ import '../domain/models/scenario.dart';
 import '../domain/models/shared.dart';
 import '../domain/models/simulation.dart';
 import '../domain/open_finance/bank_sync.dart';
+import 'joint_accounts.dart';
 
 /// Escopo de alteração de uma regra recorrente.
 enum RuleEditScope {
@@ -388,14 +389,37 @@ class FinanceController extends ChangeNotifier {
   }
 
   void _set(FinanceData d) {
-    data = d;
-    _budgetShares = _sharesFor(d, _lastShared);
+    // A conta do casal (servidor) entra em memória a cada carga.
+    final withJoint = JointOverlay.apply(d, _lastShared);
+    data = withJoint;
+    _budgetShares = _sharesFor(withJoint, _lastShared);
     engine = FinancialEngine(
-      d,
+      withJoint,
       budgetShares: _budgetShares,
-      sharedCardIds: _sharedCardIdsOf(d),
+      sharedCardIds: _sharedCardIdsOf(withJoint),
     );
   }
+
+  /// Grava na conta do casal (servidor). Definido pelo [SharedController].
+  JointWriter? jointWriter;
+
+  String _jointSig = '';
+
+  static String _jointSignature(SharedState s) => [
+    s.userId,
+    for (final a in s.accounts)
+      [
+        a.id,
+        a.name,
+        a.initialBalance,
+        a.color,
+        a.archived,
+        for (final e in a.entries)
+          '${e.id},${e.authorId},${e.income},${e.amount},${e.date},'
+              '${e.dueDate},${e.completed},${e.description},${e.category},'
+              '${e.sourceKey}',
+      ].join('|'),
+  ].join('#');
 
   /// Cartões vinculados a algum grupo compartilhado.
   static Set<String> _sharedCardIdsOf(FinanceData d) => {
@@ -442,9 +466,311 @@ class FinanceController extends ChangeNotifier {
   Map<String, (int, int)> _budgetShares = const {};
 
   Future<void> _commit(List<WriteOp> ops) async {
-    await repo.write(ops);
-    _set(await repo.load());
-    notifyListeners();
+    if (!_touchesJoint(ops)) {
+      await repo.write(ops);
+      _set(await repo.load());
+      notifyListeners();
+      return;
+    }
+    await _commitJoint(ops);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Conta do casal (servidor)
+
+  /// A escrita mexe na conta do casal (lançamento dela, lançamento indo para
+  /// ela, transferência ou pagamento de fatura por ela, ou a própria conta).
+  bool _touchesJoint(List<WriteOp> ops) {
+    Map<String, FinTransaction>? txById;
+    for (final op in ops) {
+      switch (op.coll) {
+        case Coll.accounts:
+          if (JointOverlay.isAccount(op.id)) return true;
+        case Coll.transactions:
+          if (JointOverlay.isTx(op.id)) return true;
+          final j = op.json;
+          if (j != null &&
+              (JointOverlay.isAccount(j['accountId'] as String?) ||
+                  JointOverlay.isAccount(
+                    j['destinationAccountId'] as String?,
+                  ))) {
+            return true;
+          }
+          txById ??= {for (final t in data.transactions) t.id: t};
+          final old = txById[op.id];
+          if (old != null &&
+              (JointOverlay.isAccount(old.accountId) ||
+                  JointOverlay.isAccount(old.destinationAccountId))) {
+            return true;
+          }
+        case Coll.recurringTransactions || Coll.installmentGroups:
+          final j = op.json;
+          if (j != null &&
+              (JointOverlay.isAccount(j['accountId'] as String?) ||
+                  JointOverlay.isAccount(
+                    j['destinationAccountId'] as String?,
+                  ))) {
+            return true;
+          }
+        case Coll.invoicePayments:
+          final j = op.json;
+          if (j != null && JointOverlay.isAccount(j['accountId'] as String?)) {
+            return true;
+          }
+          final old = data.invoicePayments.where((p) => p.id == op.id);
+          if (old.any((p) => JointOverlay.isAccount(p.accountId))) return true;
+        default:
+          break;
+      }
+    }
+    return false;
+  }
+
+  JointWriter _joint() {
+    final w = jointWriter;
+    if (w == null) {
+      throw ArgumentError(
+        'A conta do casal precisa da conta na nuvem e de internet',
+      );
+    }
+    return w;
+  }
+
+  /// Grava [ops] mandando ao servidor o que é da conta do casal: os
+  /// lançamentos dela vão só para lá; transferências e pagamentos de fatura
+  /// ficam no meu banco e ganham um lançamento espelho lá (o parceiro vê o
+  /// dinheiro entrar ou sair).
+  Future<void> _commitJoint(List<WriteOp> ops) async {
+    final w = _joint();
+    final shared = _lastShared;
+    final txById = {for (final t in data.transactions) t.id: t};
+    final payById = {for (final p in data.invoicePayments) p.id: p};
+    final local = <WriteOp>[];
+    final before = <Future<void> Function()>[];
+    final after = <Future<void> Function()>[];
+
+    const seriesMsg =
+        'Recorrências e parcelamentos ainda não podem usar a conta do casal: '
+        'lance cada vez à parte';
+    for (final op in ops) {
+      switch (op.coll) {
+        case Coll.recurringTransactions || Coll.installmentGroups
+            when op.json != null:
+          throw ArgumentError(seriesMsg);
+        case Coll.accounts when JointOverlay.isAccount(op.id):
+          final j = op.json;
+          if (j == null) {
+            throw ArgumentError(
+              'A conta do casal não é excluída aqui: arquive a conta ou '
+              'saia dela nos detalhes da conta',
+            );
+          }
+          final a = Account.fromJson(j);
+          final cur = shared?.jointAccount(JointOverlay.serverAccountId(op.id));
+          before.add(
+            () => w.updateJointAccount(
+              JointOverlay.serverAccountId(op.id),
+              name: a.name,
+              initialBalance: a.initialBalance.cents,
+              color: a.color,
+              archived: cur == null || cur.isOwner ? !a.active : null,
+            ),
+          );
+        case Coll.transactions:
+          final old = txById[op.id];
+          final j = op.json;
+          if (j == null) {
+            if (JointOverlay.isTx(op.id)) {
+              before.add(() => w.deleteJointEntry(JointOverlay.entryId(op.id)));
+            } else {
+              // Apaga o espelho antes: se falhar, a transferência continua.
+              if (old != null) before.add(() => _syncTransferMirror(null, old));
+              local.add(op);
+            }
+            continue;
+          }
+          final t = FinTransaction.fromJson(j);
+          final toJoint = !t.isTransfer && JointOverlay.isAccount(t.accountId);
+          if (toJoint &&
+              (t.recurringId != null || t.installmentGroupId != null)) {
+            throw ArgumentError(seriesMsg);
+          }
+          final cancelled = t.status == TransactionStatus.cancelled;
+          if (t.isTransfer &&
+              JointOverlay.isAccount(t.accountId) &&
+              JointOverlay.isAccount(t.destinationAccountId)) {
+            throw ArgumentError(
+              'Transferência entre duas contas do casal ainda não é possível',
+            );
+          }
+          if (JointOverlay.isTx(t.id)) {
+            final entry = JointOverlay.entryId(t.id);
+            if (t.isTransfer) {
+              throw ArgumentError(
+                'Para transferir, lance a transferência a partir da sua conta',
+              );
+            }
+            if (toJoint && cancelled) {
+              // Cancelado na conta do casal: sai de lá.
+              before.add(() => w.deleteJointEntry(entry));
+            } else if (toJoint && t.accountId == old?.accountId) {
+              final body = JointOverlay.body(t, data);
+              // Categoria que não mudou não é reenviada (a do parceiro pode
+              // não existir no meu orçamento).
+              if (t.categoryId == old?.categoryId) body.remove('category');
+              before.add(() => w.updateJointEntry(entry, body));
+            } else if (toJoint) {
+              before.add(() async {
+                await w.addJointEntry(
+                  JointOverlay.serverAccountId(t.accountId!),
+                  JointOverlay.body(
+                    t,
+                    data,
+                    sourceKey: JointOverlay.newKey(t.id),
+                  ),
+                );
+                await w.deleteJointEntry(entry);
+              });
+            } else {
+              // Saiu da conta do casal: volta a ser um lançamento meu.
+              final mine = t.copyWith(id: newId('tx_'));
+              local.add(_putTx(mine));
+              before.add(() => w.deleteJointEntry(entry));
+            }
+          } else if (toJoint && cancelled) {
+            if (old != null) local.add(WriteOp.delete(Coll.transactions, t.id));
+          } else if (toJoint) {
+            // Cada lançamento sai do meu banco logo que entra no servidor
+            // (numa falha no meio de um lote, nada conta em dobro).
+            before.add(
+              () => w
+                  .addJointEntry(
+                    JointOverlay.serverAccountId(t.accountId!),
+                    JointOverlay.body(
+                      t,
+                      data,
+                      sourceKey: JointOverlay.newKey(t.id),
+                    ),
+                  )
+                  .then((_) async {
+                    if (old != null) {
+                      await repo.write([
+                        WriteOp.delete(Coll.transactions, t.id),
+                      ]);
+                    }
+                  }),
+            );
+          } else {
+            local.add(op);
+            after.add(() => _syncTransferMirror(t, old));
+          }
+        case Coll.invoicePayments:
+          final j = op.json;
+          final p = j == null ? null : InvoicePayment.fromJson(j);
+          final old = payById[op.id];
+          if (p == null) {
+            // Apaga o espelho antes: se falhar, o pagamento continua.
+            before.add(() => _syncInvoicePaymentMirror(op.id, old, false));
+            local.add(op);
+          } else {
+            local.add(op);
+            after.add(() => _syncInvoicePaymentMirror(op.id, p, true));
+          }
+        default:
+          local.add(op);
+      }
+    }
+    for (final f in before) {
+      await f();
+    }
+    if (local.isNotEmpty) await repo.write(local);
+    Object? mirrorError;
+    for (final f in after) {
+      try {
+        await f();
+      } catch (e) {
+        mirrorError ??= e;
+      }
+    }
+    try {
+      await w.refreshJoint();
+    } finally {
+      _set(await repo.load());
+      notifyListeners();
+    }
+    if (mirrorError != null) {
+      throw ArgumentError(
+        'Gravado no seu orçamento, mas a conta do casal não foi atualizada: '
+        '$mirrorError. Salve de novo para tentar outra vez.',
+      );
+    }
+  }
+
+  /// Transferência de/para a conta do casal: mantém no servidor o
+  /// lançamento espelho (entrada na conta do casal se ela é o destino,
+  /// saída se é a origem).
+  Future<void> _syncTransferMirror(
+    FinTransaction? t,
+    FinTransaction? old,
+  ) async {
+    final w = _joint();
+    final id = t?.id ?? old!.id;
+    final key = JointOverlay.transferKey(id);
+    final cur = JointOverlay.bySource(_lastShared, key);
+    String? target;
+    bool income = false;
+    if (t != null && t.isTransfer && t.status != TransactionStatus.cancelled) {
+      if (JointOverlay.isAccount(t.destinationAccountId)) {
+        target = JointOverlay.serverAccountId(t.destinationAccountId!);
+        income = true;
+      } else if (JointOverlay.isAccount(t.accountId)) {
+        target = JointOverlay.serverAccountId(t.accountId!);
+      }
+    }
+    if (target == null) {
+      if (cur != null) await w.deleteJointEntry(cur.entry.id);
+      return;
+    }
+    final body = JointOverlay.body(t!, data, sourceKey: key, income: income);
+    if (cur != null && cur.accountId == target) {
+      await w.updateJointEntry(cur.entry.id, {...body}..remove('sourceKey'));
+    } else {
+      if (cur != null) await w.deleteJointEntry(cur.entry.id);
+      await w.addJointEntry(target, body);
+    }
+  }
+
+  /// Pagamento de fatura pela conta do casal: saída espelho no servidor.
+  Future<void> _syncInvoicePaymentMirror(
+    String payId,
+    InvoicePayment? p,
+    bool exists,
+  ) async {
+    final w = _joint();
+    final key = JointOverlay.invoicePaymentKey(payId);
+    final cur = JointOverlay.bySource(_lastShared, key);
+    final target = exists && p != null && JointOverlay.isAccount(p.accountId)
+        ? JointOverlay.serverAccountId(p.accountId!)
+        : null;
+    if (target == null) {
+      if (cur != null) await w.deleteJointEntry(cur.entry.id);
+      return;
+    }
+    final card = data.cardById[p!.cardId]?.name ?? 'cartão';
+    final body = <String, Object?>{
+      'type': 'expense',
+      'amount': p.amount.cents,
+      'date': JointOverlay.ymd(p.date),
+      'status': 'completed',
+      'description': 'Pagamento da fatura $card',
+      'sourceKey': key,
+    };
+    if (cur != null && cur.accountId == target) {
+      await w.updateJointEntry(cur.entry.id, {...body}..remove('sourceKey'));
+    } else {
+      if (cur != null) await w.deleteJointEntry(cur.entry.id);
+      await w.addJointEntry(target, body);
+    }
   }
 
   WriteOp _putTx(FinTransaction t) =>
@@ -518,6 +844,11 @@ class FinanceController extends ChangeNotifier {
     final err = validateTransaction(t);
     if (err != null) throw ArgumentError(err);
     final tx = t.isVirtual ? t.copyWith(id: newId('tx_'), isVirtual: false) : t;
+    if (_touchesJoint([_putTx(tx)])) {
+      // Conta do casal: grava no servidor (sem a gravação otimista local).
+      await _commit([_putTx(tx)]);
+      return;
+    }
     _set(
       data.copyWith(
         transactions: [
@@ -2906,7 +3237,7 @@ class FinanceController extends ChangeNotifier {
   SimApplyPlan simulationPlan(Simulation s) => SimApplyPlan.build(
     engine,
     s,
-    fallbackAccountId: activeAccounts.firstOrNull?.id,
+    fallbackAccountId: _localAccounts.firstOrNull?.id,
   );
 
   /// Aplica a simulação ao orçamento oficial (único ponto em que uma
@@ -2957,10 +3288,15 @@ class FinanceController extends ChangeNotifier {
 
   /// Conta das linhas consolidadas e dos reembolsos.
   Account? get otherAccount =>
-      activeAccounts
+      _localAccounts
           .where((a) => a.id == data.settings.otherAccountId)
           .firstOrNull ??
-      activeAccounts.firstOrNull;
+      _localAccounts.firstOrNull;
+
+  /// Contas ativas guardadas no meu banco (sem as do casal no servidor, onde
+  /// as linhas derivadas de Outras despesas e Compartilhadas não vão).
+  Iterable<Account> get _localAccounts =>
+      activeAccounts.where((a) => !JointOverlay.isAccount(a.id));
 
   /// Grava lançamentos e, na mesma operação, alinha o orçamento: uma linha
   /// por mês e tipo + uma receita por pagamento de reembolso.
@@ -3005,6 +3341,12 @@ class FinanceController extends ChangeNotifier {
   /// `sh_…`, nunca duplica). Retorna se algo mudou.
   Future<bool> applyShared(SharedState state) async {
     _lastShared = state;
+    final sig = _jointSignature(state);
+    if (sig != _jointSig) {
+      _jointSig = sig;
+      _set(JointOverlay.strip(data));
+      notifyListeners();
+    }
     final account = sharedAccount;
     if (account == null || state.userId.isEmpty) {
       return reconcileGroupCards(state);
@@ -3094,7 +3436,7 @@ class FinanceController extends ChangeNotifier {
   /// Conta das linhas das despesas compartilhadas (minha parte, a receber,
   /// reembolsos): a escolhida ou, sem escolha, a de "Outras despesas".
   Account? get sharedAccount =>
-      activeAccounts
+      _localAccounts
           .where((a) => a.id == data.settings.sharedAccountId)
           .firstOrNull ??
       otherAccount;
@@ -3957,6 +4299,21 @@ class FinanceController extends ChangeNotifier {
   ];
 
   /// Contas ativas só minhas.
+  /// Contas do casal que ficam no servidor (aparecem nos dois orçamentos).
+  List<Account> get serverJointAccounts => [
+    for (final a in data.accounts)
+      if (JointOverlay.isAccount(a.id)) a,
+  ];
+
+  /// Conta do casal (servidor) por id virtual.
+  JointAccount? jointAccountOf(String? accountId) =>
+      JointOverlay.isAccount(accountId)
+      ? _lastShared?.jointAccount(JointOverlay.serverAccountId(accountId!))
+      : null;
+
+  /// Meu id de usuário no servidor (vazio sem conta na nuvem).
+  String get sharedUserId => _lastShared?.userId ?? '';
+
   List<Account> get personalAccounts => [
     for (final a in activeAccounts)
       if (!a.joint) a,

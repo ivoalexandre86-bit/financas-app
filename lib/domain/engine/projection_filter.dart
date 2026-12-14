@@ -88,6 +88,48 @@ class ProjectionFilter {
   bool get isEmpty => activeCount == 0;
 }
 
+/// De quem é o saldo que a projeção mostra, quando há conta do casal:
+/// tudo, só as contas do titular (com os cartões) ou só a conta do casal.
+enum BalanceView {
+  all('Tudo'),
+  mine('Saldo do titular'),
+  couple('Saldo do casal');
+
+  final String label;
+  const BalanceView(this.label);
+
+  /// Id que não existe: força o filtro a não pegar nenhuma conta/cartão
+  /// (conjunto vazio significa "todos").
+  static const _nothing = '__nenhum__';
+
+  /// [f] restrito a esta visão. [personal] e [joint] são as contas do
+  /// titular e do casal; [cards], todos os cartões (pagos pelo titular).
+  ProjectionFilter applyTo(
+    ProjectionFilter f, {
+    required Set<String> personal,
+    required Set<String> joint,
+    required Set<String> cards,
+  }) {
+    if (this == all) return f;
+    final side = this == mine ? personal : joint;
+    final accounts = f.hasLocationFilter
+        ? f.accountIds.intersection(side)
+        : side;
+    final cardIds = this == couple
+        ? const <String>{}
+        : f.hasLocationFilter
+        ? f.cardIds
+        : cards;
+    if (accounts.isEmpty && cardIds.isEmpty) {
+      return f.copyWith(accountIds: {_nothing}, cardIds: const {});
+    }
+    return f.copyWith(
+      accountIds: accounts.isEmpty ? {_nothing} : accounts,
+      cardIds: cardIds,
+    );
+  }
+}
+
 /// Intervalo de meses exibido na projeção.
 class MonthRange {
   final YearMonth from;

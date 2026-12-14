@@ -15,6 +15,7 @@ import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../../state/joint_accounts.dart';
 import '../../widgets/joint_choice.dart';
 import '../../widgets/form_fields.dart';
 import '../installments/installment_edit_screen.dart';
@@ -310,6 +311,17 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
 
   Future<void> _save(FinanceController fc) async {
     if (!_form.currentState!.validate()) return;
+    if ((recurring || installment) &&
+        type != TransactionType.transfer &&
+        JointOverlay.isAccount(funding?.accountId)) {
+      showMessage(
+        context,
+        'Na conta do casal, por enquanto, lance cada vez à parte '
+        '(sem recorrência ou parcelas).',
+        error: true,
+      );
+      return;
+    }
     final value = Money.tryEval(amount.text)!;
     // No cartão, o status acompanha a fatura: a compra é paga junto com ela.
     if (funding?.cardId != null &&

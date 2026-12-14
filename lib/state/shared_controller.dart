@@ -10,6 +10,7 @@ import '../domain/engine/shared_engine.dart';
 import '../domain/models/entities.dart';
 import '../domain/models/shared.dart';
 import 'finance_controller.dart';
+import 'joint_accounts.dart';
 
 /// Estado das despesas compartilhadas do usuário logado.
 ///
@@ -19,12 +20,13 @@ import 'finance_controller.dart';
 /// * envia ao servidor o que mudou nas despesas que eu compartilhei
 ///   (valor/data editados, lançamento excluído, ocorrências recorrentes);
 /// * alinha o meu orçamento ([FinanceController.applyShared]).
-class SharedController extends ChangeNotifier {
+class SharedController extends ChangeNotifier implements JointWriter {
   final SharedApi? api;
   final FinanceController finance;
 
   SharedController(this.api, this.finance) {
     if (api != null) {
+      finance.jointWriter = this;
       finance.addListener(_onFinance);
       // Orçamento já carregado: começa já.
       if (!finance.loading) scheduleMicrotask(_onFinance);
@@ -70,6 +72,7 @@ class SharedController extends ChangeNotifier {
     _disposed = true;
     _debounce?.cancel();
     finance.removeListener(_onFinance);
+    if (identical(finance.jointWriter, this)) finance.jointWriter = null;
     super.dispose();
   }
 
@@ -684,6 +687,84 @@ class SharedController extends ChangeNotifier {
 
   Future<void> respondInvite(ShareInvite i, bool accept) =>
       _act((a) => a.respondInvite(i.groupId, accept));
+
+  // Conta do casal --------------------------------------------------------------
+
+  /// Convites para a conta do casal de outra pessoa.
+  List<JointInvite> get jointInvites => state.accountInvites;
+
+  /// Cria a conta do casal no servidor e convida [partnerEmail] (se houver).
+  /// Retorna o nome de quem foi convidado.
+  Future<String?> createJointAccount(
+    String name,
+    int initialBalance, {
+    int? color,
+    String? partnerEmail,
+  }) async {
+    final email = partnerEmail?.trim().toLowerCase();
+    final r = await _act(
+      (a) => a.createJointAccount(
+        name.trim(),
+        initialBalance,
+        color: color,
+        partnerEmail: email == null || email.isEmpty ? null : email,
+      ),
+    );
+    return r.partnerName;
+  }
+
+  Future<void> inviteJointPartner(String accountId, String email) =>
+      _act((a) => a.inviteJointPartner(accountId, email.trim().toLowerCase()));
+
+  Future<void> removeJointMember(String accountId, String userId) =>
+      _act((a) => a.removeJointMember(accountId, userId));
+
+  Future<void> respondJointInvite(JointInvite i, bool accept) =>
+      _act((a) => a.respondJointInvite(i.accountId, accept));
+
+  SharedApi _apiOrThrow() {
+    final api = this.api;
+    if (api == null) {
+      throw StateError('Disponível apenas com a conta na nuvem');
+    }
+    return api;
+  }
+
+  @override
+  Future<String> addJointEntry(String accountId, Map<String, Object?> body) =>
+      _exclusive(() => _apiOrThrow().addJointEntry(accountId, body));
+
+  @override
+  Future<void> updateJointEntry(String entryId, Map<String, Object?> body) =>
+      _exclusive(() => _apiOrThrow().updateJointEntry(entryId, body));
+
+  @override
+  Future<void> deleteJointEntry(String entryId) =>
+      _exclusive(() => _apiOrThrow().deleteJointEntry(entryId));
+
+  @override
+  Future<void> updateJointAccount(
+    String accountId, {
+    String? name,
+    int? initialBalance,
+    int? color,
+    bool? archived,
+  }) => _exclusive(
+    () => _apiOrThrow().updateJointAccount(
+      accountId,
+      name: name,
+      initialBalance: initialBalance,
+      color: color,
+      archived: archived,
+    ),
+  );
+
+  @override
+  Future<void> refreshJoint() async {
+    final running = _running;
+    if (running != null) await running;
+    await refresh();
+  }
 
   Future<void> setRole(ShareGroup g, String userId, ShareRole role) =>
       _act((a) => a.setRole(g.id, userId, role));

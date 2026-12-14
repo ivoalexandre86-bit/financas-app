@@ -52,6 +52,10 @@ class _ProjectionScreenState extends State<ProjectionScreen>
   MonthRange range = MonthRange.starting(YearMonth.now(), 6);
   int? preset = 6; // null = personalizado
   ProjectionFilter filter = ProjectionFilter.none;
+  BalanceView view = BalanceView.all;
+
+  /// Filtro efetivo (com a visão de saldo) do último quadro desenhado.
+  ProjectionFilter _viewFilter = ProjectionFilter.none;
   Money? openingOverride;
   final hScroll = ScrollController();
 
@@ -81,6 +85,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     'types': FilterJson.enums(filter.types),
     'statuses': FilterJson.enums(filter.statuses),
     'sources': FilterJson.enums(filter.sources),
+    'view': view.name,
   };
 
   @override
@@ -106,6 +111,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
           : ProjectionFilter.defaultStatuses,
       sources: FilterJson.enumSet(EventSource.values, j['sources']),
     );
+    view = FilterJson.enumOrNull(BalanceView.values, j['view']) ?? view;
   }
 
   @override
@@ -271,14 +277,31 @@ class _ProjectionScreenState extends State<ProjectionScreen>
         : shown.length == ProjectionScreen.freeMonths
         ? ProjectionScreen.freeMonths
         : null;
+    // Com conta do casal: saldo de tudo, só do titular ou só do casal.
+    final couple = fc.jointAccounts.isNotEmpty;
+    final shownView = couple ? view : BalanceView.all;
+    final viewFilter = shownView.applyTo(
+      filter,
+      personal: {
+        for (final a in fc.data.accounts)
+          if (!a.joint) a.id,
+      },
+      joint: {
+        for (final a in fc.data.accounts)
+          if (a.joint) a.id,
+      },
+      cards: {for (final c in fc.data.cards) c.id},
+    );
+    _viewFilter = viewFilter;
     final baseResult = e.projection(
       shown,
-      filter: filter,
+      filter: viewFilter,
       openingOverride: openingOverride,
     );
     // Cenário escolhido: soma os fluxos dele só na visão completa.
     final scenario = fc.selectedScenario;
-    final scenarioOn = scenario != null && filter.isEmpty;
+    final scenarioOn =
+        scenario != null && filter.isEmpty && shownView == BalanceView.all;
     final result = scenarioOn
         ? fc.scenarioEngine.apply(baseResult, scenario.pendingFlows)
         : baseResult;
@@ -325,6 +348,28 @@ class _ProjectionScreenState extends State<ProjectionScreen>
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          if (couple)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SegmentedButton<BalanceView>(
+                key: const ValueKey('proj-balance-view'),
+                showSelectedIcon: false,
+                segments: [
+                  for (final v in BalanceView.values)
+                    ButtonSegment(
+                      value: v,
+                      label: Text(v.label),
+                      tooltip: switch (v) {
+                        BalanceView.all => 'Todas as contas e cartões',
+                        BalanceView.mine => 'Só as suas contas e os cartões, sem a conta do casal',
+                        BalanceView.couple => 'Só a conta do casal',
+                      },
+                    ),
+                ],
+                selected: {shownView},
+                onSelectionChanged: (s) => setFilters(() => view = s.first),
+              ),
+            ),
           // Período
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -472,7 +517,13 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                           text: openingOverride != null
                               ? 'Saldo inicial (simulado): '
                               : result.openingIsAccountBalance
-                              ? 'Saldo inicial (contas): '
+                              ? switch (shownView) {
+                                  BalanceView.all => 'Saldo inicial (contas): ',
+                                  BalanceView.mine =>
+                                    'Saldo inicial (titular): ',
+                                  BalanceView.couple =>
+                                    'Saldo inicial (casal): ',
+                                }
                               : 'Acumulado do recorte a partir de ',
                           style: TextStyle(color: context.fin.subtle),
                         ),
@@ -832,7 +883,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                   DrilldownScreen(
                     month: c.month,
                     row: r.drill!,
-                    filter: filter,
+                    filter: _viewFilter,
                   ),
                 ),
           child: GridCell(

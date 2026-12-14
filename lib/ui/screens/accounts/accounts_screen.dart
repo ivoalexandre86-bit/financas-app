@@ -5,6 +5,8 @@ import '../../../core/ids.dart';
 import '../../../core/money.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
+import '../../../state/joint_accounts.dart';
+import '../../../state/shared_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/category_icons.dart';
@@ -555,17 +557,36 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   late int color = widget.account?.color ?? palette.first;
   late List<Dependent> dependents = widget.account?.dependents ?? const [];
   late bool joint = widget.account?.joint ?? false;
+  final partner = TextEditingController();
+
+  @override
+  void dispose() {
+    partner.dispose();
+    super.dispose();
+  }
+
+  SharedController? _shared(BuildContext context) {
+    try {
+      return context.read<SharedController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final fc = context.read<FinanceController>();
     final a = widget.account;
+    final sc = _shared(context);
+    // Conta do casal no servidor: aparece nos dois orçamentos.
+    final server = JointOverlay.isAccount(a?.id);
+    final invites = a == null && joint && (sc?.available ?? false);
     return Scaffold(
       appBar: AppBar(
         leading: ShellMenuButton.maybe(context),
         title: Text(a == null ? 'Nova conta' : 'Editar conta'),
         actions: [
-          if (a != null)
+          if (a != null && !server)
             IconButton(
               tooltip: 'Excluir',
               icon: const Icon(Icons.delete_outline),
@@ -609,22 +630,24 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
             ),
-            const SizedBox(height: 12),
-            BankField(
-              label: 'Instituição',
-              value: inst,
-              onChanged: (v) => setState(() => inst = v),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<AccountType>(
-              initialValue: type,
-              decoration: const InputDecoration(labelText: 'Tipo'),
-              items: [
-                for (final t in AccountType.values)
-                  DropdownMenuItem(value: t, child: Text(t.label)),
-              ],
-              onChanged: (t) => setState(() => type = t!),
-            ),
+            if (!server) ...[
+              const SizedBox(height: 12),
+              BankField(
+                label: 'Instituição',
+                value: inst,
+                onChanged: (v) => setState(() => inst = v),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<AccountType>(
+                initialValue: type,
+                decoration: const InputDecoration(labelText: 'Tipo'),
+                items: [
+                  for (final t in AccountType.values)
+                    DropdownMenuItem(value: t, child: Text(t.label)),
+                ],
+                onChanged: (t) => setState(() => type = t!),
+              ),
+            ],
             const SizedBox(height: 12),
             MoneyField(
               controller: initial,
@@ -654,31 +677,61 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                   ),
               ],
             ),
-            DependentsEditor(
-              value: dependents,
-              askLastFour: false,
-              usage: fc.dependentUsage,
-              onChanged: (v) => setState(() => dependents = v),
-            ),
-            SwitchListTile(
-              key: const ValueKey('acc-joint'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Conta compartilhada do casal'),
-              subtitle: const Text(
-                'O dinheiro é dos dois. Ao lançar, o app pergunta se debita '
-                '(ou credita) a sua conta ou a do casal, e o saldo dela '
-                'aparece à parte do seu.',
+            if (!server)
+              DependentsEditor(
+                value: dependents,
+                askLastFour: false,
+                usage: fc.dependentUsage,
+                onChanged: (v) => setState(() => dependents = v),
               ),
-              value: joint,
-              onChanged: (v) => setState(() => joint = v),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Conta ativa'),
-              subtitle: const Text('Contas inativas não somam no saldo atual'),
-              value: active,
-              onChanged: (v) => setState(() => active = v),
-            ),
+            if (server && sc != null)
+              _JointPartnerSection(fc: fc, sc: sc, accountId: a!.id)
+            else
+              SwitchListTile(
+                key: const ValueKey('acc-joint'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Conta compartilhada do casal'),
+                subtitle: const Text(
+                  'O dinheiro é dos dois. Ao lançar, o app pergunta se debita '
+                  '(ou credita) a sua conta ou a do casal, e o saldo dela '
+                  'aparece à parte do seu.',
+                ),
+                value: joint,
+                onChanged: (v) => setState(() => joint = v),
+              ),
+            if (invites) ...[
+              TextFormField(
+                key: const ValueKey('acc-partner-email'),
+                controller: partner,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'E-mail do(a) parceiro(a)',
+                  helperText:
+                      'A pessoa recebe o convite no app e, ao aceitar, a conta '
+                      'aparece no orçamento dos dois, com o mesmo saldo.',
+                  helperMaxLines: 3,
+                ),
+                validator: (v) {
+                  final s = v?.trim() ?? '';
+                  if (s.isEmpty) return null;
+                  return s.contains('@') && s.contains('.')
+                      ? null
+                      : 'Informe um e-mail válido';
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (!server || (fc.jointAccountOf(a!.id)?.isOwner ?? false))
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Conta ativa'),
+                subtitle: const Text(
+                  'Contas inativas não somam no saldo atual',
+                ),
+                value: active,
+                onChanged: (v) => setState(() => active = v),
+              ),
             const SizedBox(height: 16),
             FilledButton(
               style: FilledButton.styleFrom(
@@ -686,6 +739,25 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               ),
               onPressed: () async {
                 if (!_form.currentState!.validate()) return;
+                if (invites) {
+                  String? invited;
+                  final ok = await runAction(
+                    context,
+                    () async => invited = await sc!.createJointAccount(
+                      name.text,
+                      Money.tryEval(initial.text)!.cents,
+                      color: color,
+                      partnerEmail: partner.text,
+                    ),
+                    success: 'Conta do casal criada',
+                  );
+                  if (!ok || !context.mounted) return;
+                  if (invited != null) {
+                    showMessage(context, 'Convite enviado para $invited');
+                  }
+                  Navigator.pop(context);
+                  return;
+                }
                 final acc = (a ?? Account(id: newId('acc_'), name: name.text))
                     .copyWith(
                       name: name.text.trim(),
@@ -837,4 +909,139 @@ Future<void> showAdjustBalanceDialog(BuildContext context, Account a) async {
     ),
     success: 'Saldo ajustado para ${target.format()}',
   );
+}
+
+/// Quem divide a conta do casal: convidar, remover ou sair.
+class _JointPartnerSection extends StatefulWidget {
+  final FinanceController fc;
+  final SharedController sc;
+  final String accountId;
+  const _JointPartnerSection({
+    required this.fc,
+    required this.sc,
+    required this.accountId,
+  });
+
+  @override
+  State<_JointPartnerSection> createState() => _JointPartnerSectionState();
+}
+
+class _JointPartnerSectionState extends State<_JointPartnerSection> {
+  final email = TextEditingController();
+
+  @override
+  void dispose() {
+    email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ja = widget.fc.jointAccountOf(widget.accountId);
+    if (ja == null) return const SizedBox.shrink();
+    final me = widget.fc.sharedUserId;
+    final partner = ja.isOwner
+        ? ja.partnerOf(me)
+        : ja.members.where((m) => m.userId == ja.ownerId).firstOrNull;
+    final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
+    return Padding(
+      key: const ValueKey('acc-joint-partner'),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Conta do casal', style: context.text.titleSmall),
+          const SizedBox(height: 4),
+          Text(
+            'O saldo é dos dois: o que cada um lança aqui aparece no '
+            'orçamento do outro.',
+            style: subtle,
+          ),
+          const SizedBox(height: 8),
+          if (partner != null)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.favorite_border),
+              title: Text(partner.name.isEmpty ? '—' : partner.name),
+              subtitle: Text(
+                partner.active
+                    ? (ja.isOwner ? 'Parceiro(a)' : 'Dono(a) da conta')
+                    : 'Convite pendente',
+              ),
+              trailing: ja.isOwner
+                  ? IconButton(
+                      key: const ValueKey('acc-joint-remove'),
+                      tooltip: partner.active
+                          ? 'Remover da conta'
+                          : 'Cancelar convite',
+                      icon: const Icon(Icons.person_remove_outlined),
+                      onPressed: () => _remove(partner.userId, partner.name),
+                    )
+                  : null,
+            )
+          else if (ja.isOwner) ...[
+            TextField(
+              key: const ValueKey('acc-joint-invite-email'),
+              controller: email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'E-mail do(a) parceiro(a)',
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('acc-joint-invite'),
+              icon: const Icon(Icons.person_add_alt),
+              label: const Text('Convidar'),
+              onPressed: () async {
+                if (!email.text.contains('@')) return;
+                final ok = await runAction(
+                  context,
+                  () => widget.sc.inviteJointPartner(ja.id, email.text),
+                  success: 'Convite enviado',
+                );
+                if (ok && mounted) setState(email.clear);
+              },
+            ),
+          ],
+          if (!ja.isOwner)
+            TextButton.icon(
+              key: const ValueKey('acc-joint-leave'),
+              icon: const Icon(Icons.logout),
+              label: const Text('Sair da conta do casal'),
+              onPressed: () => _remove(me, null),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _remove(String userId, String? name) async {
+    final leaving = name == null;
+    final ok = await confirmDialog(
+      context,
+      title: leaving ? 'Sair da conta do casal?' : 'Remover $name?',
+      message: leaving
+          ? 'A conta some do seu orçamento. Os lançamentos continuam na '
+                'conta, para quem fica.'
+          : 'A conta some do orçamento dessa pessoa. Os lançamentos '
+                'continuam na conta.',
+      confirm: leaving ? 'Sair' : 'Remover',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final ja = widget.fc.jointAccountOf(widget.accountId);
+    if (ja == null) return;
+    final done = await runAction(
+      context,
+      () => widget.sc.removeJointMember(ja.id, userId),
+      success: leaving ? 'Você saiu da conta do casal' : 'Removido(a)',
+    );
+    if (done && leaving && mounted) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    } else if (done && mounted) {
+      setState(() {});
+    }
+  }
 }
