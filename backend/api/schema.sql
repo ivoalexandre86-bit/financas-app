@@ -647,3 +647,57 @@ create index if not exists share_cards_group_idx on share_cards (group_id);
 -- Compra feita num cartão do grupo: o cartão de origem.
 alter table share_expenses add column if not exists card_id uuid
   references share_cards (id) on delete set null;
+
+-- Conta do casal ----------------------------------------------------------------
+-- Conta bancária compartilhada por duas pessoas: cada uma mantém o próprio
+-- orçamento e a conta aparece nos dois com o mesmo saldo (saldo inicial +
+-- lançamentos). Independente dos grupos de despesas (share_groups).
+-- Valores em centavos.
+create table if not exists share_accounts (
+  id              uuid primary key default gen_random_uuid(),
+  owner_id        uuid not null references users (id) on delete cascade,
+  name            text not null,
+  initial_balance bigint not null default 0,
+  color           bigint,
+  archived        boolean not null default false,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+
+-- role: owner | member. status: invited | active | rejected | left | revoked.
+create table if not exists share_account_members (
+  account_id uuid not null references share_accounts (id) on delete cascade,
+  user_id    uuid not null references users (id) on delete cascade,
+  role       text not null default 'member',
+  status     text not null default 'invited',
+  invited_by uuid references users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (account_id, user_id)
+);
+create index if not exists share_account_members_user_idx
+  on share_account_members (user_id, status);
+
+-- type: income | expense. status: completed | pending. source_key: id do
+-- lançamento no app de quem lançou (torna o envio idempotente).
+create table if not exists share_account_entries (
+  id          uuid primary key default gen_random_uuid(),
+  account_id  uuid not null references share_accounts (id) on delete cascade,
+  author_id   uuid references users (id) on delete set null,
+  type        text not null,
+  amount      bigint not null check (amount > 0),
+  date        date not null,
+  due_date    date,
+  status      text not null default 'completed',
+  description text not null,
+  category    text,
+  source_key  text,
+  deleted_at  timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists share_account_entries_date_idx
+  on share_account_entries (account_id, date);
+create unique index if not exists share_account_entries_key_idx
+  on share_account_entries (account_id, source_key)
+  where source_key is not null and deleted_at is null;

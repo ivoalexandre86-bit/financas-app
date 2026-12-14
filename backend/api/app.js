@@ -11,6 +11,7 @@ const jwt = require('jsonwebtoken');
 const { createOpenFinance, mountOpenFinance } = require('./openfinance');
 const { mountWhatsApp } = require('./whatsapp/routes');
 const { mountShared } = require('./shared/routes');
+const { mountJointAccounts } = require('./shared/accounts');
 const { mountAi } = require('./ai');
 const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
@@ -497,6 +498,7 @@ function createApp({
 
   mountAccount(app, { pool, authed, wrap, HttpError });
   const shared = mountShared(app, { pool, authed, wrap, HttpError, accessOf });
+  mountJointAccounts(app, { pool, authed, wrap, HttpError });
   mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, jwtSecret, pluggy });
   mountAi(app, { pool, authed, wrap, HttpError, ai });
   mountEmail(app, { pool, authed, wrap, HttpError, jwtSecret, email });
