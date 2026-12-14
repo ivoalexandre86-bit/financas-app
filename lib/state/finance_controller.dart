@@ -79,6 +79,14 @@ class FinanceController extends ChangeNotifier {
 
   FinanceData data = FinanceData();
   FinancialEngine engine = FinancialEngine(FinanceData());
+
+  /// Conta escolhida no topo (ao lado do mês) que filtra as telas de leitura:
+  /// null = todas as contas. Persistida como um filtro de grade ('account-scope').
+  String? _accountScope;
+  bool _scopeLoaded = false;
+  FinanceData? _scopedData;
+  FinancialEngine? _scopedEngine;
+
   List<OpenFinanceConnection> connections = [];
   List<ExternalTransaction> externalTransactions = [];
 
@@ -398,6 +406,19 @@ class FinanceController extends ChangeNotifier {
       budgetShares: _budgetShares,
       sharedCardIds: _sharedCardIdsOf(withJoint),
     );
+    _scopedData = null;
+    _scopedEngine = null;
+    // Carrega o escopo salvo na 1ª carga; depois, zera se a conta sumiu.
+    if (!_scopeLoaded) {
+      _scopeLoaded = true;
+      final saved = gridFilter('account-scope')?['id'];
+      if (saved is String && withJoint.accountById.containsKey(saved)) {
+        _accountScope = saved;
+      }
+    } else if (_accountScope != null &&
+        !withJoint.accountById.containsKey(_accountScope)) {
+      _accountScope = null;
+    }
   }
 
   /// Grava na conta do casal (servidor). Definido pelo [SharedController].
@@ -3361,6 +3382,8 @@ class FinanceController extends ChangeNotifier {
         budgetShares: shares,
         sharedCardIds: _sharedCardIdsOf(data),
       );
+      _scopedData = null;
+      _scopedEngine = null;
       changed = true;
       notifyListeners();
     }
@@ -4291,6 +4314,72 @@ class FinanceController extends ChangeNotifier {
   List<Account> get activeAccounts =>
       data.accounts.where((a) => a.active).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
+
+  // ---------------------------------------------------------------------------
+  // Escopo de conta (seletor no topo, ao lado do mês)
+
+  /// Conta do escopo global, ou null quando são "Todas as contas" (ou a conta
+  /// escolhida deixou de existir).
+  String? get accountScope =>
+      (_accountScope != null && data.accountById.containsKey(_accountScope))
+      ? _accountScope
+      : null;
+
+  bool get hasAccountScope => accountScope != null;
+
+  /// Conta do escopo atual (null = todas).
+  Account? get scopedAccount =>
+      _accountScope == null ? null : data.accountById[_accountScope];
+
+  /// Dados vistos pelas telas de leitura: filtrados pela conta do escopo, ou
+  /// completos quando são todas as contas. Os formulários e as telas de
+  /// cadastro continuam usando [data] (completo).
+  FinanceData get viewData =>
+      hasAccountScope ? (_scopedData ??= _buildScoped(accountScope!)) : data;
+
+  /// Motor sobre [viewData]. Sem escopo, é o [engine] completo.
+  FinancialEngine get viewEngine => hasAccountScope
+      ? (_scopedEngine ??= FinancialEngine(viewData, today: engine.today))
+      : engine;
+
+  /// Escolhe a conta do topo (null = todas) e lembra entre sessões.
+  void setAccountScope(String? id) {
+    final next = (id != null && data.accountById.containsKey(id)) ? id : null;
+    if (next == _accountScope) return;
+    _accountScope = next;
+    _scopedData = null;
+    _scopedEngine = null;
+    saveGridFilter('account-scope', {'id': next});
+    notifyListeners();
+  }
+
+  /// [FinanceData] só com a conta [accId]: seus lançamentos (inclusive as
+  /// transferências que entram ou saem dela), recorrências, parcelamentos e
+  /// pagamentos de fatura. Cartões e fechamentos manuais do mês (que valem
+  /// para o total) ficam de fora da visão de uma conta.
+  FinanceData _buildScoped(String accId) {
+    final acc = data.accountById[accId];
+    return FinanceData(
+      accounts: [?acc],
+      cards: const [],
+      categories: data.categories,
+      projects: data.projects,
+      transactions: data.transactions
+          .where((t) => t.accountId == accId || t.destinationAccountId == accId)
+          .toList(),
+      recurringRules: data.recurringRules
+          .where((r) => r.accountId == accId)
+          .toList(),
+      installmentGroups: data.installmentGroups
+          .where((g) => g.accountId == accId)
+          .toList(),
+      invoicePayments: data.invoicePayments
+          .where((p) => p.accountId == accId)
+          .toList(),
+      settings: data.settings,
+      monthClosings: const [],
+    );
+  }
 
   /// Contas ativas compartilhadas do casal ([Account.joint]).
   List<Account> get jointAccounts => [

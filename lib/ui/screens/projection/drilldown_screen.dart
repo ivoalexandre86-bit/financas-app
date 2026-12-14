@@ -118,7 +118,8 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final e = fc.engine;
+    // Segue o escopo de conta do topo (coerente com o Início).
+    final e = fc.viewEngine;
     final all = e
         .monthEvents(widget.filter, widget.month)
         .where(_rowMatch)

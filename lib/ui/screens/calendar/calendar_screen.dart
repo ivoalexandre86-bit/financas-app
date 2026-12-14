@@ -8,6 +8,7 @@ import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
+import '../../widgets/account_scope.dart';
 import '../../widgets/common.dart';
 import '../cards/invoice_details_screen.dart';
 import '../transactions/transaction_details_screen.dart';
@@ -95,7 +96,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final e = fc.engine;
+    final e = fc.viewEngine;
     final today = e.today;
     final items = calendarItems(e, month);
     var income = Money.zero, expense = Money.zero;
@@ -119,9 +120,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
           Center(
-            child: MonthSwitcher(
-              month: month,
-              onChanged: (m) => _setMonth(m, today),
+            child: Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (fc.activeAccounts.length >= 2) const AccountScopeField(),
+                MonthSwitcher(
+                  month: month,
+                  onChanged: (m) => _setMonth(m, today),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 8),
