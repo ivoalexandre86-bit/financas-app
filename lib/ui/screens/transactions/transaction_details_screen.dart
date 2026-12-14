@@ -18,6 +18,7 @@ import '../receipts/establishments_screen.dart';
 import '../receipts/receipt_file_viewer.dart';
 import '../../../domain/engine/billing_cycle.dart';
 import '../../../domain/models/entities.dart';
+import '../../../state/joint_accounts.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
@@ -100,6 +101,8 @@ class TransactionDetailsScreen extends StatelessWidget {
               t.type == TransactionType.expense &&
               !SharedBudgetSync.isDerived(t.id) &&
               !OtherSync.isDerived(t.id) &&
+              !JointOverlay.isTx(t.id) &&
+              !JointOverlay.isAccount(t.accountId) &&
               shared.expenseForTx(t) == null)
             IconButton(
               tooltip: 'Compartilhar',

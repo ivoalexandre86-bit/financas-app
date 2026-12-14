@@ -550,16 +550,170 @@ class ShareInvite {
   );
 }
 
+/// Pessoa da conta do casal.
+class JointMember {
+  final String userId;
+  final String name;
+  final String? email;
+  final String role; // owner | member
+  final String status; // active | invited
+  const JointMember({
+    required this.userId,
+    required this.name,
+    this.email,
+    this.role = 'member',
+    this.status = 'active',
+  });
+
+  bool get active => status == 'active';
+
+  factory JointMember.fromJson(Map<String, Object?> j) => JointMember(
+    userId: j['userId'] as String,
+    name: j['name'] as String? ?? '',
+    email: j['email'] as String?,
+    role: j['role'] as String? ?? 'member',
+    status: j['status'] as String? ?? 'active',
+  );
+}
+
+/// Lançamento na conta do casal (fica no servidor; os dois veem).
+class JointEntry {
+  final String id;
+  final String? authorId;
+  final String authorName;
+  final bool income;
+  final int amount;
+  final DateTime date;
+  final DateTime? dueDate;
+  final bool completed;
+  final String description;
+  final String? category;
+  final String? sourceKey;
+  final DateTime? createdAt;
+  const JointEntry({
+    required this.id,
+    this.authorId,
+    this.authorName = '',
+    required this.income,
+    required this.amount,
+    required this.date,
+    this.dueDate,
+    this.completed = true,
+    required this.description,
+    this.category,
+    this.sourceKey,
+    this.createdAt,
+  });
+
+  factory JointEntry.fromJson(Map<String, Object?> j) => JointEntry(
+    id: j['id'] as String,
+    authorId: j['authorId'] as String?,
+    authorName: j['authorName'] as String? ?? '',
+    income: j['type'] == 'income',
+    amount: (j['amount'] as num).toInt(),
+    date: DateTime.parse(j['date'] as String),
+    dueDate: j['dueDate'] == null
+        ? null
+        : DateTime.parse(j['dueDate'] as String),
+    completed: j['status'] != 'pending',
+    description: j['description'] as String? ?? '',
+    category: j['category'] as String?,
+    sourceKey: j['sourceKey'] as String?,
+    createdAt: j['createdAt'] == null
+        ? null
+        : DateTime.tryParse(j['createdAt'] as String),
+  );
+}
+
+/// Conta do casal: conta bancária no servidor, com saldo dos dois.
+class JointAccount {
+  final String id;
+  final String ownerId;
+  final String ownerName;
+  final String name;
+  final int initialBalance;
+  final int? color;
+  final bool archived;
+  final String role; // owner | member (o meu papel)
+  final List<JointMember> members;
+  final List<JointEntry> entries;
+  const JointAccount({
+    required this.id,
+    required this.ownerId,
+    this.ownerName = '',
+    required this.name,
+    this.initialBalance = 0,
+    this.color,
+    this.archived = false,
+    this.role = 'owner',
+    this.members = const [],
+    this.entries = const [],
+  });
+
+  bool get isOwner => role == 'owner';
+
+  /// O(a) parceiro(a): quem não é o dono (ativo ou convidado).
+  JointMember? partnerOf(String me) =>
+      members.where((m) => m.userId != me).firstOrNull;
+
+  factory JointAccount.fromJson(Map<String, Object?> j) => JointAccount(
+    id: j['id'] as String,
+    ownerId: j['ownerId'] as String? ?? '',
+    ownerName: j['ownerName'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    initialBalance: (j['initialBalance'] as num?)?.toInt() ?? 0,
+    color: (j['color'] as num?)?.toInt(),
+    archived: j['archived'] == true,
+    role: j['role'] as String? ?? 'member',
+    members: [
+      for (final m in (j['members'] as List? ?? const []))
+        JointMember.fromJson((m as Map).cast()),
+    ],
+    entries: [
+      for (final e in (j['entries'] as List? ?? const []))
+        JointEntry.fromJson((e as Map).cast()),
+    ],
+  );
+}
+
+/// Convite para entrar na conta do casal de outra pessoa.
+class JointInvite {
+  final String accountId;
+  final String accountName;
+  final String ownerName;
+  final String? invitedBy;
+  const JointInvite(
+    this.accountId,
+    this.accountName,
+    this.ownerName,
+    this.invitedBy,
+  );
+
+  factory JointInvite.fromJson(Map<String, Object?> j) => JointInvite(
+    j['accountId'] as String,
+    j['accountName'] as String? ?? '',
+    j['ownerName'] as String? ?? '',
+    j['invitedBy'] as String?,
+  );
+}
+
 /// Tudo o que o usuário enxerga das despesas compartilhadas.
 class SharedState {
   final String userId;
   final List<ShareInvite> invites;
   final List<ShareGroup> groups;
+  final List<JointAccount> accounts;
+  final List<JointInvite> accountInvites;
   const SharedState({
     required this.userId,
     this.invites = const [],
     this.groups = const [],
+    this.accounts = const [],
+    this.accountInvites = const [],
   });
+
+  JointAccount? jointAccount(String? id) =>
+      id == null ? null : accounts.where((a) => a.id == id).firstOrNull;
 
   static const empty = SharedState(userId: '');
 
@@ -580,6 +734,14 @@ class SharedState {
     groups: [
       for (final g in (j['groups'] as List? ?? const []))
         ShareGroup.fromJson((g as Map).cast()),
+    ],
+    accounts: [
+      for (final a in (j['accounts'] as List? ?? const []))
+        JointAccount.fromJson((a as Map).cast()),
+    ],
+    accountInvites: [
+      for (final i in (j['accountInvites'] as List? ?? const []))
+        JointInvite.fromJson((i as Map).cast()),
     ],
   );
 }

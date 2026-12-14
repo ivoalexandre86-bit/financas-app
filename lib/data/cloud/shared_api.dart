@@ -89,6 +89,28 @@ abstract class SharedApi {
   /// Encerra a recorrência. Com [from], exclui as ocorrências sem
   /// pagamento a partir dessa data (em vez de só as futuras).
   Future<void> cancelRecurrence(String id, DateTime today, {DateTime? from});
+  // Conta do casal ----------------------------------------------------------
+
+  /// Cria a conta no servidor e, com [partnerEmail], já convida a pessoa.
+  Future<({String id, String? partnerName})> createJointAccount(
+    String name,
+    int initialBalance, {
+    int? color,
+    String? partnerEmail,
+  });
+  Future<void> updateJointAccount(
+    String id, {
+    String? name,
+    int? initialBalance,
+    int? color,
+    bool? archived,
+  });
+  Future<void> inviteJointPartner(String id, String email);
+  Future<void> removeJointMember(String id, String userId);
+  Future<void> respondJointInvite(String id, bool accept);
+  Future<String> addJointEntry(String accountId, Map<String, Object?> body);
+  Future<void> updateJointEntry(String id, Map<String, Object?> body);
+  Future<void> deleteJointEntry(String id);
 }
 
 class HttpSharedApi implements SharedApi {
@@ -282,4 +304,62 @@ class HttpSharedApi implements SharedApi {
         'shared/recurrences/$id?today=${Dates.toIso(today)}'
         '${from == null ? '' : '&from=${Dates.toIso(from)}'}',
       );
+  @override
+  Future<({String id, String? partnerName})> createJointAccount(
+    String name,
+    int initialBalance, {
+    int? color,
+    String? partnerEmail,
+  }) async {
+    final r = await api.post('shared/accounts', {
+      'name': name,
+      'initialBalance': initialBalance,
+      'color': ?color,
+      'partnerEmail': ?partnerEmail,
+    });
+    final partner = r['partner'] as Map?;
+    return (id: r['id'] as String, partnerName: partner?['name'] as String?);
+  }
+
+  @override
+  Future<void> updateJointAccount(
+    String id, {
+    String? name,
+    int? initialBalance,
+    int? color,
+    bool? archived,
+  }) => api.patch('shared/accounts/$id', {
+    'name': ?name,
+    'initialBalance': ?initialBalance,
+    'color': ?color,
+    'archived': ?archived,
+  });
+
+  @override
+  Future<void> inviteJointPartner(String id, String email) =>
+      api.post('shared/accounts/$id/members', {'email': email});
+
+  @override
+  Future<void> removeJointMember(String id, String userId) =>
+      api.delete('shared/accounts/$id/members/$userId');
+
+  @override
+  Future<void> respondJointInvite(String id, bool accept) =>
+      api.post('shared/accounts/$id/${accept ? 'accept' : 'reject'}');
+
+  @override
+  Future<String> addJointEntry(
+    String accountId,
+    Map<String, Object?> body,
+  ) async =>
+      (await api.post('shared/accounts/$accountId/entries', body))['id']
+          as String;
+
+  @override
+  Future<void> updateJointEntry(String id, Map<String, Object?> body) =>
+      api.patch('shared/account-entries/$id', body);
+
+  @override
+  Future<void> deleteJointEntry(String id) =>
+      api.delete('shared/account-entries/$id');
 }
