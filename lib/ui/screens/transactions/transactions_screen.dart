@@ -24,6 +24,7 @@ import '../../theme.dart';
 import '../import/expense_import_screen.dart';
 import '../../widgets/active_filter.dart';
 import '../../widgets/category_icons.dart';
+import '../../widgets/account_scope.dart';
 import '../../widgets/common.dart';
 import '../../widgets/entry_origin.dart';
 import '../../widgets/filters_panel.dart';
@@ -417,7 +418,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     List<_Entry>? ledger,
   }) {
     final filter = draft ?? this.filter;
-    final e = fc.engine;
+    // Lista e KPIs seguem o escopo de conta do topo (ver viewEngine).
+    final e = fc.viewEngine;
     final until = allPeriods ? Dates.addMonths(e.today, 12) : month.lastDay;
     final from = allPeriods ? YearMonth(1970, 1) : month;
     final to = allPeriods ? YearMonth.of(until) : month;
@@ -1011,7 +1013,7 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final e = fc.engine;
+    final e = fc.viewEngine;
     final shared = widget.embedded ? sharedControllerOf(context) : null;
     final ledger = <_Entry>[];
     final base = _items(fc, shared: shared, ledger: ledger);
@@ -1308,18 +1310,29 @@ class _TransactionsScreenState extends State<TransactionsScreen>
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: !allPeriods
-                        ? MonthSwitcher(
-                            month: month,
-                            onChanged: (m) => setFilters(() => month = m),
-                          )
-                        : Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Text(
-                              'Todos os períodos',
-                              style: context.text.titleMedium,
-                            ),
-                          ),
+                    child: Row(
+                      children: [
+                        if (fc.activeAccounts.length >= 2) ...[
+                          const AccountScopeField(),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: !allPeriods
+                              ? MonthSwitcher(
+                                  month: month,
+                                  onChanged: (m) =>
+                                      setFilters(() => month = m),
+                                )
+                              : Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Text(
+                                    'Todos os períodos',
+                                    style: context.text.titleMedium,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 if (!inHeader) ...[

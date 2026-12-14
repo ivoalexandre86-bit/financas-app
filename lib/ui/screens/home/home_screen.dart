@@ -14,6 +14,7 @@ import '../../appearance.dart';
 import '../../home_layout.dart';
 import '../../nav.dart';
 import '../../theme.dart';
+import '../../widgets/account_scope.dart';
 import '../../widgets/common.dart';
 import '../cards/invoice_details_screen.dart';
 import '../cards/invoices_screen.dart';
@@ -55,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
     MonthTotals totals,
     Money projected,
   ) {
-    final e = fc.engine;
+    final e = fc.viewEngine;
     final h = p.height.pixels;
     final hasData = fc.data.accounts.isNotEmpty;
     switch (p.id) {
@@ -139,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final user = context.watch<AuthController>().user;
-    final e = fc.engine;
+    final e = fc.viewEngine;
     final totals = e.monthTotals(ProjectionFilter.none, month);
     final projected = e
         .projection(MonthRange(month, month))
@@ -333,6 +334,23 @@ class _Header extends StatelessWidget {
       selectedIcon: const Icon(Icons.check),
     );
     final switcher = MonthSwitcher(month: month, onChanged: onMonth);
+    final showScope =
+        context.watch<FinanceController>().activeAccounts.length >= 2;
+    // Mês com o seletor de conta ao lado (ou embaixo, no celular).
+    Widget period({required bool stack}) {
+      if (!showScope) return switcher;
+      const scope = AccountScopeField();
+      return stack
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [scope, const SizedBox(height: 6), switcher],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [scope, const SizedBox(width: 8), switcher],
+            );
+    }
+
     return LayoutBuilder(
       builder: (context, c) {
         // Celular: saudação numa linha e o mês embaixo, centralizado, para
@@ -349,7 +367,7 @@ class _Header extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              Center(child: switcher),
+              Center(child: period(stack: true)),
             ],
           );
         }
@@ -358,7 +376,7 @@ class _Header extends StatelessWidget {
             ?menu,
             if (menu != null) const SizedBox(width: 4),
             Expanded(child: greeting),
-            switcher,
+            period(stack: false),
             const SizedBox(width: 4),
             customize,
           ],

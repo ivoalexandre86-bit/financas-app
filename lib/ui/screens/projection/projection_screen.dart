@@ -11,6 +11,7 @@ import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/kpi_tiles.dart';
 import '../../widgets/filters_panel.dart';
+import '../../widgets/account_scope.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
 import '../../widgets/plan_upsell.dart';
@@ -269,7 +270,9 @@ class _ProjectionScreenState extends State<ProjectionScreen>
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final e = fc.engine;
+    // Conta escolhida no topo: projeta só ela e esconde Tudo/Titular/Casal.
+    final scoped = fc.hasAccountScope;
+    final e = scoped ? fc.viewEngine : fc.engine;
     final gratis = isGratisPlan(context);
     final shown = ProjectionScreen.limitRange(range, gratis: gratis);
     final shownPreset = identical(shown, range)
@@ -277,8 +280,9 @@ class _ProjectionScreenState extends State<ProjectionScreen>
         : shown.length == ProjectionScreen.freeMonths
         ? ProjectionScreen.freeMonths
         : null;
-    // Com conta do casal: saldo de tudo, só do titular ou só do casal.
-    final couple = fc.jointAccounts.isNotEmpty;
+    // Com conta do casal: saldo de tudo, só do titular ou só do casal. Some
+    // quando uma conta específica está escolhida no topo.
+    final couple = !scoped && fc.jointAccounts.isNotEmpty;
     final shownView = couple ? view : BalanceView.all;
     final viewFilter = shownView.applyTo(
       filter,
@@ -348,6 +352,14 @@ class _ProjectionScreenState extends State<ProjectionScreen>
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          if (fc.activeAccounts.length >= 2)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: const AccountScopeField(),
+              ),
+            ),
           if (couple)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
