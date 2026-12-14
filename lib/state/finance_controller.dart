@@ -3949,6 +3949,23 @@ class FinanceController extends ChangeNotifier {
   List<Account> get activeAccounts =>
       data.accounts.where((a) => a.active).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
+
+  /// Contas ativas compartilhadas do casal ([Account.joint]).
+  List<Account> get jointAccounts => [
+    for (final a in activeAccounts)
+      if (a.joint) a,
+  ];
+
+  /// Contas ativas só minhas.
+  List<Account> get personalAccounts => [
+    for (final a in activeAccounts)
+      if (!a.joint) a,
+  ];
+
+  /// Saldo somado das contas do casal.
+  Money get jointBalance =>
+      jointAccounts.fold(Money.zero, (s, a) => s + engine.accountBalance(a.id));
+
   List<CreditCard> get activeCards =>
       data.cards.where((c) => c.active).toList()
         ..sort((a, b) => a.name.compareTo(b.name));

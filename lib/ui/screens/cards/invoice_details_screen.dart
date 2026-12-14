@@ -10,6 +10,7 @@ import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/joint_choice.dart';
 import '../../widgets/form_fields.dart';
 import '../../../domain/engine/recurrence.dart';
 import '../recurring/recurring_form_screen.dart';
@@ -59,8 +60,11 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
     final amountCtrl = TextEditingController(
       text: partial ? '' : inv.remaining.formatPlain(),
     );
-    String? account =
-        inv.card.paymentAccountId ?? fc.activeAccounts.firstOrNull?.id;
+    // Com conta do casal, pergunta sempre de qual conta sai o pagamento.
+    bool? joint;
+    String? account = JointChoiceField.asks(fc)
+        ? null
+        : inv.card.paymentAccountId ?? fc.activeAccounts.firstOrNull?.id;
     var date = fc.today;
     final key = GlobalKey<FormState>();
     final ok = await showModalBottomSheet<bool>(
@@ -103,11 +107,27 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
                   ),
                   const SizedBox(height: 12),
                 ],
+                JointChoiceField(
+                  fc: fc,
+                  value: joint,
+                  onChanged: (v) => setS(() {
+                    joint = v;
+                    account = JointChoiceField.accountFor(
+                      fc,
+                      v,
+                      account ?? inv.card.paymentAccountId,
+                    );
+                  }),
+                ),
                 AccountDropdown(
+                  key: ValueKey('pay-account-$account'),
                   fc: fc,
                   value: account,
                   label: 'Conta de origem do pagamento',
-                  onChanged: (v) => setS(() => account = v),
+                  onChanged: (v) => setS(() {
+                    account = v;
+                    joint = JointChoiceField.isJoint(fc, v) ?? joint;
+                  }),
                 ),
                 const SizedBox(height: 12),
                 DateField(

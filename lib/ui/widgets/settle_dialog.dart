@@ -7,6 +7,7 @@ import '../../domain/models/entities.dart';
 import '../../state/finance_controller.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'joint_choice.dart';
 import 'form_fields.dart';
 import '../screens/shared/invoice_receipt_dialog.dart';
 
@@ -106,7 +107,12 @@ class _SettleDialogState extends State<_SettleDialog> {
     if (widget.txs.isEmpty && account == null) {
       account = widget.fc.activeAccounts.firstOrNull?.id;
     }
+    // Com conta do casal, a baixa de um título pergunta sempre de qual
+    // conta sai (ou em qual entra) o dinheiro.
+    if (single && JointChoiceField.asks(widget.fc)) account = null;
   }
+
+  bool? joint;
 
   @override
   void dispose() {
@@ -225,14 +231,31 @@ class _SettleDialogState extends State<_SettleDialog> {
                 ),
                 const SizedBox(height: 12),
                 if (single)
+                  JointChoiceField(
+                    fc: fc,
+                    value: joint,
+                    income: widget.txs.first.type == TransactionType.income,
+                    onChanged: (v) => setState(() {
+                      joint = v;
+                      account = JointChoiceField.accountFor(
+                        fc,
+                        v,
+                        account ?? widget.txs.first.accountId,
+                      );
+                    }),
+                  ),
+                if (single)
                   AccountDropdown(
-                    key: const ValueKey('settle-account'),
+                    key: ValueKey('settle-account-$account'),
                     fc: fc,
                     value: account,
                     label: widget.txs.first.type == TransactionType.income
                         ? 'Conta que recebeu'
                         : 'Conta que pagou',
-                    onChanged: (v) => setState(() => account = v),
+                    onChanged: (v) => setState(() {
+                      account = v;
+                      joint = JointChoiceField.isJoint(fc, v) ?? joint;
+                    }),
                   )
                 else
                   DropdownButtonFormField<String?>(

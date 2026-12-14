@@ -15,6 +15,7 @@ import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/joint_choice.dart';
 import '../../widgets/form_fields.dart';
 import '../installments/installment_edit_screen.dart';
 
@@ -98,6 +99,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   /// O usuário escolheu um vencimento diferente: mudar a data não o altera.
   bool dueTouched = false;
   Funding? funding;
+
+  /// Minha conta (false) ou do casal (true); nulo = ainda não escolhido.
+  bool? joint;
   String? fromAccount;
   String? toAccount;
   String? projectId;
@@ -185,11 +189,15 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
         toAccount = t.destinationAccountId;
       } else {
         funding = Funding(accountId: t.accountId, cardId: t.cardId);
+        joint = JointChoiceField.isJoint(fc, t.accountId);
       }
     } else {
       final accs = fc.activeAccounts;
       if (widget.initialCardId != null) {
         funding = Funding(cardId: widget.initialCardId);
+      } else if (JointChoiceField.asks(fc)) {
+        // Com conta do casal, a pessoa escolhe sempre de onde sai.
+        funding = null;
       } else if (accs.isNotEmpty) {
         funding = Funding(accountId: accs.first.id);
       }
@@ -291,6 +299,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
           fc.data.accounts.any((a) => a.id == r.accountId)) {
         funding = Funding(accountId: r.accountId);
       }
+      // A conta sugerida já responde "minha ou do casal".
+      joint = JointChoiceField.isJoint(fc, funding?.accountId) ?? joint;
       recurring = false;
       installment = r.type == TransactionType.expense && r.installments > 1;
       if (installment) installmentsCtrl.text = '${r.installments}';
@@ -808,10 +818,29 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                 onChanged: (v) => setState(() => toAccount = v),
               ),
             ] else ...[
+              if (funding?.cardId == null)
+                JointChoiceField(
+                  fc: fc,
+                  value: joint,
+                  income: type == TransactionType.income,
+                  onChanged: (v) => setState(() {
+                    joint = v;
+                    final id = JointChoiceField.accountFor(
+                      fc,
+                      v,
+                      funding?.accountId,
+                    );
+                    funding = id == null ? null : Funding(accountId: id);
+                  }),
+                ),
               FundingDropdown(
+                key: ValueKey('funding-${funding?.key}'),
                 fc: fc,
                 value: funding,
-                onChanged: (f) => setState(() => funding = f),
+                onChanged: (f) => setState(() {
+                  funding = f;
+                  joint = JointChoiceField.isJoint(fc, f?.accountId) ?? joint;
+                }),
               ),
               HolderDropdown(
                 fc: fc,

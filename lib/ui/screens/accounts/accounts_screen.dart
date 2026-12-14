@@ -116,19 +116,37 @@ class _AccountsScreenState extends State<AccountsScreen>
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
               children: [
                 SectionCard(
-                  child: Row(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Saldo total (contas ativas)',
-                          style: context.text.bodyMedium,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Saldo total (contas ativas)',
+                              style: context.text.bodyMedium,
+                            ),
+                          ),
+                          MoneyText(
+                            fc.engine.currentBalance,
+                            colorize: true,
+                            style: context.text.titleMedium,
+                          ),
+                        ],
+                      ),
+                      // Com conta do casal: o que é meu e o que é dos dois.
+                      if (fc.jointAccounts.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _BalanceLine(
+                          key: const ValueKey('acc-balance-mine'),
+                          label: 'Minhas contas',
+                          value: fc.engine.currentBalance - fc.jointBalance,
                         ),
-                      ),
-                      MoneyText(
-                        fc.engine.currentBalance,
-                        colorize: true,
-                        style: context.text.titleMedium,
-                      ),
+                        _BalanceLine(
+                          key: const ValueKey('acc-balance-joint'),
+                          label: 'Conta do casal',
+                          value: fc.jointBalance,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -173,6 +191,7 @@ class _AccountsScreenState extends State<AccountsScreen>
                                     a.institutionCode,
                                     a.institution,
                                   ),
+                                if (a.joint) 'Conta do casal',
                                 if (!a.active) 'Inativa',
                               ].join(' · '),
                             ),
@@ -191,6 +210,20 @@ class _AccountsScreenState extends State<AccountsScreen>
             ),
     );
   }
+}
+
+class _BalanceLine extends StatelessWidget {
+  final String label;
+  final Money value;
+  const _BalanceLine({super.key, required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: Text(label, style: context.text.bodySmall)),
+      MoneyText(value, colorize: true, style: context.text.bodyMedium),
+    ],
+  );
 }
 
 /// Contas no padrão de grade de Faturas: ordenável, com saldo total.
@@ -521,6 +554,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
   late bool active = widget.account?.active ?? true;
   late int color = widget.account?.color ?? palette.first;
   late List<Dependent> dependents = widget.account?.dependents ?? const [];
+  late bool joint = widget.account?.joint ?? false;
 
   @override
   Widget build(BuildContext context) {
@@ -627,6 +661,18 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               onChanged: (v) => setState(() => dependents = v),
             ),
             SwitchListTile(
+              key: const ValueKey('acc-joint'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Conta compartilhada do casal'),
+              subtitle: const Text(
+                'O dinheiro é dos dois. Ao lançar, o app pergunta se debita '
+                '(ou credita) a sua conta ou a do casal, e o saldo dela '
+                'aparece à parte do seu.',
+              ),
+              value: joint,
+              onChanged: (v) => setState(() => joint = v),
+            ),
+            SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Conta ativa'),
               subtitle: const Text('Contas inativas não somam no saldo atual'),
@@ -650,6 +696,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                       active: active,
                       color: color,
                       dependents: dependents,
+                      joint: joint,
                     );
                 final ok = await runAction(
                   context,
