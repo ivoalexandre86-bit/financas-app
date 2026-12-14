@@ -7,6 +7,7 @@
 
 const { types } = require('pg');
 const { allocate, checkPercentages, toObject } = require('./allocation');
+const { jointAccountsState } = require('./accounts');
 
 // Colunas `date` como texto (AAAA-MM-DD), sem conversão de fuso.
 types.setTypeParser(1082, (v) => v);
@@ -223,7 +224,8 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
       }));
     const active = mine.filter((m) => m.status === 'active');
     const ids = active.map((m) => m.group_id);
-    const out = { userId: me, invites, groups: [] };
+    // Contas do casal: calculadas mesmo para quem não tem grupos.
+    const out = { userId: me, invites, groups: [], ...(await jointAccountsState(pool, me)) };
     if (!ids.length) return res.json(out);
 
     const q = (sql) => pool.query(sql, [ids]).then((r) => r.rows);
