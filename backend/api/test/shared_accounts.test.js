@@ -165,6 +165,8 @@ test('API da conta do casal', { skip: !url && 'TEST_DATABASE_URL não definido' 
       { type: 'income', amount: 0, date: '2026-12-01', description: 'a' },
       { type: 'income', amount: 1.5, date: '2026-12-01', description: 'a' },
       { type: 'income', amount: 1, date: '01/12/2026', description: 'a' },
+      { type: 'income', amount: 1, date: '2026-02-30', description: 'a' },
+      { type: 'income', amount: 1, date: '0000-01-01', description: 'a' },
       { type: 'income', amount: 1, date: '2026-12-01', description: '' },
       { type: 'income', amount: 1, date: '2026-12-01', description: 'a', status: 'paid' },
     ]) {

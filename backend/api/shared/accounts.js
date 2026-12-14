@@ -126,7 +126,11 @@ function mountJointAccounts(app, { pool, authed, wrap, HttpError }) {
     return n;
   };
   const date = (v, field = 'a data') => {
-    if (!DATE_RE.test(String(v ?? '')) || isNaN(Date.parse(v))) throw bad(`Informe ${field}`);
+    const s = String(v ?? '');
+    // Só datas que existem (31/02 e o ano 0 o Postgres recusa: seria erro 500).
+    const ok = DATE_RE.test(s) && Number(s.slice(0, 4)) >= 1 &&
+      !isNaN(Date.parse(s)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+    if (!ok) throw bad(`Informe ${field}`);
     return String(v);
   };
   const optDate = (v) => (v == null || v === '' ? null : date(v, 'uma data de vencimento válida'));
