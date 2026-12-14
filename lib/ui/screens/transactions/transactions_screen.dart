@@ -29,6 +29,7 @@ import '../../widgets/entry_origin.dart';
 import '../../widgets/filters_panel.dart';
 import '../../widgets/header_actions.dart';
 import '../../widgets/invoice_tile.dart';
+import '../../widgets/kpi_tiles.dart';
 import '../../widgets/remembered_filters.dart';
 import '../../widgets/settle_dialog.dart';
 import '../../widgets/tx_grid.dart';
@@ -381,6 +382,8 @@ class _TransactionsScreenState extends State<TransactionsScreen>
   @override
   void initState() {
     super.initState();
+    // Movimentações abre na tabela, como a Projeção (a escolha salva vale).
+    if (widget.embedded) view = _TxView.grid;
     final requests = widget.originRequest;
     if (requests == null) return;
     if (requests.value case final initial?) {
@@ -1096,6 +1099,13 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               ),
           ],
         ),
+      if (view == _TxView.grid)
+        IconButton(
+          key: const ValueKey('tx-columns'),
+          tooltip: 'Colunas da tabela',
+          icon: const Icon(Icons.view_column_outlined),
+          onPressed: () => _configureColumns(fc),
+        ),
       FilterButton(
         keyPrefix: 'tx',
         active: hiddenFilters,
@@ -1322,40 +1332,27 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           ),
           _activeFilters(context, fc),
           Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: _MovementKpis(
+              income: inc,
+              incomeOpen: incOpen,
+              expenses: exp,
+              expensesOpen: expOpen,
+              budget: widget.embedded,
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                // Celular: os totais quebram linha em vez de estourar.
-                Expanded(
-                  child: Wrap(
-                    spacing: 16,
-                    runSpacing: 4,
-                    children: [
-                      _Total(
-                        widget.embedded ? 'Receitas do orçamento' : 'Receitas',
-                        inc,
-                        context.fin.positive,
-                        incOpen,
-                      ),
-                      _Total(
-                        widget.embedded ? 'Despesas do orçamento' : 'Despesas',
-                        exp,
-                        context.fin.negative,
-                        expOpen,
-                      ),
-                    ],
-                  ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                '${items.length} ${items.length == 1 ? 'item' : 'itens'}'
+                '${filtered ? ' no recorte' : ''}',
+                key: const ValueKey('tx-item-count'),
+                style: context.text.labelMedium?.copyWith(
+                  color: context.fin.subtle,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  '${items.length} ${items.length == 1 ? 'item' : 'itens'}'
-                  '${filtered ? ' no recorte' : ''}',
-                  key: const ValueKey('tx-item-count'),
-                  style: context.text.labelMedium?.copyWith(
-                    color: context.fin.subtle,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           if (widget.embedded)
@@ -3254,29 +3251,73 @@ class _SelectionBar extends StatelessWidget {
   }
 }
 
-class _Total extends StatelessWidget {
-  final String label;
-  final Money value;
-  final Color color;
-  final Money open;
-  const _Total(this.label, this.value, this.color, this.open);
+/// Indicadores do período no padrão da Projeção.
+class _MovementKpis extends StatelessWidget {
+  final Money income;
+  final Money incomeOpen;
+  final Money expenses;
+  final Money expensesOpen;
+  final bool budget;
+  const _MovementKpis({
+    required this.income,
+    required this.incomeOpen,
+    required this.expenses,
+    required this.expensesOpen,
+    required this.budget,
+  });
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        label,
-        style: context.text.labelSmall?.copyWith(color: context.fin.subtle),
-      ),
-      MoneyText(value, style: context.text.titleSmall?.copyWith(color: color)),
-      Text(
-        open.isZero ? 'Tudo concluído' : 'Em aberto ${open.format()}',
-        style: context.text.labelSmall?.copyWith(
-          color: open.isZero ? context.fin.subtle : context.fin.warning,
+  Widget build(BuildContext context) {
+    final net = income - expenses;
+    final open = incomeOpen - expensesOpen;
+    String openText(Money v, String done) =>
+        v.isZero ? done : 'em aberto ${v.format()}';
+    return KpiRow(
+      tiles: [
+        KpiTile(
+          key: const ValueKey('tx-kpi-income'),
+          label: budget ? 'Receitas do orçamento' : 'Receitas',
+          value: income,
+          detail: openText(incomeOpen, 'Tudo recebido'),
+          detailColor: incomeOpen.isZero ? null : context.fin.warning,
+          icon: Icons.south_west,
+          color: context.fin.income,
         ),
-      ),
-    ],
-  );
+        KpiTile(
+          key: const ValueKey('tx-kpi-expenses'),
+          label: budget ? 'Despesas do orçamento' : 'Despesas',
+          value: expenses,
+          detail: openText(expensesOpen, 'Tudo pago'),
+          detailColor: expensesOpen.isZero ? null : context.fin.warning,
+          icon: Icons.north_east,
+          color: context.fin.expense,
+        ),
+        KpiTile(
+          key: const ValueKey('tx-kpi-net'),
+          label: 'Resultado',
+          value: net,
+          colorize: true,
+          detail: net.isNegative
+              ? 'Gastou mais do que entrou'
+              : 'Sobrou no período',
+          detailColor: net.isNegative ? context.fin.negative : null,
+          icon: Icons.balance,
+          color: net.isNegative ? context.fin.negative : context.colors.primary,
+          highlight: net.isNegative,
+        ),
+        KpiTile(
+          key: const ValueKey('tx-kpi-open'),
+          label: 'Saldo em aberto',
+          value: open,
+          colorize: true,
+          detail:
+              'a pagar ${expensesOpen.format()} · a receber ${incomeOpen.format()}',
+          icon: Icons.schedule,
+          color: open.isNegative ? context.fin.warning : context.fin.positive,
+        ),
+      ],
+    );
+  }
 }
 
 /// Campos do painel de filtros da lista de transações.
@@ -3347,7 +3388,7 @@ List<Widget> txFilterFields(
           options: [
             (
               key: 'open',
-              label: 'Em aberto',
+              label: 'Saldo em aberto',
               color: null,
               selected: _isOpenFilter(f.statuses),
               onTap: () => set(
