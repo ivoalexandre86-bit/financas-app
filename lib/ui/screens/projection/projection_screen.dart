@@ -282,8 +282,14 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     final shownView = couple ? view : BalanceView.all;
     final viewFilter = shownView.applyTo(
       filter,
-      personal: {for (final a in fc.personalAccounts) a.id},
-      joint: {for (final a in fc.jointAccounts) a.id},
+      personal: {
+        for (final a in fc.data.accounts)
+          if (!a.joint) a.id,
+      },
+      joint: {
+        for (final a in fc.data.accounts)
+          if (a.joint) a.id,
+      },
       cards: {for (final c in fc.data.cards) c.id},
     );
     _viewFilter = viewFilter;

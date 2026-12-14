@@ -262,6 +262,47 @@ void main() {
       expect(w.calls.last, 'delete:m');
     });
 
+    test('cancelar tira da conta do casal; categoria não é apagada', () async {
+      final t = fc.data.transactions.singleWhere((t) => t.id == 'sha_tx_a');
+      await fc.saveInline(t.copyWith(status: TransactionStatus.pending));
+      expect(w.bodies.last.containsKey('category'), isFalse);
+      await fc.setStatusInline(t, TransactionStatus.cancelled);
+      expect(w.calls.last, 'delete:a');
+    });
+
+    test('recorrência e parcelas não usam a conta do casal', () async {
+      await expectLater(
+        fc.createRule(
+          RecurringRule(
+            id: 'r1',
+            type: TransactionType.expense,
+            amount: const Money(200000),
+            description: 'Aluguel',
+            frequency: RecurrenceFrequency.monthly,
+            startDate: DateTime(2026, 12, 5),
+            accountId: 'sha_j1',
+          ),
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        fc.saveTransaction(
+          FinTransaction(
+            id: 'tx_occ',
+            type: TransactionType.expense,
+            amount: const Money(200000),
+            description: 'Aluguel',
+            date: DateTime(2026, 12, 5),
+            accountId: 'sha_j1',
+            recurringId: 'r0',
+            occurrenceDate: DateTime(2026, 12, 5),
+          ),
+        ),
+        throwsArgumentError,
+      );
+      expect(w.calls, isEmpty);
+      expect((await fc.repo.load()).recurringRules, isEmpty);
+    });
     test('editar a conta do casal vai para o servidor', () async {
       final a = fc.data.accounts.singleWhere((a) => a.id == 'sha_j1');
       await fc.saveAccount(a.copyWith(name: 'Nossa casa'));

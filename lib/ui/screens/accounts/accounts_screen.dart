@@ -722,13 +722,16 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
               ),
               const SizedBox(height: 8),
             ],
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Conta ativa'),
-              subtitle: const Text('Contas inativas não somam no saldo atual'),
-              value: active,
-              onChanged: (v) => setState(() => active = v),
-            ),
+            if (!server || (fc.jointAccountOf(a!.id)?.isOwner ?? false))
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Conta ativa'),
+                subtitle: const Text(
+                  'Contas inativas não somam no saldo atual',
+                ),
+                value: active,
+                onChanged: (v) => setState(() => active = v),
+              ),
             const SizedBox(height: 16),
             FilledButton(
               style: FilledButton.styleFrom(

@@ -503,6 +503,15 @@ class FinanceController extends ChangeNotifier {
                   JointOverlay.isAccount(old.destinationAccountId))) {
             return true;
           }
+        case Coll.recurringTransactions || Coll.installmentGroups:
+          final j = op.json;
+          if (j != null &&
+              (JointOverlay.isAccount(j['accountId'] as String?) ||
+                  JointOverlay.isAccount(
+                    j['destinationAccountId'] as String?,
+                  ))) {
+            return true;
+          }
         case Coll.invoicePayments:
           final j = op.json;
           if (j != null && JointOverlay.isAccount(j['accountId'] as String?)) {
@@ -540,8 +549,14 @@ class FinanceController extends ChangeNotifier {
     final before = <Future<void> Function()>[];
     final after = <Future<void> Function()>[];
 
+    const seriesMsg =
+        'Recorrências e parcelamentos ainda não podem usar a conta do casal: '
+        'lance cada vez à parte';
     for (final op in ops) {
       switch (op.coll) {
+        case Coll.recurringTransactions || Coll.installmentGroups
+            when op.json != null:
+          throw ArgumentError(seriesMsg);
         case Coll.accounts when JointOverlay.isAccount(op.id):
           final j = op.json;
           if (j == null) {
@@ -568,13 +583,19 @@ class FinanceController extends ChangeNotifier {
             if (JointOverlay.isTx(op.id)) {
               before.add(() => w.deleteJointEntry(JointOverlay.entryId(op.id)));
             } else {
+              // Apaga o espelho antes: se falhar, a transferência continua.
+              if (old != null) before.add(() => _syncTransferMirror(null, old));
               local.add(op);
-              if (old != null) after.add(() => _syncTransferMirror(null, old));
             }
             continue;
           }
           final t = FinTransaction.fromJson(j);
           final toJoint = !t.isTransfer && JointOverlay.isAccount(t.accountId);
+          if (toJoint &&
+              (t.recurringId != null || t.installmentGroupId != null)) {
+            throw ArgumentError(seriesMsg);
+          }
+          final cancelled = t.status == TransactionStatus.cancelled;
           if (t.isTransfer &&
               JointOverlay.isAccount(t.accountId) &&
               JointOverlay.isAccount(t.destinationAccountId)) {
@@ -589,10 +610,15 @@ class FinanceController extends ChangeNotifier {
                 'Para transferir, lance a transferência a partir da sua conta',
               );
             }
-            if (toJoint && t.accountId == old?.accountId) {
-              before.add(
-                () => w.updateJointEntry(entry, JointOverlay.body(t, data)),
-              );
+            if (toJoint && cancelled) {
+              // Cancelado na conta do casal: sai de lá.
+              before.add(() => w.deleteJointEntry(entry));
+            } else if (toJoint && t.accountId == old?.accountId) {
+              final body = JointOverlay.body(t, data);
+              // Categoria que não mudou não é reenviada (a do parceiro pode
+              // não existir no meu orçamento).
+              if (t.categoryId == old?.categoryId) body.remove('category');
+              before.add(() => w.updateJointEntry(entry, body));
             } else if (toJoint) {
               before.add(() async {
                 await w.addJointEntry(
@@ -611,7 +637,11 @@ class FinanceController extends ChangeNotifier {
               local.add(_putTx(mine));
               before.add(() => w.deleteJointEntry(entry));
             }
+          } else if (toJoint && cancelled) {
+            if (old != null) local.add(WriteOp.delete(Coll.transactions, t.id));
           } else if (toJoint) {
+            // Cada lançamento sai do meu banco logo que entra no servidor
+            // (numa falha no meio de um lote, nada conta em dobro).
             before.add(
               () => w
                   .addJointEntry(
@@ -622,21 +652,30 @@ class FinanceController extends ChangeNotifier {
                       sourceKey: JointOverlay.newKey(t.id),
                     ),
                   )
-                  .then((_) {}),
+                  .then((_) async {
+                    if (old != null) {
+                      await repo.write([
+                        WriteOp.delete(Coll.transactions, t.id),
+                      ]);
+                    }
+                  }),
             );
-            if (old != null) local.add(WriteOp.delete(Coll.transactions, t.id));
           } else {
             local.add(op);
             after.add(() => _syncTransferMirror(t, old));
           }
         case Coll.invoicePayments:
-          local.add(op);
           final j = op.json;
           final p = j == null ? null : InvoicePayment.fromJson(j);
           final old = payById[op.id];
-          after.add(
-            () => _syncInvoicePaymentMirror(op.id, p ?? old, p != null),
-          );
+          if (p == null) {
+            // Apaga o espelho antes: se falhar, o pagamento continua.
+            before.add(() => _syncInvoicePaymentMirror(op.id, old, false));
+            local.add(op);
+          } else {
+            local.add(op);
+            after.add(() => _syncInvoicePaymentMirror(op.id, p, true));
+          }
         default:
           local.add(op);
       }
