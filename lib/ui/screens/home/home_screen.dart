@@ -222,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       title: 'Comece cadastrando uma conta',
                       message: 'Seus saldos e projeções são calculados a partir das contas e lançamentos.',
                       actionLabel: 'Ir para Contas',
-                      onAction: () => AppShell.goTo(context, 'accounts'),
+                      onAction: () => AppShell.goTo(context, 'wallet-manage'),
                     ),
                   ),
                 ),

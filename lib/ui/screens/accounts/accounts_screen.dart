@@ -32,15 +32,37 @@ IconData accountIcon(AccountType t) => switch (t) {
   AccountType.investment => Icons.trending_up,
 };
 
-class AccountsScreen extends StatefulWidget {
+class AccountsScreen extends StatelessWidget {
   const AccountsScreen({super.key});
 
   @override
-  State<AccountsScreen> createState() => _AccountsScreenState();
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: ShellMenuButton.maybe(context),
+      title: const Text('Contas'),
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      isExtended: !isPhone(context),
+      heroTag: 'fab-acc',
+      onPressed: () => push(context, const AccountFormScreen()),
+      icon: const Icon(Icons.add),
+      label: const Text('Nova conta'),
+    ),
+    body: const AccountsPane(),
+  );
 }
 
-class _AccountsScreenState extends State<AccountsScreen>
-    with RememberedFilters {
+/// Corpo da lista de contas (toolbar de visão/filtro, saldo e lista/grade),
+/// sem Scaffold, para a tela própria e para a aba Contas de "Contas e
+/// cartões".
+class AccountsPane extends StatefulWidget {
+  const AccountsPane({super.key});
+
+  @override
+  State<AccountsPane> createState() => _AccountsPaneState();
+}
+
+class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
   ViewMode view = ViewMode.cards;
   ActiveFilter situation = ActiveFilter.active;
 
@@ -71,145 +93,147 @@ class _AccountsScreenState extends State<AccountsScreen>
             ? a.name.compareTo(b.name)
             : (a.active ? -1 : 1),
       );
-    return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Contas'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'accounts',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-          FilterButton(
-            keyPrefix: 'accounts',
-            active: situation.count,
-            panel: FilterPanel(
-              keyPrefix: 'accounts',
-              active: situation.count,
-              onClear: () => setFilters(() => situation = ActiveFilter.active),
-              fields: (_) => [
-                ActiveFilterField(
-                  keyName: 'accounts-situation',
-                  value: situation,
-                  onChanged: (v) => setFilters(() => situation = v),
+    if (all.isEmpty) {
+      return EmptyState(
+        icon: Icons.account_balance_outlined,
+        title: 'Nenhuma conta cadastrada',
+        message: 'Cadastre suas contas para acompanhar saldos.',
+        actionLabel: 'Nova conta',
+        onAction: () => push(context, const AccountFormScreen()),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              ViewModeToggle(
+                keyPrefix: 'accounts',
+                mode: view,
+                onChanged: (v) => setFilters(() => view = v),
+              ),
+              FilterButton(
+                keyPrefix: 'accounts',
+                active: situation.count,
+                panel: FilterPanel(
+                  keyPrefix: 'accounts',
+                  active: situation.count,
+                  onClear: () =>
+                      setFilters(() => situation = ActiveFilter.active),
+                  fields: (_) => [
+                    ActiveFilterField(
+                      keyName: 'accounts-situation',
+                      value: situation,
+                      onChanged: (v) => setFilters(() => situation = v),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        isExtended: !isPhone(context),
-        heroTag: 'fab-acc',
-        onPressed: () => push(context, const AccountFormScreen()),
-        icon: const Icon(Icons.add),
-        label: const Text('Nova conta'),
-      ),
-      body: all.isEmpty
-          ? EmptyState(
-              icon: Icons.account_balance_outlined,
-              title: 'Nenhuma conta cadastrada',
-              message: 'Cadastre suas contas para acompanhar saldos.',
-              actionLabel: 'Nova conta',
-              onAction: () => push(context, const AccountFormScreen()),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              children: [
-                SectionCard(
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Saldo total (contas ativas)',
-                              style: context.text.bodyMedium,
-                            ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            children: [
+              SectionCard(
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Saldo total (contas ativas)',
+                            style: context.text.bodyMedium,
                           ),
-                          MoneyText(
-                            fc.engine.currentBalance,
-                            colorize: true,
-                            style: context.text.titleMedium,
-                          ),
-                        ],
-                      ),
-                      // Com conta do casal: o que é meu e o que é dos dois.
-                      if (fc.jointAccounts.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        _BalanceLine(
-                          key: const ValueKey('acc-balance-mine'),
-                          label: 'Minhas contas',
-                          value: fc.engine.currentBalance - fc.jointBalance,
                         ),
-                        _BalanceLine(
-                          key: const ValueKey('acc-balance-joint'),
-                          label: 'Conta do casal',
-                          value: fc.jointBalance,
+                        MoneyText(
+                          fc.engine.currentBalance,
+                          colorize: true,
+                          style: context.text.titleMedium,
                         ),
                       ],
+                    ),
+                    // Com conta do casal: o que é meu e o que é dos dois.
+                    if (fc.jointAccounts.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      _BalanceLine(
+                        key: const ValueKey('acc-balance-mine'),
+                        label: 'Minhas contas',
+                        value: fc.engine.currentBalance - fc.jointBalance,
+                      ),
+                      _BalanceLine(
+                        key: const ValueKey('acc-balance-joint'),
+                        label: 'Conta do casal',
+                        value: fc.jointBalance,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (accounts.isEmpty)
+                EmptyState(
+                  icon: Icons.filter_alt_outlined,
+                  title: situation == ActiveFilter.inactive
+                      ? 'Nenhuma conta inativa'
+                      : 'Nenhuma conta ativa',
+                  actionLabel: 'Mostrar todas',
+                  onAction: () =>
+                      setFilters(() => situation = ActiveFilter.all),
+                )
+              else if (view == ViewMode.grid)
+                AccountsGrid(accounts: accounts)
+              else
+                Card(
+                  child: Column(
+                    children: [
+                      for (final a in accounts)
+                        ListTile(
+                          onTap: () => push(
+                            context,
+                            AccountDetailsScreen(accountId: a.id),
+                          ),
+                          leading: CircleAvatar(
+                            backgroundColor: Color(a.color)
+                                .withValues(alpha: 0.12),
+                            child: Icon(
+                              accountIcon(a.type),
+                              color: Color(a.color),
+                            ),
+                          ),
+                          title: Text(a.name),
+                          subtitle: Text(
+                            [
+                              a.type.label,
+                              if (a.institution.isNotEmpty ||
+                                  a.institutionCode.isNotEmpty)
+                                institutionLabel(
+                                  a.institutionCode,
+                                  a.institution,
+                                ),
+                              if (a.joint) 'Conta do casal',
+                              if (!a.active) 'Inativa',
+                            ].join(' · '),
+                          ),
+                          trailing: MoneyText(
+                            fc.engine.accountBalance(a.id),
+                            colorize: true,
+                            style: context.text.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                if (accounts.isEmpty)
-                  EmptyState(
-                    icon: Icons.filter_alt_outlined,
-                    title: situation == ActiveFilter.inactive
-                        ? 'Nenhuma conta inativa'
-                        : 'Nenhuma conta ativa',
-                    actionLabel: 'Mostrar todas',
-                    onAction: () =>
-                        setFilters(() => situation = ActiveFilter.all),
-                  )
-                else if (view == ViewMode.grid)
-                  AccountsGrid(accounts: accounts)
-                else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final a in accounts)
-                          ListTile(
-                            onTap: () => push(
-                              context,
-                              AccountDetailsScreen(accountId: a.id),
-                            ),
-                            leading: CircleAvatar(
-                              backgroundColor: Color(a.color)
-                                  .withValues(alpha: 0.12),
-                              child: Icon(
-                                accountIcon(a.type),
-                                color: Color(a.color),
-                              ),
-                            ),
-                            title: Text(a.name),
-                            subtitle: Text(
-                              [
-                                a.type.label,
-                                if (a.institution.isNotEmpty ||
-                                    a.institutionCode.isNotEmpty)
-                                  institutionLabel(
-                                    a.institutionCode,
-                                    a.institution,
-                                  ),
-                                if (a.joint) 'Conta do casal',
-                                if (!a.active) 'Inativa',
-                              ].join(' · '),
-                            ),
-                            trailing: MoneyText(
-                              fc.engine.accountBalance(a.id),
-                              colorize: true,
-                              style: context.text.bodyLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -685,7 +709,7 @@ class _AccountFormScreenState extends State<AccountFormScreen> {
                 onChanged: (v) => setState(() => dependents = v),
               ),
             if (server && sc != null)
-              _JointPartnerSection(fc: fc, sc: sc, accountId: a!.id)
+              JointPartnerSection(fc: fc, sc: sc, accountId: a!.id)
             else
               SwitchListTile(
                 key: const ValueKey('acc-joint'),
@@ -911,22 +935,24 @@ Future<void> showAdjustBalanceDialog(BuildContext context, Account a) async {
   );
 }
 
-/// Quem divide a conta do casal: convidar, remover ou sair.
-class _JointPartnerSection extends StatefulWidget {
+/// Quem divide a conta do casal: convidar, remover ou sair. Reutilizada no
+/// formulário da conta e na aba Compartilhados de "Contas e cartões".
+class JointPartnerSection extends StatefulWidget {
   final FinanceController fc;
   final SharedController sc;
   final String accountId;
-  const _JointPartnerSection({
+  const JointPartnerSection({
+    super.key,
     required this.fc,
     required this.sc,
     required this.accountId,
   });
 
   @override
-  State<_JointPartnerSection> createState() => _JointPartnerSectionState();
+  State<JointPartnerSection> createState() => _JointPartnerSectionState();
 }
 
-class _JointPartnerSectionState extends State<_JointPartnerSection> {
+class _JointPartnerSectionState extends State<JointPartnerSection> {
   final email = TextEditingController();
 
   @override

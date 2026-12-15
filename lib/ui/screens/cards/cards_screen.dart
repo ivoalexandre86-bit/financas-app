@@ -23,14 +23,37 @@ import 'card_details_screen.dart';
 import 'card_shared_groups.dart';
 import '../../app_shell.dart';
 
-class CardsScreen extends StatefulWidget {
+class CardsScreen extends StatelessWidget {
   const CardsScreen({super.key});
 
   @override
-  State<CardsScreen> createState() => _CardsScreenState();
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: ShellMenuButton.maybe(context),
+      title: const Text('Cartões de crédito'),
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      isExtended: !isPhone(context),
+      heroTag: 'fab-card',
+      onPressed: () => push(context, const CardFormScreen()),
+      icon: const Icon(Icons.add),
+      label: const Text('Novo cartão'),
+    ),
+    body: const CardsPane(),
+  );
 }
 
-class _CardsScreenState extends State<CardsScreen> with RememberedFilters {
+/// Corpo da lista de cartões (toolbar de visão/filtro, cartões e seção de
+/// cartões compartilhados), sem Scaffold, para a tela própria e para a aba
+/// Cartões de "Contas e cartões".
+class CardsPane extends StatefulWidget {
+  const CardsPane({super.key});
+
+  @override
+  State<CardsPane> createState() => _CardsPaneState();
+}
+
+class _CardsPaneState extends State<CardsPane> with RememberedFilters {
   ViewMode view = ViewMode.cards;
   ActiveFilter situation = ActiveFilter.active;
 
@@ -63,83 +86,97 @@ class _CardsScreenState extends State<CardsScreen> with RememberedFilters {
       );
     // Cartões de outras pessoas nos meus grupos (ex.: o cartão casa).
     final shared = sharedGroupCardsOf(context);
-    return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Cartões de crédito'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'cards',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-          FilterButton(
-            keyPrefix: 'cards',
-            active: situation.count,
-            panel: FilterPanel(
-              keyPrefix: 'cards',
-              active: situation.count,
-              onClear: () => setFilters(() => situation = ActiveFilter.active),
-              fields: (_) => [
-                ActiveFilterField(
-                  keyName: 'cards-situation',
-                  value: situation,
-                  onChanged: (v) => setFilters(() => situation = v),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        isExtended: !isPhone(context),
-        heroTag: 'fab-card',
-        onPressed: () => push(context, const CardFormScreen()),
-        icon: const Icon(Icons.add),
-        label: const Text('Novo cartão'),
-      ),
-      body: shared.isNotEmpty
-          ? ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              children: [
-                if (view == ViewMode.grid && cards.isNotEmpty)
-                  CardsGrid(cards: cards)
-                else
-                  for (final c in cards) ...[
-                    CreditCardVisual(card: c),
-                    const SizedBox(height: 12),
+    if (all.isEmpty && shared.isEmpty) {
+      return EmptyState(
+        icon: Icons.credit_card,
+        title: 'Nenhum cartão cadastrado',
+        message:
+            'Cadastre seus cartões para controlar faturas, limites e parcelas.',
+        actionLabel: 'Novo cartão',
+        onAction: () => push(context, const CardFormScreen()),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              ViewModeToggle(
+                keyPrefix: 'cards',
+                mode: view,
+                onChanged: (v) => setFilters(() => view = v),
+              ),
+              FilterButton(
+                keyPrefix: 'cards',
+                active: situation.count,
+                panel: FilterPanel(
+                  keyPrefix: 'cards',
+                  active: situation.count,
+                  onClear: () =>
+                      setFilters(() => situation = ActiveFilter.active),
+                  fields: (_) => [
+                    ActiveFilterField(
+                      keyName: 'cards-situation',
+                      value: situation,
+                      onChanged: (v) => setFilters(() => situation = v),
+                    ),
                   ],
-                SharedGroupCardsSection(entries: shared),
-              ],
-            )
-          : all.isEmpty
-          ? EmptyState(
-              icon: Icons.credit_card,
-              title: 'Nenhum cartão cadastrado',
-              message: 'Cadastre seus cartões para controlar faturas, limites e parcelas.',
-              actionLabel: 'Novo cartão',
-              onAction: () => push(context, const CardFormScreen()),
-            )
-          : cards.isEmpty
-          ? EmptyState(
-              icon: Icons.filter_alt_outlined,
-              title: situation == ActiveFilter.inactive
-                  ? 'Nenhum cartão inativo'
-                  : 'Nenhum cartão ativo',
-              actionLabel: 'Mostrar todos',
-              onAction: () => setFilters(() => situation = ActiveFilter.all),
-            )
-          : view == ViewMode.grid
-          ? ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              children: [CardsGrid(cards: cards)],
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              itemCount: cards.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, i) => CreditCardVisual(card: cards[i]),
-            ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _content(context, fc, cards, all, shared)),
+      ],
+    );
+  }
+
+  Widget _content(
+    BuildContext context,
+    FinanceController fc,
+    List<CreditCard> cards,
+    List<CreditCard> all,
+    List<SharedGroupCardEntry> shared,
+  ) {
+    if (shared.isNotEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        children: [
+          if (view == ViewMode.grid && cards.isNotEmpty)
+            CardsGrid(cards: cards)
+          else
+            for (final c in cards) ...[
+              CreditCardVisual(card: c),
+              const SizedBox(height: 12),
+            ],
+          SharedGroupCardsSection(entries: shared),
+        ],
+      );
+    }
+    if (cards.isEmpty) {
+      return EmptyState(
+        icon: Icons.filter_alt_outlined,
+        title: situation == ActiveFilter.inactive
+            ? 'Nenhum cartão inativo'
+            : 'Nenhum cartão ativo',
+        actionLabel: 'Mostrar todos',
+        onAction: () => setFilters(() => situation = ActiveFilter.all),
+      );
+    }
+    if (view == ViewMode.grid) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        children: [CardsGrid(cards: cards)],
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      itemCount: cards.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, i) => CreditCardVisual(card: cards[i]),
     );
   }
 }
