@@ -93,7 +93,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('menu-move-invoices')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Contas e cartões').last);
+    await tester.tap(find.text('Carteira').last);
     await tester.pumpAndSettle();
     var s = saved(fc);
     expect(s[0].items, isNot(contains('invoices')));
@@ -150,7 +150,7 @@ void main() {
     );
     expect(up.onPressed, isNull);
 
-    // Última de Lançamentos desce para o topo de Contas e cartões.
+    // Última de Lançamentos desce para o topo de Carteira.
     final lastId = saved(fc)[0].items.last;
     await tester.tap(find.byKey(ValueKey('menu-item-down-$lastId')));
     await tester.pumpAndSettle();
@@ -223,8 +223,7 @@ void main() {
       ], label: 'Planejar'),
       const MenuSection('entries', [
         'transactions',
-        'accounts',
-        'cards',
+        'wallet-manage',
         'networth',
         'fgts',
       ]),

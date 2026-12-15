@@ -70,8 +70,7 @@ void main() {
     for (final id in [
       'transactions',
       'invoices',
-      'cards',
-      'accounts',
+      'wallet-manage',
       'projection',
       'calendar',
       'recurring',
@@ -91,5 +90,19 @@ void main() {
     expect(find.byType(SideMenu), findsOneWidget);
     expect(find.byKey(const ValueKey('shell-menu-button')), findsNothing);
     expect(find.text('Nova transação'), findsOneWidget);
+  });
+
+  testWidgets('início vazio: "Ir para Contas" abre Contas e cartões', (
+    tester,
+  ) async {
+    await pumpShell(tester, const Size(1200, 1000));
+    expect(find.text('Comece cadastrando uma conta'), findsOneWidget);
+    await tester.ensureVisible(find.text('Ir para Contas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ir para Contas'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(Tab, 'Contas'), findsOneWidget);
+    expect(find.widgetWithText(Tab, 'Compartilhados'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

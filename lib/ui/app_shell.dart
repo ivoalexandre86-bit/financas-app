@@ -13,7 +13,7 @@ import 'branding.dart';
 import 'menu_layout.dart';
 import 'theme.dart';
 import 'widgets/appearance_picker.dart';
-import 'screens/accounts/accounts_screen.dart';
+import 'screens/wallet/wallet_screen.dart';
 import 'screens/admin/business_screen.dart';
 import 'screens/admin/suggestions_admin_screen.dart';
 import 'screens/suggestions/suggestions_screen.dart';
@@ -23,7 +23,6 @@ import 'screens/calculator/calculator_screen.dart';
 import 'screens/calculators/calculators_screen.dart';
 import 'screens/debts/debts_screen.dart';
 import 'screens/calendar/calendar_screen.dart';
-import 'screens/cards/cards_screen.dart';
 import 'screens/cards/invoices_screen.dart';
 import 'screens/categories/categories_screen.dart';
 import 'screens/dashboards/dashboards_screen.dart';
@@ -363,27 +362,21 @@ const menuGroups = <MenuGroup>[
       OpenFinanceScreen(),
     ),
   ]),
-  MenuGroup(
-    'wallet',
-    Icons.account_balance_wallet_outlined,
-    'Contas e cartões',
-    [
-      MenuDest(
-        'accounts',
-        Icons.account_balance_outlined,
-        'Contas',
-        AccountsScreen(),
-      ),
-      MenuDest('cards', Icons.credit_card, 'Cartões', CardsScreen()),
-      MenuDest(
-        'networth',
-        Icons.account_balance_wallet_outlined,
-        'Patrimônio',
-        NetWorthScreen(),
-      ),
-      MenuDest('fgts', Icons.work_history_outlined, 'FGTS', FgtsScreen()),
-    ],
-  ),
+  MenuGroup('wallet', Icons.account_balance_wallet_outlined, 'Carteira', [
+    MenuDest(
+      'wallet-manage',
+      Icons.account_balance_wallet_outlined,
+      'Contas e cartões',
+      WalletScreen(),
+    ),
+    MenuDest(
+      'networth',
+      Icons.account_balance_wallet_outlined,
+      'Patrimônio',
+      NetWorthScreen(),
+    ),
+    MenuDest('fgts', Icons.work_history_outlined, 'FGTS', FgtsScreen()),
+  ]),
   MenuGroup('planning', Icons.insights_outlined, 'Planejamento', [
     MenuDest(
       'projection',

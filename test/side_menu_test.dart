@@ -48,7 +48,7 @@ void main() {
     final picked = await pumpMenu(tester, expanded: true);
     for (final s in [
       'Lançamentos',
-      'Contas e cartões',
+      'Carteira',
       'Planejamento',
       'Configurações',
     ]) {
