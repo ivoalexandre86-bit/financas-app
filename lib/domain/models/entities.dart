@@ -1440,6 +1440,11 @@ class AppSettings {
   /// fatura (padrão) ou mostra as compras individualmente.
   final bool groupCardInvoices;
 
+  /// Nomear a fatura pelo mês do **vencimento** (como no extrato do banco)
+  /// em vez do mês de **fechamento** (padrão). Só muda o rótulo exibido: a
+  /// fatura continua identificada internamente pelo mês de fechamento.
+  final bool invoiceByDueMonth;
+
   /// Colunas da grade de transações (ordem, visibilidade e largura), no
   /// formato JSON de `GridColumnsConfig`. Nulo = padrão.
   final List<Object?>? txGridColumns;
@@ -1534,6 +1539,7 @@ class AppSettings {
     this.cardExpenseBasis = CardExpenseBasis.invoiceDue,
     this.isSampleData = false,
     this.groupCardInvoices = true,
+    this.invoiceByDueMonth = false,
     this.txGridColumns,
     this.otherAccountId,
     this.gridFilters,
@@ -1570,6 +1576,7 @@ class AppSettings {
     CardExpenseBasis? cardExpenseBasis,
     bool? isSampleData,
     bool? groupCardInvoices,
+    bool? invoiceByDueMonth,
     List<Object?>? txGridColumns,
     String? otherAccountId,
     Map<String, Object?>? gridFilters,
@@ -1605,6 +1612,7 @@ class AppSettings {
     cardExpenseBasis: cardExpenseBasis ?? this.cardExpenseBasis,
     isSampleData: isSampleData ?? this.isSampleData,
     groupCardInvoices: groupCardInvoices ?? this.groupCardInvoices,
+    invoiceByDueMonth: invoiceByDueMonth ?? this.invoiceByDueMonth,
     txGridColumns: txGridColumns ?? this.txGridColumns,
     otherAccountId: otherAccountId ?? this.otherAccountId,
     gridFilters: gridFilters ?? this.gridFilters,
@@ -1643,6 +1651,7 @@ class AppSettings {
     'cardExpenseBasis': cardExpenseBasis.name,
     'isSampleData': isSampleData,
     'groupCardInvoices': groupCardInvoices,
+    'invoiceByDueMonth': invoiceByDueMonth,
     'txGridColumns': txGridColumns,
     'otherAccountId': otherAccountId,
     'gridFilters': gridFilters,
@@ -1686,6 +1695,7 @@ class AppSettings {
     ),
     isSampleData: (j['isSampleData'] as bool?) ?? false,
     groupCardInvoices: (j['groupCardInvoices'] as bool?) ?? true,
+    invoiceByDueMonth: (j['invoiceByDueMonth'] as bool?) ?? false,
     txGridColumns: j['txGridColumns'] as List<Object?>?,
     otherAccountId: j['otherAccountId'] as String?,
     gridFilters: j['gridFilters'] is Map

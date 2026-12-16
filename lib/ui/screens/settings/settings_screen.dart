@@ -131,6 +131,21 @@ class SettingsScreen extends StatelessWidget {
               onTap: () =>
                   fc.saveSettings(s.copyWith(groupCardInvoices: group)),
             ),
+          _h(context, 'Faturas de cartão'),
+          SwitchListTile(
+            key: const ValueKey('invoice-by-due-month'),
+            secondary: const Icon(Icons.event_outlined),
+            title: const Text('Nomear a fatura pelo mês do vencimento'),
+            subtitle: const Text(
+              'Mostra a fatura pelo mês em que ela vence (como no app do banco), '
+              'não pelo mês em que fecha. Ex.: a fatura que fecha em dezembro e '
+              'vence em janeiro aparece como "Jan". Muda só o nome exibido; o '
+              'cálculo das compras continua igual.',
+            ),
+            value: s.invoiceByDueMonth,
+            onChanged: (v) =>
+                fc.saveSettings(s.copyWith(invoiceByDueMonth: v)),
+          ),
           _h(context, 'Regras de cálculo'),
           const ListTile(
             leading: Icon(Icons.event_available_outlined),

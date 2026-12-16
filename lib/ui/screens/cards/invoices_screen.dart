@@ -764,7 +764,7 @@ class _InvoiceCard extends StatelessWidget {
           child: Icon(Icons.credit_card, color: color, size: 20),
         ),
         title: Text(
-          '${inv.card.name} · ${inv.month.shortLabel}',
+          '${inv.card.name} · ${inv.label}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -848,7 +848,7 @@ class _InvoiceRow extends StatelessWidget {
       ),
       _Col.invoice => GridCell(
         child: Text(
-          inv.month.shortLabel,
+          inv.label,
           style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),
@@ -1031,7 +1031,7 @@ class _CompactInvoiceRow extends StatelessWidget {
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          '${inv.card.name} · ${inv.month.shortLabel}',
+                          '${inv.card.name} · ${inv.label}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: context.text.bodyMedium?.copyWith(

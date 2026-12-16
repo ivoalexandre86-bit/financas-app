@@ -59,4 +59,25 @@ class BillingCycle {
   /// Fatura atualmente aberta (recebendo compras) na data [today].
   static YearMonth currentInvoice(CreditCard card, DateTime today) =>
       invoiceFor(card, today);
+
+  /// Mês do vencimento da fatura cujo fechamento é [closingMonth].
+  static YearMonth dueMonth(CreditCard card, YearMonth closingMonth) =>
+      YearMonth.of(dueDate(card, closingMonth));
+
+  /// Rótulo curto da fatura ("Jan/27") para exibição ao usuário. Com
+  /// [byDueMonth] verdadeiro, usa o mês do **vencimento**; caso contrário,
+  /// o mês de **fechamento** (comportamento padrão). A identidade interna da
+  /// fatura ([closingMonth]) não muda — isto é só rótulo.
+  static String invoiceLabel(
+    CreditCard card,
+    YearMonth closingMonth, {
+    required bool byDueMonth,
+  }) => (byDueMonth ? dueMonth(card, closingMonth) : closingMonth).shortLabel;
+
+  /// Versão longa de [invoiceLabel] ("Janeiro de 2027").
+  static String invoiceLongLabel(
+    CreditCard card,
+    YearMonth closingMonth, {
+    required bool byDueMonth,
+  }) => (byDueMonth ? dueMonth(card, closingMonth) : closingMonth).longLabel;
 }

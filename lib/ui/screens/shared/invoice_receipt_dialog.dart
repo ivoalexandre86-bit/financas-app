@@ -37,7 +37,7 @@ Future<void> offerInvoiceReceipt(
     () => sc!.receiveMany(
       items,
       date: when,
-      note: 'Fatura ${inv.card.name} – ${inv.month.shortLabel}',
+      note: 'Fatura ${inv.card.name} – ${inv.label}',
     ),
     success: 'Baixa de ${Money(total).format()} no valor a receber',
   );

@@ -498,7 +498,7 @@ class CreditCardVisual extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               Text(
-                'Fatura atual (${current.month.shortLabel})',
+                'Fatura atual (${current.label})',
                 style: context.text.labelMedium?.copyWith(color: muted),
               ),
               MoneyText(

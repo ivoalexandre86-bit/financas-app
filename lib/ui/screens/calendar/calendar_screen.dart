@@ -65,7 +65,7 @@ Map<int, List<CalendarItem>> calendarItems(FinancialEngine e, YearMonth month) {
       CalendarItem(
         date: slice.date,
         description:
-            'Fatura ${invoice.card.name} (${invoice.month.shortLabel})',
+            'Fatura ${invoice.card.name} (${invoice.label})',
         amount: slice.amount,
         isIncome: false,
         status: slice.settled ? 'Paga' : invoice.status.label,

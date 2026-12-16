@@ -240,7 +240,7 @@ class _InvoiceDetailsScreenState extends State<InvoiceDetailsScreen> {
               ),
               Flexible(
                 child: Text(
-                  'Referência ${month.longLabel}',
+                  'Referência ${inv.longLabel}',
                   style: context.text.titleMedium,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -65,7 +65,7 @@ class CardDetailsScreen extends StatelessWidget {
         context,
         InvoiceDetailsScreen(cardId: card.id, month: inv.month),
       ),
-      title: Text('Fatura ${inv.month.shortLabel}'),
+      title: Text('Fatura ${inv.label}'),
       subtitle: Text(
         'Fecha ${Dates.format(inv.closingDate)} · vence ${Dates.format(inv.dueDate)}',
       ),

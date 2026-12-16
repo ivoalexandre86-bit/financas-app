@@ -298,7 +298,7 @@ class MonthEndPlanner {
         out.add(
           PlannedObligation(
             date: inv.dueDate,
-            description: 'Fatura ${card.name} (${inv.month.shortLabel})',
+            description: 'Fatura ${card.name} (${inv.label})',
             amount: inv.remaining,
             overdue: inv.dueDate.isBefore(today),
             isInvoice: true,

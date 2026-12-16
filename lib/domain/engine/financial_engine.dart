@@ -235,6 +235,11 @@ class Invoice {
   final Money paid;
   final InvoiceStatus status;
 
+  /// Se os rótulos desta fatura ([label], [longLabel], [title]) usam o mês do
+  /// vencimento em vez do mês de fechamento (opção em Preferências). Só muda a
+  /// exibição; [month] continua sendo o mês de fechamento.
+  final bool labelByDueMonth;
+
   Invoice({
     required this.card,
     required this.month,
@@ -245,6 +250,7 @@ class Invoice {
     required this.total,
     required this.paid,
     required this.status,
+    this.labelByDueMonth = false,
   });
 
   Money get remaining {
@@ -255,6 +261,15 @@ class Invoice {
   String get key => month.key;
   bool get isSettled => status == InvoiceStatus.paid;
 
+  /// Rótulo curto do mês da fatura ("Out/26"), respeitando a opção de nomear
+  /// pelo mês do vencimento ([labelByDueMonth]).
+  String get label =>
+      BillingCycle.invoiceLabel(card, month, byDueMonth: labelByDueMonth);
+
+  /// Versão longa de [label] ("Outubro de 2026").
+  String get longLabel =>
+      BillingCycle.invoiceLongLabel(card, month, byDueMonth: labelByDueMonth);
+
   /// Fatura com valor zero ou negativo por causa de estornos e créditos.
   bool get isCredit => !total.isPositive && transactions.isNotEmpty;
 
@@ -262,7 +277,7 @@ class Invoice {
   bool get isEmpty => transactions.isEmpty && payments.isEmpty;
 
   /// Título exibido na lista, ex.: "Fatura C6 – Out/26".
-  String get title => 'Fatura ${card.name} – ${month.shortLabel}';
+  String get title => 'Fatura ${card.name} – $label';
 
   /// Total da fatura por quem usou: titular e cada dependente do cartão
   /// (só quem tem compras). Compra de dependente removido conta no titular.
@@ -1096,6 +1111,7 @@ class FinancialEngine {
       total: total,
       paid: paid,
       status: status,
+      labelByDueMonth: data.settings.invoiceByDueMonth,
     );
   }
 
@@ -1153,7 +1169,7 @@ class FinancialEngine {
         items.add(
           UpcomingItem(
             date: inv.dueDate,
-            description: 'Fatura ${card.name} (${inv.month.shortLabel})',
+            description: 'Fatura ${card.name} (${inv.label})',
             amount: inv.remaining,
             isIncome: false,
             where: card.name,
