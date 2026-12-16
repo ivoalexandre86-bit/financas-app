@@ -1902,6 +1902,16 @@ class FinanceController extends ChangeNotifier {
       if (data.cardById[id] case final c? when c.active) c,
   ];
 
+  /// Cartões vinculados ao grupo [groupId] para sincronizar o vínculo com o
+  /// servidor: inclui cartões inativos (desativar um cartão não deve sumir ele
+  /// para os outros participantes do grupo), desde que ainda existam no
+  /// orçamento. Use [sharedGroupCardList] para o que só vale com cartão ativo
+  /// (importação automática de compras novas).
+  List<CreditCard> sharedGroupLinkedCards(String? groupId) => [
+    for (final id in sharedGroupCardIds(groupId))
+      if (data.cardById[id] case final c?) c,
+  ];
+
   /// Grupos em que o cartão [cardId] está vinculado.
   Set<String> sharedGroupsOfCard(String? cardId) {
     final st = data.settings;

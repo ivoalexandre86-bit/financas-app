@@ -168,6 +168,25 @@ void main() {
       sc.dispose();
     });
 
+    test('cartão inativo vinculado continua indo para o servidor', () async {
+      final (fc, sc, api) = await setup(_group(me: robson));
+      await sc.linkGroupCard('g1', 'casa', true);
+      // O dono desativa o cartão, mas mantém o vínculo com o grupo: ele não
+      // pode sumir para os outros participantes.
+      await fc.saveCard(fc.data.cardById['casa']!.copyWith(active: false));
+      api.calls.clear();
+      api.cards.clear();
+      await sc.refresh();
+      // A lista de cartões ativos não traz o inativo...
+      expect(fc.sharedGroupCardList('g1'), isEmpty);
+      // ...mas a lista de vínculos a sincronizar traz, e o PUT acontece.
+      expect(fc.sharedGroupLinkedCards('g1').map((c) => c.id), contains('casa'));
+      expect(sc.groupCardLinks().put.map((x) => x.card.id), contains('casa'));
+      expect(api.calls, contains('card g1 casa'));
+      expect(api.cards.last['name'], 'Cartão casa');
+      sc.dispose();
+    });
+
     test(
       'já no servidor e igual: não reenvia; fora do orçamento: tira',
       () async {

@@ -266,7 +266,9 @@ class SharedController extends ChangeNotifier implements JointWriter {
     String? day(DateTime? d) => d == null ? null : Dates.toIso(d);
     for (final g in managedGroups) {
       if (g.archived) continue;
-      final local = finance.sharedGroupCardList(g.id);
+      // Inclui cartões inativos: o vínculo deve continuar valendo para os
+      // outros participantes mesmo que o dono desative o cartão.
+      final local = finance.sharedGroupLinkedCards(g.id);
       final server = {
         for (final c in g.cards)
           if (c.ownerId == me && c.cardKey != null) c.cardKey!: c,
