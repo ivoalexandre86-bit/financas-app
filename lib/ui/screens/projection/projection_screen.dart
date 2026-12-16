@@ -58,6 +58,15 @@ class _ProjectionScreenState extends State<ProjectionScreen>
   /// Filtro efetivo (com a visão de saldo) do último quadro desenhado.
   ProjectionFilter _viewFilter = ProjectionFilter.none;
   Money? openingOverride;
+
+  /// Indicadores (Receitas/Despesas) com o detalhamento recebido×pendente
+  /// aberto na matriz.
+  final Set<String> _expandedRows = {};
+
+  /// Havia cenário aplicado no último quadro: enquanto houver, os totais
+  /// exibidos incluem fluxos hipotéticos e o detalhamento fica oculto (não
+  /// bateria com os números).
+  bool _scenarioOn = false;
   final hScroll = ScrollController();
 
   static const _rowH = 40.0;
@@ -320,6 +329,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     final result = scenarioOn
         ? fc.scenarioEngine.apply(baseResult, scenario.pendingFlows)
         : baseResult;
+    _scenarioOn = scenarioOn;
     final cols = result.columns;
 
     return Scaffold(
@@ -606,6 +616,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
   ) {
     final p = GridPalette.of(context);
     final fin = context.fin;
+    final e = context.read<FinanceController>().engine;
     final rows = <_MatrixRow>[
       _MatrixRow('Receitas', DrillRow.income, (c) => c.income, fin.income),
       _MatrixRow('Despesas', DrillRow.expenses, (c) => c.expenses, fin.expense),
@@ -644,6 +655,89 @@ class _ProjectionScreenState extends State<ProjectionScreen>
         highlight: true,
       ),
     ];
+
+    // Detalhamento recebido×pendente por mês dos indicadores expandidos.
+    // Só na visão sem cenário (os fluxos do cenário mudam os totais e o
+    // split não bateria). Em mês fechado, conta tudo como já realizado.
+    final canExpand = !_scenarioOn;
+    final splits = <YearMonth, _Split>{};
+    if (canExpand && _expandedRows.isNotEmpty) {
+      for (final c in cols) {
+        if (e.closingFor(_viewFilter, c.month) != null) {
+          splits[c.month] = _Split(c.income, Money.zero, c.expenses, Money.zero);
+          continue;
+        }
+        var ri = Money.zero, pi = Money.zero, re = Money.zero, pe = Money.zero;
+        for (final ev in e.monthEvents(_viewFilter, c.month)) {
+          final done = ev.tx.status == TransactionStatus.completed;
+          if (ev.isIncome) {
+            if (done) {
+              ri += ev.signed;
+            } else {
+              pi += ev.signed;
+            }
+          } else {
+            final amt = -ev.signed;
+            if (done) {
+              re += amt;
+            } else {
+              pe += amt;
+            }
+          }
+        }
+        splits[c.month] = _Split(ri, pi, re, pe);
+      }
+    }
+
+    // Lista plana das linhas exibidas: cada indicador e, quando expandido,
+    // suas duas sub-linhas (recebido/pago e a receber/a pagar).
+    final display = <_DisplayRow>[];
+    for (final r in rows) {
+      final canRowExpand =
+          canExpand && (r.label == 'Receitas' || r.label == 'Despesas');
+      final expanded = canRowExpand && _expandedRows.contains(r.label);
+      display.add(
+        _DisplayRow(
+          label: r.label,
+          value: r.value,
+          accent: r.accent,
+          drill: r.drill,
+          strong: r.strong,
+          signed: r.signed,
+          highlight: r.highlight,
+          expandable: canRowExpand,
+          expanded: expanded,
+        ),
+      );
+      if (expanded) {
+        final isIncome = r.label == 'Receitas';
+        display.add(
+          _DisplayRow(
+            label: isIncome ? 'Recebido' : 'Pago',
+            value: (c) => isIncome
+                ? splits[c.month]!.realizedIncome
+                : splits[c.month]!.realizedExpense,
+            accent: r.accent,
+            sub: true,
+            subIncome: isIncome,
+          ),
+        );
+        display.add(
+          _DisplayRow(
+            label: isIncome ? 'A receber' : 'A pagar',
+            value: (c) => isIncome
+                ? splits[c.month]!.pendingIncome
+                : splits[c.month]!.pendingExpense,
+            accent: r.accent,
+            sub: true,
+            subIncome: isIncome,
+            subPending: true,
+            drill: isIncome ? DrillRow.income : DrillRow.expenses,
+          ),
+        );
+      }
+    }
+
     final headerStyle = context.text.labelSmall?.copyWith(
       color: p.headerText,
       fontWeight: FontWeight.w700,
@@ -669,6 +763,80 @@ class _ProjectionScreenState extends State<ProjectionScreen>
               child: child,
             );
 
+            // Rótulo da coluna fixa para uma linha exibida (indicador ou
+            // sub-linha de detalhamento).
+            Widget labelCell(_DisplayRow r) {
+              final stripe = Container(
+                width: GridLayout.stripeW,
+                decoration: BoxDecoration(
+                  color: r.accent.withValues(alpha: r.sub ? 0.35 : 0.85),
+                  boxShadow: r.sub
+                      ? null
+                      : [
+                          BoxShadow(
+                            color: r.accent.withValues(alpha: 0.55),
+                            blurRadius: 6,
+                          ),
+                        ],
+                ),
+              );
+              final text = Text(
+                r.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.bodyMedium?.copyWith(
+                  fontWeight: r.strong ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: r.sub ? 12 : null,
+                ),
+              );
+              final Widget inner;
+              if (r.expandable) {
+                inner = InkWell(
+                  key: ValueKey('proj-expand-${r.label}'),
+                  onTap: () => setState(() {
+                    if (!_expandedRows.remove(r.label)) {
+                      _expandedRows.add(r.label);
+                    }
+                  }),
+                  child: GridCell(
+                    child: Row(
+                      children: [
+                        Expanded(child: text),
+                        Icon(
+                          r.expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 18,
+                          color: p.headerText.withValues(alpha: 0.7),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              } else if (r.sub) {
+                inner = GridCell(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.subdirectory_arrow_right,
+                          size: 14,
+                          color: r.accent.withValues(alpha: 0.7),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(child: text),
+                      ],
+                    ),
+                  ),
+                );
+              } else {
+                inner = GridCell(child: text);
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [stripe, Expanded(child: inner)],
+              );
+            }
+
             // Coluna fixa de indicadores, com a listra colorida de cada linha.
             final labels = Container(
               width: labelW,
@@ -683,41 +851,8 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                     padding: const EdgeInsets.only(left: 13),
                     child: Text('INDICADOR', style: headerStyle),
                   ),
-                  for (final (i, r) in rows.indexed)
-                    rowBg(
-                      i,
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                            width: GridLayout.stripeW,
-                            decoration: BoxDecoration(
-                              color: r.accent.withValues(alpha: 0.85),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: r.accent.withValues(alpha: 0.55),
-                                  blurRadius: 6,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: GridCell(
-                              child: Text(
-                                r.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.text.bodyMedium?.copyWith(
-                                  fontWeight: r.strong
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  for (final (i, r) in display.indexed)
+                    rowBg(i, labelCell(r)),
                 ],
               ),
             );
@@ -801,7 +936,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(children: [for (final c in cols) monthHeader(c)]),
-                    for (final (i, r) in rows.indexed)
+                    for (final (i, r) in display.indexed)
                       rowBg(
                         i,
                         Row(
@@ -873,18 +1008,23 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     BuildContext context,
     GridPalette p,
     ProjectionColumn c,
-    _MatrixRow r,
+    _DisplayRow r,
     Money v,
     double width,
   ) {
     final negative = r.signed && v.isNegative;
-    final color = negative
-        ? context.fin.negative
-        : r.label == 'Receitas'
-        ? context.fin.positive
-        : r.label == 'Transferências'
-        ? context.fin.subtle
-        : null;
+    final Color? color;
+    if (r.sub) {
+      color = r.subIncome ? context.fin.income : context.fin.expense;
+    } else if (negative) {
+      color = context.fin.negative;
+    } else if (r.label == 'Receitas') {
+      color = context.fin.positive;
+    } else if (r.label == 'Transferências') {
+      color = context.fin.subtle;
+    } else {
+      color = null;
+    }
     final bg = c.isCurrent
         ? p.neon.withValues(alpha: 0.06)
         : negative
@@ -892,6 +1032,33 @@ class _ProjectionScreenState extends State<ProjectionScreen>
         : r.highlight
         ? p.valueBg
         : null;
+
+    // A célula do total abre tudo do mês; a sub-linha "a receber/a pagar"
+    // abre as pendências do mês; a sub-linha "recebido/pago" é informativa.
+    VoidCallback? onTap;
+    if (r.sub) {
+      if (r.subPending && r.drill != null && !v.isZero) {
+        onTap = () => push(
+          context,
+          DrilldownScreen(
+            month: c.month,
+            row: r.drill!,
+            filter: _viewFilter.copyWith(
+              statuses: const {
+                TransactionStatus.planned,
+                TransactionStatus.pending,
+              },
+            ),
+          ),
+        );
+      }
+    } else if (r.drill != null) {
+      onTap = () => push(
+        context,
+        DrilldownScreen(month: c.month, row: r.drill!, filter: _viewFilter),
+      );
+    }
+
     return SizedBox(
       width: width,
       child: Material(
@@ -900,16 +1067,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
           hoverColor: p.hover,
           splashColor: p.neon.withValues(alpha: 0.10),
           highlightColor: p.neon.withValues(alpha: 0.06),
-          onTap: r.drill == null
-              ? null
-              : () => push(
-                  context,
-                  DrilldownScreen(
-                    month: c.month,
-                    row: r.drill!,
-                    filter: _viewFilter,
-                  ),
-                ),
+          onTap: onTap,
           child: GridCell(
             right: true,
             child: Text(
@@ -917,6 +1075,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
               maxLines: 1,
               style: context.text.bodyMedium?.copyWith(
                 fontWeight: r.strong ? FontWeight.w700 : FontWeight.w500,
+                fontSize: r.sub ? 12 : null,
                 color: color,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
@@ -1073,6 +1232,62 @@ class _MatrixRow {
     this.signed = false,
     this.highlight = false,
   });
+}
+
+/// Linha efetivamente desenhada na matriz: um indicador ou uma de suas
+/// sub-linhas de detalhamento (recebido/pago, a receber/a pagar).
+class _DisplayRow {
+  final String label;
+  final Money Function(ProjectionColumn) value;
+  final Color accent;
+  final DrillRow? drill;
+  final bool strong;
+  final bool signed;
+  final bool highlight;
+
+  /// Indicador que pode abrir/fechar o detalhamento (Receitas/Despesas).
+  final bool expandable;
+  final bool expanded;
+
+  /// Sub-linha de detalhamento (indentada, mais fraca).
+  final bool sub;
+
+  /// Numa sub-linha: é de receita (true) ou despesa (false).
+  final bool subIncome;
+
+  /// Numa sub-linha: é a parte pendente (a receber / a pagar), que navega
+  /// para as pendências do mês.
+  final bool subPending;
+
+  const _DisplayRow({
+    required this.label,
+    required this.value,
+    required this.accent,
+    this.drill,
+    this.strong = false,
+    this.signed = false,
+    this.highlight = false,
+    this.expandable = false,
+    this.expanded = false,
+    this.sub = false,
+    this.subIncome = false,
+    this.subPending = false,
+  });
+}
+
+/// Separação de um mês entre o que já foi realizado (recebido/pago) e o que
+/// está pendente (a receber / a pagar), por tipo.
+class _Split {
+  final Money realizedIncome;
+  final Money pendingIncome;
+  final Money realizedExpense;
+  final Money pendingExpense;
+  const _Split(
+    this.realizedIncome,
+    this.pendingIncome,
+    this.realizedExpense,
+    this.pendingExpense,
+  );
 }
 
 /// Indicadores do período projetado, no mesmo formato dos KPIs da tela
