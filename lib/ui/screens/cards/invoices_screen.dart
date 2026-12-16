@@ -13,6 +13,7 @@ import '../../widgets/active_filter.dart';
 import '../../widgets/common.dart';
 import '../../widgets/filters_panel.dart';
 import '../../widgets/remembered_filters.dart';
+import '../../widgets/settle_dialog.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
 import 'card_details_screen.dart';
@@ -628,7 +629,9 @@ class _Layout {
   const _Layout(this.cells, this.totalWidth);
 
   static const stripeW = GridLayout.stripeW;
-  static const actionW = 84.0;
+  // Comporta os três botões da linha (pagar, expandir, abrir); o de pagar só
+  // aparece quando a fatura está em aberto.
+  static const actionW = 124.0;
 
   /// A sobra de espaço vai para "Maior categoria"; faltando espaço, as
   /// colunas de texto encolhem até o mínimo e depois a grade rola na
@@ -962,6 +965,21 @@ class _Actions extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        if (s.unpaid)
+          IconButton(
+            key: ValueKey('invoices-pay-${s.key}'),
+            tooltip: 'Marcar fatura como paga',
+            visualDensity: VisualDensity.compact,
+            iconSize: 20,
+            color: context.fin.positive,
+            icon: const Icon(Icons.price_check),
+            onPressed: () => showSettleDialog(
+              context,
+              context.read<FinanceController>(),
+              const [],
+              invoices: [s.inv],
+            ),
+          ),
         IconButton(
           key: ValueKey('invoices-expand-${s.key}'),
           tooltip: expanded ? 'Recolher compras' : 'Ver compras',
