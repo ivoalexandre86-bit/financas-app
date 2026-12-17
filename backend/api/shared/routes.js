@@ -550,7 +550,10 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
       const kept = [];
       for (const e of srcExp) {
         const { rows: dup } = await c.query(
-          `select e.*, ${paidSql} as paid from share_expenses e
+          `select e.*, ${paidSql} as paid,
+             (e.owner_id = $2 and e.source_key is not null and e.source_key = $3) as strong,
+             (e.date = $7::date) as samedate
+           from share_expenses e
            where e.group_id = $1 and e.deleted_at is null and e.id <> all($6::uuid[]) and (
              (e.owner_id = $2 and e.source_key is not null and e.source_key = $3)
              or (lower(trim(e.description)) = lower(trim($4)) and e.total = $5
@@ -559,6 +562,11 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
            limit 1`,
           [intoId, e.owner_id, e.source_key, e.description, e.total, kept, e.date]);
         const d = dup[0];
+        // Só colapsa (apaga uma das duas) quando é claramente a mesma compra:
+        // mesmo dono + source_key, ou mesma data exata. Match só por
+        // descrição + valor com datas diferentes mantém as duas (move), para
+        // nunca apagar em silêncio uma despesa distinta de valor igual.
+        const safeDup = !!d && (d.strong || d.samedate);
         if (d && d.paid && e.paid) {
           // Os dois têm pagamento: mantém os dois (a pessoa decide depois).
           const key = d.owner_id === e.owner_id && d.source_key === e.source_key
@@ -572,16 +580,18 @@ function mountShared(app, { pool, authed, wrap, HttpError, accessOf }) {
           kept.push(e.id);
           continue;
         }
-        if (d && !e.paid) {
-          // Igual a uma do destino: fica a do destino.
+        if (safeDup && !e.paid) {
+          // Claramente a mesma compra e a da origem não tem pagamento: fica a
+          // do destino.
           await c.query('update share_expenses set deleted_at = now(), updated_at = now() where id = $1',
             [e.id]);
           merged++;
           kept.push(d.id);
           continue;
         }
-        if (d) {
-          // A da origem tem pagamento: ela fica e a do destino sai.
+        if (safeDup) {
+          // Claramente a mesma compra e a da origem tem pagamento: ela fica e a
+          // do destino sai.
           await c.query('update share_expenses set deleted_at = now(), updated_at = now() where id = $1',
             [d.id]);
           merged++;

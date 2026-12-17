@@ -444,8 +444,11 @@ class SharedController extends ChangeNotifier implements JointWriter {
           final src = OwnerReconcile.sourceOf(engine, t, groupId: g.id);
           // A mesma compra já lançada no grupo por outra pessoa (ex.: veio
           // do banco no cartão de um e já estava lançada pelo outro): fica a
-          // que já existe, com a divisão e os pagamentos dela.
-          if (otherHas(g, src.total, [t.date, src.date, cash])) continue;
+          // que já existe, com a divisão e os pagamentos dela. A descrição
+          // pode diferir (banco x manual), então casa por valor + data da
+          // compra; usa a data da compra (não a da fatura, que pode ser
+          // semanas depois) para não casar compras distantes no tempo.
+          if (otherHas(g, src.total, [src.date])) continue;
           expenses.add(
             GroupCardExpense(src, cat.id, t.categoryId, cardId: card.id),
           );
