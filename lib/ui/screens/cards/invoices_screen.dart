@@ -9,6 +9,7 @@ import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
+import '../../widgets/account_scope.dart';
 import '../../widgets/active_filter.dart';
 import '../../widgets/common.dart';
 import '../../widgets/filters_panel.dart';
@@ -215,8 +216,16 @@ class _InvoicesScreenState extends State<InvoicesScreen>
       for (final c in cards)
         for (final m in _window(c, e.today, fc.data)) dueMonth(c, m),
     }.toList()..sort();
+    // Escopo de contas do topo: mostra só os cartões pagos por essas contas.
+    final scopeIds = fc.scopeAccountIds;
     final shownCards = cards
         .where((c) => cardFilter.isEmpty || cardFilter.contains(c.id))
+        .where(
+          (c) =>
+              scopeIds == null ||
+              (c.paymentAccountId != null &&
+                  scopeIds.contains(c.paymentAccountId)),
+        )
         .toList();
     final rows =
         [
@@ -341,6 +350,14 @@ class _InvoicesScreenState extends State<InvoicesScreen>
           return ListView(
             padding: EdgeInsets.fromLTRB(pad, 12, pad, 32),
             children: [
+              if (fc.activeAccounts.length >= 2)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: const AccountScopeField(),
+                  ),
+                ),
               _Kpis(summaries: rows, engine: e, cards: shownCards),
               const SizedBox(height: 12),
               const SizedBox(height: 12),

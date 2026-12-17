@@ -57,6 +57,18 @@ enum RuleEditScope {
   futureAndPlanned,
 }
 
+/// Modo do seletor de contas do topo, que filtra as telas de leitura.
+enum AccountScopeMode {
+  /// Todas as contas (sem filtro).
+  total,
+
+  /// Só as contas compartilhadas do casal ([Account.joint]).
+  joint,
+
+  /// Um conjunto de contas escolhidas.
+  multiple,
+}
+
 /// Fonte única de estado financeiro do usuário logado.
 ///
 /// Todas as mutações passam por aqui: gravamos no repositório e
@@ -80,9 +92,12 @@ class FinanceController extends ChangeNotifier {
   FinanceData data = FinanceData();
   FinancialEngine engine = FinancialEngine(FinanceData());
 
-  /// Conta escolhida no topo (ao lado do mês) que filtra as telas de leitura:
-  /// null = todas as contas. Persistida como um filtro de grade ('account-scope').
-  String? _accountScope;
+  /// Seletor de contas do topo (ao lado do mês) que filtra as telas de
+  /// leitura: Total (todas), Casal (contas compartilhadas) ou Múltiplas
+  /// (contas escolhidas). Persistido como um filtro de grade
+  /// ('account-scope').
+  AccountScopeMode _scopeMode = AccountScopeMode.total;
+  Set<String> _scopeAccounts = {};
   bool _scopeLoaded = false;
   FinanceData? _scopedData;
   FinancialEngine? _scopedEngine;
@@ -408,16 +423,52 @@ class FinanceController extends ChangeNotifier {
     );
     _scopedData = null;
     _scopedEngine = null;
-    // Carrega o escopo salvo na 1ª carga; depois, zera se a conta sumiu.
+    // Carrega o escopo salvo na 1ª carga; depois, reconcilia se uma conta
+    // sumiu (ou o casal deixou de ter contas).
     if (!_scopeLoaded) {
       _scopeLoaded = true;
-      final saved = gridFilter('account-scope')?['id'];
-      if (saved is String && withJoint.accountById.containsKey(saved)) {
-        _accountScope = saved;
-      }
-    } else if (_accountScope != null &&
-        !withJoint.accountById.containsKey(_accountScope)) {
-      _accountScope = null;
+      _loadScope(withJoint);
+    } else {
+      _reconcileScope(withJoint);
+    }
+  }
+
+  /// Lê o escopo salvo. Aceita o formato antigo (`{'id': '<conta>'}`) e o
+  /// novo (`{'mode': 'total'|'joint'|'multiple', 'ids': [...]}`).
+  void _loadScope(FinanceData d) {
+    final saved = gridFilter('account-scope');
+    if (saved == null) return;
+    final legacy = saved['id'];
+    if (legacy is String && d.accountById.containsKey(legacy)) {
+      _scopeMode = AccountScopeMode.multiple;
+      _scopeAccounts = {legacy};
+      return;
+    }
+    switch (saved['mode']) {
+      case 'joint':
+        _scopeMode = AccountScopeMode.joint;
+      case 'multiple':
+        final ids = saved['ids'];
+        _scopeAccounts = {
+          if (ids is List)
+            for (final x in ids)
+              if (x is String && d.accountById.containsKey(x)) x,
+        };
+        _scopeMode = AccountScopeMode.multiple;
+    }
+    _reconcileScope(d);
+  }
+
+  /// Descarta contas que sumiram e volta para Total quando o modo ficou sem
+  /// contas (múltiplas vazio, ou casal sem contas compartilhadas).
+  void _reconcileScope(FinanceData d) {
+    _scopeAccounts.removeWhere((id) => !d.accountById.containsKey(id));
+    if (_scopeMode == AccountScopeMode.multiple && _scopeAccounts.isEmpty) {
+      _scopeMode = AccountScopeMode.total;
+    }
+    if (_scopeMode == AccountScopeMode.joint &&
+        !d.accounts.any((a) => a.joint)) {
+      _scopeMode = AccountScopeMode.total;
     }
   }
 
@@ -4328,63 +4379,141 @@ class FinanceController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Escopo de conta (seletor no topo, ao lado do mês)
 
-  /// Conta do escopo global, ou null quando são "Todas as contas" (ou a conta
-  /// escolhida deixou de existir).
-  String? get accountScope =>
-      (_accountScope != null && data.accountById.containsKey(_accountScope))
-      ? _accountScope
-      : null;
+  /// Modo atual do seletor de contas.
+  AccountScopeMode get scopeMode => _scopeMode;
 
-  bool get hasAccountScope => accountScope != null;
+  /// Contas marcadas no modo "Múltiplas" (só as que ainda existem).
+  Set<String> get scopeSelection => {
+    for (final id in _scopeAccounts)
+      if (data.accountById.containsKey(id)) id,
+  };
 
-  /// Conta do escopo atual (null = todas).
-  Account? get scopedAccount =>
-      _accountScope == null ? null : data.accountById[_accountScope];
+  /// Ids das contas no escopo atual, ou `null` quando são todas (sem filtro).
+  Set<String>? get scopeAccountIds {
+    switch (_scopeMode) {
+      case AccountScopeMode.total:
+        return null;
+      case AccountScopeMode.joint:
+        final ids = {
+          for (final a in data.accounts)
+            if (a.joint) a.id,
+        };
+        return ids.isEmpty ? null : ids;
+      case AccountScopeMode.multiple:
+        final ids = scopeSelection;
+        return ids.isEmpty ? null : ids;
+    }
+  }
 
-  /// Dados vistos pelas telas de leitura: filtrados pela conta do escopo, ou
+  bool get hasAccountScope => scopeAccountIds != null;
+
+  /// Conta única do escopo (null quando são várias contas ou todas). Mantido
+  /// para telas que destacam uma só conta.
+  Account? get scopedAccount {
+    final ids = scopeAccountIds;
+    return (ids != null && ids.length == 1)
+        ? data.accountById[ids.first]
+        : null;
+  }
+
+  /// Compat: id da conta única do escopo (null nos demais casos).
+  String? get accountScope => scopedAccount?.id;
+
+  /// Dados vistos pelas telas de leitura: filtrados pelas contas do escopo, ou
   /// completos quando são todas as contas. Os formulários e as telas de
   /// cadastro continuam usando [data] (completo).
   FinanceData get viewData =>
-      hasAccountScope ? (_scopedData ??= _buildScoped(accountScope!)) : data;
+      hasAccountScope ? (_scopedData ??= _buildScoped(scopeAccountIds!)) : data;
 
   /// Motor sobre [viewData]. Sem escopo, é o [engine] completo.
   FinancialEngine get viewEngine => hasAccountScope
       ? (_scopedEngine ??= FinancialEngine(viewData, today: engine.today))
       : engine;
 
-  /// Escolhe a conta do topo (null = todas) e lembra entre sessões.
+  /// Compat: escolhe uma única conta no topo (null = todas). Usa o modo
+  /// "Múltiplas" com uma conta só.
   void setAccountScope(String? id) {
-    final next = (id != null && data.accountById.containsKey(id)) ? id : null;
-    if (next == _accountScope) return;
-    _accountScope = next;
+    if (id != null && data.accountById.containsKey(id)) {
+      _applyScope(AccountScopeMode.multiple, {id}, save: {'id': id});
+    } else {
+      _applyScope(AccountScopeMode.total, const {}, save: {'id': null});
+    }
+  }
+
+  /// Escolhe o modo do seletor do topo e lembra entre sessões. Em
+  /// "Múltiplas", [ids] são as contas escolhidas.
+  void setAccountScopeMode(
+    AccountScopeMode mode, {
+    Set<String> ids = const {},
+  }) {
+    _applyScope(mode, ids);
+  }
+
+  void _applyScope(
+    AccountScopeMode mode,
+    Set<String> ids, {
+    Map<String, Object?>? save,
+  }) {
+    final sel = {
+      for (final id in ids)
+        if (data.accountById.containsKey(id)) id,
+    };
+    var next = mode;
+    if (next == AccountScopeMode.multiple && sel.isEmpty) {
+      next = AccountScopeMode.total;
+    }
+    if (next == AccountScopeMode.joint && !data.accounts.any((a) => a.joint)) {
+      next = AccountScopeMode.total;
+    }
+    final sameSel =
+        sel.length == _scopeAccounts.length && sel.containsAll(_scopeAccounts);
+    if (next == _scopeMode && (next != AccountScopeMode.multiple || sameSel)) {
+      return;
+    }
+    _scopeMode = next;
+    if (next == AccountScopeMode.multiple) {
+      _scopeAccounts = sel;
+    } else {
+      _scopeAccounts = {};
+    }
     _scopedData = null;
     _scopedEngine = null;
-    saveGridFilter('account-scope', {'id': next});
+    saveGridFilter(
+      'account-scope',
+      save ??
+          {
+            'mode': next.name,
+            if (next == AccountScopeMode.multiple) 'ids': sel.toList(),
+          },
+    );
     notifyListeners();
   }
 
-  /// [FinanceData] só com a conta [accId]: seus lançamentos (inclusive as
-  /// transferências que entram ou saem dela), recorrências, parcelamentos e
+  /// [FinanceData] só com as contas [ids]: seus lançamentos (inclusive as
+  /// transferências que entram ou saem delas), recorrências, parcelamentos e
   /// pagamentos de fatura. Cartões e fechamentos manuais do mês (que valem
-  /// para o total) ficam de fora da visão de uma conta.
-  FinanceData _buildScoped(String accId) {
-    final acc = data.accountById[accId];
+  /// para o total) ficam de fora da visão por conta.
+  FinanceData _buildScoped(Set<String> ids) {
+    bool inSet(String? id) => id != null && ids.contains(id);
     return FinanceData(
-      accounts: [?acc],
+      accounts: [
+        for (final a in data.accounts)
+          if (ids.contains(a.id)) a,
+      ],
       cards: const [],
       categories: data.categories,
       projects: data.projects,
       transactions: data.transactions
-          .where((t) => t.accountId == accId || t.destinationAccountId == accId)
+          .where((t) => inSet(t.accountId) || inSet(t.destinationAccountId))
           .toList(),
       recurringRules: data.recurringRules
-          .where((r) => r.accountId == accId)
+          .where((r) => inSet(r.accountId))
           .toList(),
       installmentGroups: data.installmentGroups
-          .where((g) => g.accountId == accId)
+          .where((g) => inSet(g.accountId))
           .toList(),
       invoicePayments: data.invoicePayments
-          .where((p) => p.accountId == accId)
+          .where((p) => inSet(p.accountId))
           .toList(),
       settings: data.settings,
       monthClosings: const [],

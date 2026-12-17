@@ -297,9 +297,9 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     final couple = !scoped && fc.jointAccounts.isNotEmpty;
     final shownView = couple ? view : BalanceView.all;
     final viewFilter = scoped
-        // Conta específica: filtra por ela e zera cartões (conta não tem
-        // cartão). O motor então trata as transferências dela no acumulado.
-        ? filter.copyWith(accountIds: {fc.accountScope!}, cardIds: const {})
+        // Contas do escopo: filtra por elas e zera cartões (conta não tem
+        // cartão). O motor então trata as transferências delas no acumulado.
+        ? filter.copyWith(accountIds: fc.scopeAccountIds!, cardIds: const {})
         : shownView.applyTo(
             filter,
             personal: {
@@ -322,7 +322,8 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     // são globais da carteira (sem conta), então não se aplicam a uma conta
     // específica escopada no topo.
     final scenario = fc.selectedScenario;
-    final scenarioOn = scenario != null &&
+    final scenarioOn =
+        scenario != null &&
         filter.isEmpty &&
         shownView == BalanceView.all &&
         !scoped;
@@ -664,7 +665,12 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     if (canExpand && _expandedRows.isNotEmpty) {
       for (final c in cols) {
         if (e.closingFor(_viewFilter, c.month) != null) {
-          splits[c.month] = _Split(c.income, Money.zero, c.expenses, Money.zero);
+          splits[c.month] = _Split(
+            c.income,
+            Money.zero,
+            c.expenses,
+            Money.zero,
+          );
           continue;
         }
         var ri = Money.zero, pi = Money.zero, re = Money.zero, pe = Money.zero;
@@ -833,7 +839,10 @@ class _ProjectionScreenState extends State<ProjectionScreen>
               }
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [stripe, Expanded(child: inner)],
+                children: [
+                  stripe,
+                  Expanded(child: inner),
+                ],
               );
             }
 
@@ -851,8 +860,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                     padding: const EdgeInsets.only(left: 13),
                     child: Text('INDICADOR', style: headerStyle),
                   ),
-                  for (final (i, r) in display.indexed)
-                    rowBg(i, labelCell(r)),
+                  for (final (i, r) in display.indexed) rowBg(i, labelCell(r)),
                 ],
               ),
             );
