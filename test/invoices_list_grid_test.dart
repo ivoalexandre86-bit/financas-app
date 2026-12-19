@@ -150,11 +150,11 @@ void main() {
       findsNothing,
     );
 
-    // Limpar mostra todos os cartões e todos os meses (6 para trás e 3 à
-    // frente, ou até a última fatura com parcelas lançadas).
+    // Limpar o filtro de mês mostra todos os cartões em todo o período
+    // (padrão: 6 meses a partir do atual) → 2 cartões × 6 meses.
     await tester.tap(find.byKey(const ValueKey('invoices-filters-clear')));
     await tester.pumpAndSettle();
-    expect(rows, findsNWidgets(28));
+    expect(rows, findsNWidgets(12));
 
     // Mês filtra pelo vencimento: no C6 (fecha 25, vence 5) a fatura que
     // vence neste mês é a de referência do mês anterior.
@@ -205,7 +205,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('lembra o mês escolhido ao reabrir; padrão é o mês atual', (
+  testWidgets('período padrão de 6 meses; lembra o mês escolhido ao reabrir', (
     tester,
   ) async {
     final (fc, key) = await setup(tester, showDueMonth: false);
@@ -217,32 +217,38 @@ void main() {
     Finder chip(YearMonth m) =>
         find.byKey(ValueKey('invoices-filter-months-month-${m.key}'));
     bool selected(YearMonth m) => tester.widget<FilterChip>(chip(m)).selected;
+    bool periodSelected(int months) => tester
+        .widget<ChoiceChip>(find.byKey(ValueKey('invoices-period-$months')))
+        .selected;
     Future<void> openFilters() async {
       await tester.tap(find.byKey(const ValueKey('invoices-filters')));
       await tester.pumpAndSettle();
     }
 
-    await openFilters();
-    expect(selected(now), isTrue);
-    expect(selected(now.next), isFalse);
-    expect(
-      find.byKey(ValueKey('invoices-row-$key'), skipOffstage: false),
-      findsNothing,
-    );
-
-    await tester.tap(chip(now));
-    await tester.pumpAndSettle();
-    await tester.tap(chip(now.next));
-    await tester.pumpAndSettle();
+    // Padrão: período de 6 meses, nenhum mês específico filtrado, e a fatura
+    // atual (que vence no mês seguinte) já aparece dentro do período.
+    expect(periodSelected(6), isTrue);
     expect(
       find.byKey(ValueKey('invoices-row-$key'), skipOffstage: false),
       findsOneWidget,
     );
+    await openFilters();
+    expect(selected(now), isFalse);
+    expect(selected(now.next), isFalse);
+
+    // Escolher um mês filtra pelo vencimento e é salvo.
+    await tester.tap(chip(now.next));
+    await tester.pumpAndSettle();
+    expect(selected(now.next), isTrue);
     expect(fc.repo is MemoryRepo, isTrue);
     expect((fc.repo as MemoryRepo).settings.gridFilters?['invoices'], {
+      'from': now.key,
+      'to': now.add(5).key,
+      'preset': 6,
       'cards': <String>[],
       'months': [now.next.key],
       'status': <String>[],
+      'inactive': false,
       'sort': 'due',
       'asc': true,
       'view': 'grid',

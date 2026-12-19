@@ -21,6 +21,7 @@ import 'card_details_screen.dart';
 import 'cards_screen.dart';
 import 'invoice_details_screen.dart';
 import 'invoice_purchases.dart';
+import '../projection/projection_screen.dart';
 import '../../app_shell.dart';
 
 /// Visão consolidada das faturas de todos os cartões: indicadores no topo e
@@ -95,6 +96,12 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   Set<YearMonth>? monthFilter; // null = padrão (mês atual)
   Set<InvoiceStatus> statusFilter = {};
 
+  /// Período exibido (mês de vencimento). Padrão: 6 meses a partir do atual,
+  /// como na Projeção — assim as recorrências dos próximos meses aparecem e
+  /// os totais batem.
+  MonthRange range = MonthRange.starting(YearMonth.now(), 6);
+  int? preset = 6; // null = personalizado
+
   /// Faturas de cartões inativos (histórico). Padrão: ocultas.
   bool showInactive = false;
   _Col sort = _Col.due;
@@ -102,34 +109,108 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   ViewMode view = ViewMode.grid;
   final expanded = <String>{};
 
-  /// Faturas disponíveis de cada cartão: 6 meses para trás e 3 à frente —
-  /// ou até a última fatura com compras lançadas (ex.: parcelas e compras
-  /// importadas para os próximos meses), no máximo 36 meses à frente.
-  static List<YearMonth> _window(
-    CreditCard card,
-    DateTime today,
-    FinanceData data,
-  ) {
-    final cur = BillingCycle.currentInvoice(card, today);
-    var last = cur.add(3);
-    final limit = cur.add(36);
-    for (final t in data.transactions) {
-      if (t.cardId != card.id || t.status == TransactionStatus.cancelled) {
-        continue;
+  /// Meses de fechamento de um cartão cujo **vencimento** cai dentro de
+  /// [range]. Cada fatura é montada por [FinancialEngine.invoice], que já
+  /// projeta as recorrências até o mês pedido — então todo o período
+  /// escolhido aparece e os totais batem com a Projeção.
+  static List<YearMonth> _window(CreditCard card, MonthRange range) {
+    final out = <YearMonth>[];
+    for (
+      var m = range.from.add(-2);
+      m.compareTo(range.to.add(2)) <= 0;
+      m = m.next
+    ) {
+      final due = YearMonth.of(BillingCycle.dueDate(card, m));
+      if (due.compareTo(range.from) >= 0 && due.compareTo(range.to) <= 0) {
+        out.add(m);
       }
-      final m = BillingCycle.invoiceForTransaction(card, t);
-      if (m.compareTo(last) > 0) last = m.compareTo(limit) > 0 ? limit : m;
     }
-    return [for (var m = cur.add(-6); m.compareTo(last) <= 0; m = m.next) m];
+    return out;
   }
 
-  Set<YearMonth> _defaultMonths(DateTime today) => {YearMonth.of(today)};
+  void _setPreset(int months) => setFilters(() {
+    preset = months;
+    range = MonthRange.starting(range.from, months);
+  });
+
+  void _shiftPeriod(int months) => setFilters(() {
+    range = MonthRange(range.from.add(months), range.to.add(months));
+  });
+
+  Future<void> _customRange() async {
+    final r = await showDialog<MonthRange>(
+      context: context,
+      builder: (_) => MonthRangeDialog(initial: range),
+    );
+    if (r != null) {
+      setFilters(() {
+        range = r;
+        preset = null;
+      });
+    }
+  }
+
+  /// Barra de período (3/6/12/24 meses + personalizado + navegação), igual
+  /// ao padrão da Projeção.
+  Widget _periodBar(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final m in const [3, 6, 12, 24])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  key: ValueKey('invoices-period-$m'),
+                  label: Text('$m meses'),
+                  selected: preset == m,
+                  onSelected: (_) => _setPreset(m),
+                ),
+              ),
+            ChoiceChip(
+              key: const ValueKey('invoices-period-custom'),
+              avatar: const Icon(Icons.date_range, size: 16),
+              label: const Text('Personalizado'),
+              selected: preset == null,
+              onSelected: (_) => _customRange(),
+            ),
+          ],
+        ),
+      ),
+      Row(
+        children: [
+          IconButton(
+            tooltip: 'Voltar 1 mês',
+            onPressed: () => _shiftPeriod(-1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          Expanded(
+            child: Text(
+              '${range.from.shortLabel} – ${range.to.shortLabel}',
+              textAlign: TextAlign.center,
+              style: context.text.titleSmall,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Avançar 1 mês',
+            onPressed: () => _shiftPeriod(1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    ],
+  );
 
   @override
   String get filterKey => 'invoices';
 
   @override
   Map<String, Object?> filtersToJson() => {
+    'from': range.from.key,
+    'to': range.to.key,
+    'preset': preset,
     'cards': FilterJson.ids(cardFilter),
     if (monthFilter != null) 'months': FilterJson.months(monthFilter!),
     'status': FilterJson.enums(statusFilter),
@@ -142,6 +223,12 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   @override
   void restoreFilters(Map<String, Object?> j, FinanceController fc) {
     cardFilter = FilterJson.idSet(j['cards'], fc.data.cards.map((c) => c.id));
+    final from = FilterJson.month(j['from']);
+    final to = FilterJson.month(j['to']);
+    if (from != null && to != null && from.compareTo(to) <= 0) {
+      range = MonthRange(from, to);
+      preset = j['preset'] as int?;
+    }
     if (j.containsKey('months')) monthFilter = FilterJson.monthSet(j['months']);
     statusFilter = FilterJson.enumSet(InvoiceStatus.values, j['status']);
     showInactive = j['inactive'] as bool? ?? false;
@@ -152,7 +239,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
 
   int get _activeFilters =>
       (cardFilter.isEmpty ? 0 : 1) +
-      ((monthFilter?.isEmpty ?? false) ? 0 : 1) +
+      ((monthFilter?.isEmpty ?? true) ? 0 : 1) +
       (statusFilter.isEmpty ? 0 : 1) +
       (showInactive ? 1 : 0);
 
@@ -209,12 +296,12 @@ class _InvoicesScreenState extends State<InvoicesScreen>
         ),
       );
     }
-    final months = monthFilter ?? _defaultMonths(e.today);
+    final months = monthFilter ?? <YearMonth>{};
     YearMonth dueMonth(CreditCard c, YearMonth m) =>
         YearMonth.of(BillingCycle.dueDate(c, m));
     final allMonths = {
       for (final c in cards)
-        for (final m in _window(c, e.today, fc.data)) dueMonth(c, m),
+        for (final m in _window(c, range)) dueMonth(c, m),
     }.toList()..sort();
     // Escopo de contas do topo: mostra só os cartões pagos por essas contas.
     final scopeIds = fc.scopeAccountIds;
@@ -230,7 +317,7 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     final rows =
         [
               for (final card in shownCards)
-                for (final m in _window(card, e.today, fc.data))
+                for (final m in _window(card, range))
                   if (months.isEmpty || months.contains(dueMonth(card, m)))
                     _Summary.of(e, e.invoice(card, m)),
             ]
@@ -358,6 +445,8 @@ class _InvoicesScreenState extends State<InvoicesScreen>
                     child: const AccountScopeField(),
                   ),
                 ),
+              _periodBar(context),
+              const SizedBox(height: 10),
               _Kpis(summaries: rows, engine: e, cards: shownCards),
               const SizedBox(height: 12),
               const SizedBox(height: 12),
