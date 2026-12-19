@@ -74,7 +74,10 @@ class FgtsNetWorthCard extends StatelessWidget {
 
 /// Patrimônio líquido: contas + bens − dívidas − cartões − parcelas.
 class NetWorthScreen extends StatefulWidget {
-  const NetWorthScreen({super.key});
+  /// Embutida como aba da Central de Patrimônio: sem AppBar própria; o seletor
+  /// de visão (cards/grade) vai para um cabeçalho inline.
+  final bool embedded;
+  const NetWorthScreen({super.key, this.embedded = false});
   @override
   State<NetWorthScreen> createState() => _NetWorthScreenState();
 }
@@ -116,18 +119,19 @@ class _NetWorthScreenState extends State<NetWorthScreen>
     final points = nwe.history(fc.assets);
     final goods = fc.assets.where((a) => !a.isLiability && !a.isFgts).toList();
     final debts = fc.assets.where((a) => a.isLiability).toList();
+    final viewToggle = ViewModeToggle(
+      keyPrefix: 'networth',
+      mode: view,
+      onChanged: (v) => setFilters(() => view = v),
+    );
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Patrimônio'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'networth',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-        ],
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('Patrimônio'),
+              actions: [viewToggle],
+            ),
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
         heroTag: 'fab-asset',
@@ -138,6 +142,14 @@ class _NetWorthScreenState extends State<NetWorthScreen>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
+          if (widget.embedded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: viewToggle,
+              ),
+            ),
           NetWorthSummary(netWorth: nw),
           const SizedBox(height: 12),
           SectionCard(

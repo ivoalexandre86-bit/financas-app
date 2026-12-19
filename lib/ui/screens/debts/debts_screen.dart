@@ -22,39 +22,123 @@ import '../../app_shell.dart';
 /// Dívidas e contratos: empréstimos e financiamentos, simulação Price × SAC,
 /// comparação entre dívidas e simulações salvas. Só planeja: nada é pago
 /// nem alterado no credor.
+/// Rótulos e conteúdo das quatro seções, reusados pela tela standalone (abas
+/// na AppBar) e pelo modo embutido (seletor inline de pílulas).
+const _debtTabLabels = [
+  'Contratos',
+  'Novo financiamento',
+  'Comparar dívidas',
+  'Simulações salvas',
+];
+
+List<Widget> _debtTabViews() => const [
+  _ContractsTab(),
+  NewFinancingTab(),
+  CompareDebtsTab(),
+  _ScenariosTab(),
+];
+
 class DebtsScreen extends StatelessWidget {
   final int initialTab;
-  const DebtsScreen({super.key, this.initialTab = 0});
+
+  /// Embutida como aba da Central de Patrimônio: sem AppBar própria; as abas
+  /// internas viram um seletor de pílulas no topo do corpo.
+  final bool embedded;
+  const DebtsScreen({super.key, this.initialTab = 0, this.embedded = false});
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 4,
-    initialIndex: initialTab,
-    child: Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Dívidas e contratos'),
-        bottom: const TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: [
-            Tab(text: 'Contratos'),
-            Tab(text: 'Novo financiamento'),
-            Tab(text: 'Comparar dívidas'),
-            Tab(text: 'Simulações salvas'),
-          ],
+  Widget build(BuildContext context) {
+    if (embedded) return _DebtsEmbedded(initialTab: initialTab);
+    return DefaultTabController(
+      length: 4,
+      initialIndex: initialTab,
+      child: Scaffold(
+        appBar: AppBar(
+          leading: ShellMenuButton.maybe(context),
+          title: const Text('Dívidas e contratos'),
+          bottom: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [
+              for (final t in _debtTabLabels) Tab(text: t),
+            ],
+          ),
         ),
+        body: TabBarView(children: _debtTabViews()),
       ),
-      body: const TabBarView(
+    );
+  }
+}
+
+/// Modo embutido das Dívidas: em vez de uma segunda fileira de abas (que
+/// confundiria com a TabBar da central), o seletor das quatro seções é uma
+/// fileira rolável de pílulas (ChoiceChip). Mantém o swipe e o estado de cada
+/// seção via [TabController].
+class _DebtsEmbedded extends StatefulWidget {
+  final int initialTab;
+  const _DebtsEmbedded({this.initialTab = 0});
+
+  @override
+  State<_DebtsEmbedded> createState() => _DebtsEmbeddedState();
+}
+
+class _DebtsEmbeddedState extends State<_DebtsEmbedded>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(
+    length: 4,
+    vsync: this,
+    initialIndex: widget.initialTab.clamp(0, 3),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // Atualiza as pílulas quando a seção muda (toque ou swipe).
+    _tabs.addListener(_onTab);
+  }
+
+  void _onTab() {
+    if (!_tabs.indexIsChanging && mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tabs.removeListener(_onTab);
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Column(
         children: [
-          _ContractsTab(),
-          NewFinancingTab(),
-          CompareDebtsTab(),
-          _ScenariosTab(),
+          SizedBox(
+            height: 52,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              children: [
+                for (var i = 0; i < _debtTabLabels.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      key: ValueKey('debts-pill-$i'),
+                      label: Text(_debtTabLabels[i]),
+                      selected: _tabs.index == i,
+                      onSelected: (_) => _tabs.animateTo(i),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(controller: _tabs, children: _debtTabViews()),
+          ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 // -----------------------------------------------------------------------------

@@ -21,15 +21,13 @@ import 'screens/assistant/assistant_screen.dart';
 import 'screens/budgets/budgets_screen.dart';
 import 'screens/calculator/calculator_screen.dart';
 import 'screens/calculators/calculators_screen.dart';
-import 'screens/debts/debts_screen.dart';
 import 'screens/calendar/calendar_screen.dart';
 import 'screens/cards/invoices_screen.dart';
 import 'screens/analytics/analysis_center_screen.dart';
 import 'screens/goals/goals_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/integrations/integrations_center_screen.dart';
-import 'screens/fgts/fgts_screen.dart';
-import 'screens/networth/networth_screen.dart';
+import 'screens/patrimony/patrimony_center_screen.dart';
 import 'screens/projection/projection_screen.dart';
 import 'screens/projects/projects_screen.dart';
 import 'screens/settings/lock_screen.dart';
@@ -152,6 +150,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// Destinos antigos que agora são abas da central de análises.
   static const _analysisTabAliases = {'export': 1};
 
+  /// Destinos antigos que agora são abas da central de patrimônio.
+  static const _patrimonyTabAliases = {'fgts': 1, 'debts': 2};
+
   /// Abre a fatura do link do lembrete por e-mail, se o cartão estiver
   /// entre os que a pessoa enxerga.
   void _openLinkedInvoice(FinanceController fc) {
@@ -201,6 +202,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (analysisTab != null) {
       AnalysisCenterScreen.requestedTab.value = analysisTab;
       id = 'dashboards';
+    }
+    final patrimonyTab = _patrimonyTabAliases[id];
+    if (patrimonyTab != null) {
+      PatrimonyCenterScreen.requestedTab.value = patrimonyTab;
+      id = 'networth';
     }
     selected = id;
     _visited.add(id);
@@ -407,18 +413,14 @@ const menuGroups = <MenuGroup>[
     ),
   ]),
   MenuGroup('patrimony', Icons.savings_outlined, 'Patrimônio', [
+    // Central de patrimônio: Patrimônio, FGTS e Dívidas e contratos em abas
+    // numa tela só. Os ids antigos 'fgts' e 'debts' continuam abrindo a aba
+    // certa (ver _patrimonyTabAliases); 'networth' é reusado como id.
     MenuDest(
       'networth',
-      Icons.account_balance_wallet_outlined,
+      Icons.savings_outlined,
       'Patrimônio',
-      NetWorthScreen(),
-    ),
-    MenuDest('fgts', Icons.work_history_outlined, 'FGTS', FgtsScreen()),
-    MenuDest(
-      'debts',
-      Icons.request_quote_outlined,
-      'Dívidas e contratos',
-      DebtsScreen(),
+      PatrimonyCenterScreen(),
     ),
   ]),
   MenuGroup('analytics', Icons.analytics_outlined, 'Análises', [

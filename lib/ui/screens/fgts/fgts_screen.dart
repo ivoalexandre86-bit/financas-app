@@ -19,23 +19,31 @@ import '../projection/projection_screen.dart';
 
 /// FGTS: saldo como ativo à parte e saques simulados em cenários.
 class FgtsScreen extends StatelessWidget {
-  const FgtsScreen({super.key});
+  /// Embutida como aba da Central de Patrimônio: sem AppBar própria.
+  final bool embedded;
+  const FgtsScreen({super.key, this.embedded = false});
 
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final a = fc.fgts;
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('FGTS'),
-      ),
+      appBar: embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('FGTS'),
+            ),
       floatingActionButton: a == null
           ? null
           : FloatingActionButton.extended(
               isExtended: !isPhone(context),
               key: const ValueKey('fgts-new-withdrawal'),
-              heroTag: 'fab-fgts',
+              // Tag distinta no modo embutido: a aba FGTS da central fica
+              // montada ao mesmo tempo que a FgtsScreen standalone empurrada
+              // pelo card "FGTS" do Patrimônio; tags iguais entre rotas
+              // disparariam um voo de Hero na transição.
+              heroTag: embedded ? 'fab-fgts-embedded' : 'fab-fgts',
               onPressed: () =>
                   push(context, FgtsWithdrawalFormScreen(fgtsId: a.id)),
               icon: const Icon(Icons.add),
