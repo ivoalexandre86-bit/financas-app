@@ -24,8 +24,7 @@ import 'screens/calculators/calculators_screen.dart';
 import 'screens/debts/debts_screen.dart';
 import 'screens/calendar/calendar_screen.dart';
 import 'screens/cards/invoices_screen.dart';
-import 'screens/dashboards/dashboards_screen.dart';
-import 'screens/export/export_screen.dart';
+import 'screens/analytics/analysis_center_screen.dart';
 import 'screens/goals/goals_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/integrations/integrations_center_screen.dart';
@@ -150,6 +149,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// Destinos antigos que agora são abas da central de integrações.
   static const _integrationsTabAliases = {'import': 1};
 
+  /// Destinos antigos que agora são abas da central de análises.
+  static const _analysisTabAliases = {'export': 1};
+
   /// Abre a fatura do link do lembrete por e-mail, se o cartão estiver
   /// entre os que a pessoa enxerga.
   void _openLinkedInvoice(FinanceController fc) {
@@ -194,6 +196,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (integrationsTab != null) {
       IntegrationsCenterScreen.requestedTab.value = integrationsTab;
       id = 'open-finance';
+    }
+    final analysisTab = _analysisTabAliases[id];
+    if (analysisTab != null) {
+      AnalysisCenterScreen.requestedTab.value = analysisTab;
+      id = 'dashboards';
     }
     selected = id;
     _visited.add(id);
@@ -415,18 +422,14 @@ const menuGroups = <MenuGroup>[
     ),
   ]),
   MenuGroup('analytics', Icons.analytics_outlined, 'Análises', [
-    // Central de análises.
+    // Central de análises: Painéis e Exportar relatórios em abas numa tela
+    // só. O id antigo 'export' continua abrindo a aba certa (ver
+    // _analysisTabAliases); 'dashboards' é reusado como id.
     MenuDest(
       'dashboards',
       Icons.insights_outlined,
-      'Painéis',
-      DashboardsScreen(),
-    ),
-    MenuDest(
-      'export',
-      Icons.download_outlined,
-      'Exportar relatórios',
-      ExportScreen(),
+      'Painéis e relatórios',
+      AnalysisCenterScreen(),
     ),
     // Ferramentas financeiras.
     MenuDest(

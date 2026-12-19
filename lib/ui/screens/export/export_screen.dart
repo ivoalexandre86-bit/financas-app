@@ -32,7 +32,9 @@ enum ExportFormat {
 
 /// Exporta lançamentos e relatórios do período para Excel, CSV ou PDF.
 class ExportScreen extends StatefulWidget {
-  const ExportScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold AppBar próprio.
+  final bool embedded;
+  const ExportScreen({super.key, this.embedded = false});
   @override
   State<ExportScreen> createState() => _ExportScreenState();
 }
@@ -90,10 +92,12 @@ class _ExportScreenState extends State<ExportScreen> {
     final r = ReportExport(fc.engine, from, to);
     final rows = r.rows.length;
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Exportar relatórios'),
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('Exportar relatórios'),
+            ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

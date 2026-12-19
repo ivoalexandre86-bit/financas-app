@@ -16,11 +16,17 @@ class DashboardsScreen extends StatefulWidget {
   final String? dashboardId;
   final bool startEditing;
   final YearMonth? reference;
+
+  /// Embutida como aba de uma central: sem Scaffold AppBar próprio; o
+  /// seletor de painel e os botões (Personalizar/Gerenciar) vão para uma
+  /// linha inline no topo do corpo.
+  final bool embedded;
   const DashboardsScreen({
     super.key,
     this.dashboardId,
     this.startEditing = false,
     this.reference,
+    this.embedded = false,
   });
 
   @override
@@ -80,55 +86,44 @@ class _DashboardsScreenState extends State<DashboardsScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: PopupMenuButton<String>(
-          tooltip: 'Trocar de painel',
-          onSelected: (id) => setState(() => currentId = id),
-          itemBuilder: (_) => [
-            for (final x in fc.dashboards)
-              CheckedPopupMenuItem(
-                value: x.id,
-                checked: x.id == d.id,
-                child: Text(x.isDefault ? '${x.name} · padrão' : x.name),
-              ),
-          ],
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
-              const Icon(Icons.arrow_drop_down),
-            ],
+    final panelSelector = PopupMenuButton<String>(
+      tooltip: 'Trocar de painel',
+      onSelected: (id) => setState(() => currentId = id),
+      itemBuilder: (_) => [
+        for (final x in fc.dashboards)
+          CheckedPopupMenuItem(
+            value: x.id,
+            checked: x.id == d.id,
+            child: Text(x.isDefault ? '${x.name} · padrão' : x.name),
           ),
-        ),
-        actions: [
-          if (!editing)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: FilledButton.tonalIcon(
-                icon: const Icon(Icons.dashboard_customize_outlined),
-                label: const Text('Personalizar'),
-                onPressed: () => setState(() => editing = true),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: FilledButton.icon(
-                icon: const Icon(Icons.check),
-                label: const Text('Concluir'),
-                onPressed: () {
-                  setState(() => editing = false);
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('Painel salvo')));
-                },
-              ),
-            ),
-          PopupMenuButton<String>(
-            tooltip: 'Gerenciar painéis',
-            onSelected: (v) async {
+      ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
+          const Icon(Icons.arrow_drop_down),
+        ],
+      ),
+    );
+    final customizeToggle = !editing
+        ? FilledButton.tonalIcon(
+            icon: const Icon(Icons.dashboard_customize_outlined),
+            label: const Text('Personalizar'),
+            onPressed: () => setState(() => editing = true),
+          )
+        : FilledButton.icon(
+            icon: const Icon(Icons.check),
+            label: const Text('Concluir'),
+            onPressed: () {
+              setState(() => editing = false);
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('Painel salvo')));
+            },
+          );
+    final manageMenu = PopupMenuButton<String>(
+      tooltip: 'Gerenciar painéis',
+      onSelected: (v) async {
               switch (v) {
                 case 'new':
                   final name = await _askName('Novo painel');
@@ -197,22 +192,57 @@ class _DashboardsScreenState extends State<DashboardsScreen> {
               if (fc.dashboards.length > 1)
                 const PopupMenuItem(value: 'delete', child: Text('Excluir')),
             ],
-          ),
-        ],
-      ),
-      floatingActionButton: editing
-          ? FloatingActionButton.extended(
-              isExtended: !isPhone(context),
-              heroTag: 'fab-add-chart',
-              icon: const Icon(Icons.add_chart),
-              label: const Text('Adicionar gráfico'),
-              onPressed: () =>
-                  DashboardGrid.addChart(context, fc, d, reference),
-            )
-          : null,
+          );
+    final fab = editing
+        ? FloatingActionButton.extended(
+            isExtended: !isPhone(context),
+            heroTag: 'fab-add-chart',
+            icon: const Icon(Icons.add_chart),
+            label: const Text('Adicionar gráfico'),
+            onPressed: () => DashboardGrid.addChart(context, fc, d, reference),
+          )
+        : null;
+    return Scaffold(
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: panelSelector,
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: customizeToggle,
+                ),
+                manageMenu,
+              ],
+            ),
+      floatingActionButton: fab,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
+          if (widget.embedded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Align limita a largura do seletor (Text com ellipsis);
+                  // os botões vão num Wrap para nunca estourar na horizontal
+                  // sob escala de texto grande.
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: panelSelector,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [customizeToggle, manageMenu],
+                  ),
+                ],
+              ),
+            ),
           if (editing)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
