@@ -303,15 +303,19 @@ class _InvoicesScreenState extends State<InvoicesScreen>
       for (final c in cards)
         for (final m in _window(c, range)) dueMonth(c, m),
     }.toList()..sort();
-    // Escopo de contas do topo: mostra só os cartões pagos por essas contas.
+    // Escopo de contas do topo: mostra os cartões pagos por essas contas.
+    // Cartões sem conta de pagamento vinculada não pertencem a nenhuma conta,
+    // então nenhum escopo por conta pode escondê-los — aparecem sempre (senão
+    // sumiriam de todo escopo que não fosse "Todas", inclusive ao marcar todas
+    // as contas, o que confundia: parecia que o filtro não carregava nada).
     final scopeIds = fc.scopeAccountIds;
     final shownCards = cards
         .where((c) => cardFilter.isEmpty || cardFilter.contains(c.id))
         .where(
           (c) =>
               scopeIds == null ||
-              (c.paymentAccountId != null &&
-                  scopeIds.contains(c.paymentAccountId)),
+              c.paymentAccountId == null ||
+              scopeIds.contains(c.paymentAccountId),
         )
         .toList();
     final rows =
