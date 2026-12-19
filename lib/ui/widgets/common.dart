@@ -159,39 +159,51 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48, color: context.fin.subtle),
-            const SizedBox(height: 12),
+    final content = Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 48, color: context.fin.subtle),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: context.text.titleMedium,
+            textAlign: TextAlign.center,
+          ),
+          if (message != null) ...[
+            const SizedBox(height: 6),
             Text(
-              title,
-              style: context.text.titleMedium,
+              message!,
+              style: context.text.bodyMedium?.copyWith(
+                color: context.fin.subtle,
+              ),
               textAlign: TextAlign.center,
             ),
-            if (message != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                message!,
-                style: context.text.bodyMedium?.copyWith(
-                  color: context.fin.subtle,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-            if (actionLabel != null) ...[
-              const SizedBox(height: 16),
-              FilledButton.tonal(
-                onPressed: onAction,
-                child: Text(actionLabel!),
-              ),
-            ],
           ],
-        ),
+          if (actionLabel != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(
+              onPressed: onAction,
+              child: Text(actionLabel!),
+            ),
+          ],
+        ],
       ),
+    );
+    // Centraliza quando há espaço; se a altura for apertada (ex.: dentro de
+    // abas no celular), rola em vez de estourar. Em altura ilimitada (dentro
+    // de uma lista), fica só centralizado.
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (!c.hasBoundedHeight) return Center(child: content);
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: c.maxHeight),
+            child: Center(child: content),
+          ),
+        );
+      },
     );
   }
 }

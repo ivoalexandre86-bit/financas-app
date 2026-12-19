@@ -17,7 +17,14 @@ import '../../app_shell.dart';
 /// adicionar subcategorias.
 class CategoriesScreen extends StatefulWidget {
   final CategoryKind initialKind;
-  const CategoriesScreen({super.key, this.initialKind = CategoryKind.expense});
+
+  /// Embutida como aba de uma central: sem Scaffold/AppBar/FAB próprios.
+  final bool embedded;
+  const CategoriesScreen({
+    super.key,
+    this.initialKind = CategoryKind.expense,
+    this.embedded = false,
+  });
   @override
   State<CategoriesScreen> createState() => _CategoriesScreenState();
 }
@@ -207,18 +214,19 @@ class _CategoriesScreenState extends State<CategoriesScreen>
       );
     }
 
+    final viewToggle = ViewModeToggle(
+      keyPrefix: 'categories',
+      mode: view,
+      onChanged: (v) => setFilters(() => view = v),
+    );
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Categorias'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'categories',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-        ],
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('Categorias'),
+              actions: [viewToggle],
+            ),
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
         heroTag: 'fab-cat',
@@ -231,6 +239,14 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           constraints: const BoxConstraints(maxWidth: 820),
           child: Column(
             children: [
+              if (widget.embedded)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: viewToggle,
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: SegmentedButton<CategoryKind>(

@@ -24,32 +24,28 @@ import 'screens/calculators/calculators_screen.dart';
 import 'screens/debts/debts_screen.dart';
 import 'screens/calendar/calendar_screen.dart';
 import 'screens/cards/invoices_screen.dart';
-import 'screens/categories/categories_screen.dart';
 import 'screens/dashboards/dashboards_screen.dart';
 import 'screens/export/export_screen.dart';
 import 'screens/goals/goals_screen.dart';
 import 'screens/home/home_screen.dart';
-import 'screens/import/expense_import_screen.dart';
+import 'screens/integrations/integrations_center_screen.dart';
 import 'screens/fgts/fgts_screen.dart';
 import 'screens/networth/networth_screen.dart';
-import 'screens/installments/installments_screen.dart';
-import 'screens/open_finance/open_finance_screen.dart';
 import 'screens/projection/projection_screen.dart';
 import 'screens/projects/projects_screen.dart';
-import 'screens/recurring/recurring_screen.dart';
-import 'screens/rules/category_rules_screen.dart';
 import 'screens/settings/lock_screen.dart';
 import 'screens/settings/settings_screen.dart';
 import 'screens/settings/whatsapp_screen.dart';
 import 'screens/simulations/simulations_screen.dart';
 import 'screens/subscriptions/subscriptions_screen.dart';
 import 'screens/transactions/entries_screen.dart';
+import 'screens/transactions/entries_center_screen.dart';
 import 'screens/users/users_screen.dart';
 import 'screens/account/account_members_screen.dart';
 import 'screens/cards/invoice_details_screen.dart';
 import 'widgets/common.dart';
-import 'screens/receipts/establishments_screen.dart';
 import 'screens/receipts/receipt_capture_screen.dart';
+import 'screens/registry/registry_center_screen.dart';
 
 /// Estrutura principal com o menu lateral recolhível, em seções.
 class AppShell extends StatefulWidget {
@@ -145,6 +141,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     'shared': EntriesView.shared,
   };
 
+  /// Destinos antigos que agora são abas da central de lançamentos.
+  static const _entriesTabAliases = {'recurring': 1, 'installments': 2};
+
+  /// Destinos antigos que agora são abas da central de cadastros.
+  static const _registryTabAliases = {'rules': 1, 'establishments': 2};
+
+  /// Destinos antigos que agora são abas da central de integrações.
+  static const _integrationsTabAliases = {'import': 1};
+
   /// Abre a fatura do link do lembrete por e-mail, se o cartão estiver
   /// entre os que a pessoa enxerga.
   void _openLinkedInvoice(FinanceController fc) {
@@ -174,6 +179,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (alias != null) {
       EntriesScreen.requested.value = alias;
       id = 'transactions';
+    }
+    final tab = _entriesTabAliases[id];
+    if (tab != null) {
+      EntriesCenterScreen.requestedTab.value = tab;
+      id = 'transactions';
+    }
+    final registryTab = _registryTabAliases[id];
+    if (registryTab != null) {
+      RegistryCenterScreen.requestedTab.value = registryTab;
+      id = 'categories';
+    }
+    final integrationsTab = _integrationsTabAliases[id];
+    if (integrationsTab != null) {
+      IntegrationsCenterScreen.requestedTab.value = integrationsTab;
+      id = 'open-finance';
     }
     selected = id;
     _visited.add(id);
@@ -320,64 +340,36 @@ const menuHome = MenuDest(
   HomeScreen(),
 );
 
-/// Hierarquia do menu, na ordem do uso: lançar (inclui faturas) → contas e
-/// cartões → planejar (inclui importar planilha) → configurar.
+/// Hierarquia do menu em 8 categorias (Início fica sempre no topo, à parte):
+/// Finanças → Planejamento → Patrimônio → Análises → Inteligência e automação
+/// → Configurações → Administração. Os ids dos destinos são preservados — são
+/// a chave de compatibilidade dos menus salvos e dos atalhos. A consolidação
+/// de telas em "centrais com abas" é uma fase posterior; aqui é só o
+/// reagrupamento.
 const menuGroups = <MenuGroup>[
-  MenuGroup('entries', Icons.receipt_long_outlined, 'Lançamentos', [
-    // Transações, Outras despesas e Compartilhadas numa tela só (o id
-    // 'transactions' fica para não perder menus organizados pelo usuário).
+  MenuGroup('finance', Icons.account_balance_wallet_outlined, 'Finanças', [
+    // Central de lançamentos: Movimentações (Transações + Outras despesas +
+    // Compartilhadas), Recorrências e Parcelamentos em abas numa tela só. Os
+    // ids antigos 'recurring' e 'installments' continuam abrindo a aba certa
+    // (ver _entriesTabAliases).
     MenuDest(
       'transactions',
       Icons.receipt_long_outlined,
-      'Movimentações',
-      EntriesScreen(),
+      'Lançamentos',
+      EntriesCenterScreen(),
     ),
-    // Foto da nota fiscal/cupom, áudio ou link da NFC-e, lidos pela IA.
-    MenuDest(
-      'receipt-capture',
-      Icons.document_scanner_outlined,
-      'Lançar por foto ou áudio',
-      ReceiptCaptureScreen(),
-    ),
-    MenuDest('recurring', Icons.autorenew, 'Recorrências', RecurringScreen()),
-    MenuDest(
-      'installments',
-      Icons.view_week_outlined,
-      'Parcelamentos',
-      InstallmentsScreen(),
-    ),
+    // Central de cartões.
     MenuDest('invoices', Icons.receipt_outlined, 'Faturas', InvoicesScreen()),
-    MenuDest(
-      'calendar',
-      Icons.calendar_month_outlined,
-      'Calendário',
-      CalendarScreen(),
-    ),
-    // Fontes automáticas de lançamentos: o bot do WhatsApp e o banco.
-    MenuDest('whatsapp', Icons.chat_outlined, 'WhatsApp', WhatsAppMenuPage()),
-    MenuDest(
-      'open-finance',
-      Icons.hub_outlined,
-      'Open Finance',
-      OpenFinanceScreen(),
-    ),
-  ]),
-  MenuGroup('wallet', Icons.account_balance_wallet_outlined, 'Carteira', [
+    // Contas bancárias.
     MenuDest(
       'wallet-manage',
       Icons.account_balance_wallet_outlined,
       'Contas e cartões',
       WalletScreen(),
     ),
-    MenuDest(
-      'networth',
-      Icons.account_balance_wallet_outlined,
-      'Patrimônio',
-      NetWorthScreen(),
-    ),
-    MenuDest('fgts', Icons.work_history_outlined, 'FGTS', FgtsScreen()),
   ]),
   MenuGroup('planning', Icons.insights_outlined, 'Planejamento', [
+    // Planejamento financeiro: projeção, simulações (cenários) e agenda.
     MenuDest(
       'projection',
       Icons.table_chart_outlined,
@@ -385,44 +377,45 @@ const menuGroups = <MenuGroup>[
       ProjectionScreen(),
     ),
     MenuDest(
-      'assistant',
-      Icons.auto_awesome_outlined,
-      'Assistente IA',
-      AssistantScreen(),
+      'simulations',
+      Icons.science_outlined,
+      'Simulações',
+      SimulationsScreen(),
     ),
-    MenuDest('budgets', Icons.savings_outlined, 'Orçamentos', BudgetsScreen()),
+    MenuDest(
+      'calendar',
+      Icons.calendar_month_outlined,
+      'Calendário',
+      CalendarScreen(),
+    ),
+    // Metas e projetos.
     MenuDest('goals', Icons.emoji_events_outlined, 'Metas', GoalsScreen()),
+    MenuDest('projects', Icons.flag_outlined, 'Projetos', ProjectsScreen()),
+    MenuDest('budgets', Icons.savings_outlined, 'Orçamentos', BudgetsScreen()),
     MenuDest(
       'subscriptions',
       Icons.subscriptions_outlined,
       'Assinaturas',
       SubscriptionsScreen(),
     ),
+  ]),
+  MenuGroup('patrimony', Icons.savings_outlined, 'Patrimônio', [
+    MenuDest(
+      'networth',
+      Icons.account_balance_wallet_outlined,
+      'Patrimônio',
+      NetWorthScreen(),
+    ),
+    MenuDest('fgts', Icons.work_history_outlined, 'FGTS', FgtsScreen()),
     MenuDest(
       'debts',
       Icons.request_quote_outlined,
       'Dívidas e contratos',
       DebtsScreen(),
     ),
-    MenuDest(
-      'calculator',
-      Icons.calculate,
-      'Calculadora e anotações',
-      CalculatorScreen(),
-    ),
-    MenuDest(
-      'calculators',
-      Icons.calculate_outlined,
-      'Calculadoras',
-      CalculatorsScreen(),
-    ),
-    MenuDest('projects', Icons.flag_outlined, 'Projetos', ProjectsScreen()),
-    MenuDest(
-      'simulations',
-      Icons.science_outlined,
-      'Simulações',
-      SimulationsScreen(),
-    ),
+  ]),
+  MenuGroup('analytics', Icons.analytics_outlined, 'Análises', [
+    // Central de análises.
     MenuDest(
       'dashboards',
       Icons.insights_outlined,
@@ -430,50 +423,74 @@ const menuGroups = <MenuGroup>[
       DashboardsScreen(),
     ),
     MenuDest(
-      'import',
-      Icons.upload_file,
-      'Importar planilha',
-      ExpenseImportScreen(),
-    ),
-    MenuDest(
       'export',
       Icons.download_outlined,
       'Exportar relatórios',
       ExportScreen(),
     ),
+    // Ferramentas financeiras.
+    MenuDest(
+      'calculators',
+      Icons.calculate_outlined,
+      'Calculadoras',
+      CalculatorsScreen(),
+    ),
+    MenuDest(
+      'calculator',
+      Icons.calculate,
+      'Calculadora e anotações',
+      CalculatorScreen(),
+    ),
   ]),
+  MenuGroup(
+    'intelligence',
+    Icons.auto_awesome_outlined,
+    'Inteligência e automação',
+    [
+      // Central de IA: assistente, WhatsApp e lançamento por foto/áudio.
+      MenuDest(
+        'assistant',
+        Icons.auto_awesome_outlined,
+        'Assistente IA',
+        AssistantScreen(),
+      ),
+      MenuDest('whatsapp', Icons.chat_outlined, 'WhatsApp', WhatsAppMenuPage()),
+      // Foto da nota fiscal/cupom, áudio ou link da NFC-e, lidos pela IA.
+      MenuDest(
+        'receipt-capture',
+        Icons.document_scanner_outlined,
+        'Lançar por foto ou áudio',
+        ReceiptCaptureScreen(),
+      ),
+      // Central de integrações: Open Finance e Importar planilha em abas
+      // numa tela só. O id antigo 'import' continua abrindo a aba certa
+      // (ver _integrationsTabAliases); 'open-finance' é reusado como id.
+      MenuDest(
+        'open-finance',
+        Icons.hub_outlined,
+        'Integrações',
+        IntegrationsCenterScreen(),
+      ),
+    ],
+  ),
   MenuGroup('settings-group', Icons.settings_outlined, 'Configurações', [
+    // Personalização.
     MenuDest('settings', Icons.tune, 'Preferências', SettingsScreen()),
+    // Central de cadastros: Categorias, Regras e Estabelecimentos em abas
+    // numa tela só. Os ids antigos 'rules'/'establishments' continuam
+    // abrindo a aba certa (ver _registryTabAliases).
+    MenuDest(
+      'categories',
+      Icons.category_outlined,
+      'Cadastros',
+      RegistryCenterScreen(),
+    ),
+    // Gestão de acessos.
     MenuDest(
       'account-members',
       Icons.group_add_outlined,
       'Pessoas na conta',
       AccountMembersScreen(),
-    ),
-    MenuDest(
-      'categories',
-      Icons.category_outlined,
-      'Categorias',
-      CategoriesScreen(),
-    ),
-    MenuDest(
-      'rules',
-      Icons.rule_outlined,
-      'Regras de categoria',
-      CategoryRulesScreen(),
-    ),
-    MenuDest(
-      'establishments',
-      Icons.storefront_outlined,
-      'Estabelecimentos',
-      EstablishmentsScreen(),
-    ),
-    // Ajuda: mensagens ao administrador (melhoria, problema, dúvida).
-    MenuDest(
-      'suggestions',
-      Icons.lightbulb_outline,
-      'Sugerir melhoria',
-      SuggestionsScreen(),
     ),
     MenuDest(
       'users',
@@ -482,6 +499,15 @@ const menuGroups = <MenuGroup>[
       UsersScreen(),
       adminOnly: true,
     ),
+    // Sugestões e feedback: mensagens ao administrador.
+    MenuDest(
+      'suggestions',
+      Icons.lightbulb_outline,
+      'Sugerir melhoria',
+      SuggestionsScreen(),
+    ),
+  ]),
+  MenuGroup('admin', Icons.admin_panel_settings_outlined, 'Administração', [
     MenuDest(
       'business',
       Icons.query_stats,
@@ -522,11 +548,13 @@ final defaultMenuSections = <MenuSection>[
 /// nulo = padrão).
 List<MenuGroup> resolveMenuGroups(List<Object?>? layout) {
   if (layout == null) return menuGroups;
+  final migrated = MenuLayout.migrateToCategories(
+    MenuLayout.migrateOpenFinanceToEntries(layout),
+  );
+  // null = era exatamente o padrão antigo → adota o novo padrão de categorias.
+  if (migrated == null || migrated.isEmpty) return menuGroups;
   return [
-    for (final s in MenuLayout.resolve(
-      defaultMenuSections,
-      MenuLayout.migrateOpenFinanceToEntries(layout),
-    ))
+    for (final s in MenuLayout.resolve(defaultMenuSections, migrated))
       menuGroupFor(s),
   ];
 }

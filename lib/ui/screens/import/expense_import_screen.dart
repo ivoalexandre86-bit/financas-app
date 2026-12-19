@@ -30,7 +30,9 @@ SharedController? _sharedOf(BuildContext context) {
 /// baixar um modelo (vários layouts) → selecionar o arquivo → conferir a
 /// prévia → importar como Despesas, Outras despesas ou Compartilhadas.
 class ExpenseImportScreen extends StatefulWidget {
-  const ExpenseImportScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold AppBar próprio.
+  final bool embedded;
+  const ExpenseImportScreen({super.key, this.embedded = false});
 
   @override
   State<ExpenseImportScreen> createState() => _ExpenseImportScreenState();
@@ -631,10 +633,12 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
   Widget build(BuildContext context) {
     if (isGratisPlan(context)) {
       return Scaffold(
-        appBar: AppBar(
-          leading: ShellMenuButton.maybe(context),
-          title: const Text('Importar despesas'),
-        ),
+        appBar: widget.embedded
+            ? null
+            : AppBar(
+                leading: ShellMenuButton.maybe(context),
+                title: const Text('Importar despesas'),
+              ),
         body: EmptyState(
           icon: Icons.workspace_premium_outlined,
           title: 'Importar planilha é do plano Básico',
@@ -648,6 +652,71 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
       );
     }
     final p = plan;
+    final body = p == null ? _intro(context) : _preview(context, p);
+    final bottomBar = p == null
+        ? null
+        : SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Row(
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('import-cancel-bottom'),
+                    onPressed: busy ? null : _cancel,
+                    icon: const Icon(Icons.close),
+                    label: const Text('Cancelar'),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: busy || p.selected.isEmpty ? null : _import,
+                      icon: const Icon(Icons.download_done),
+                      label: Text(
+                        p.selected.isEmpty
+                            ? 'Nenhuma despesa selecionada'
+                            : 'Importar ${p.selected.length} · ${p.selectedTotal.format()}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+    if (widget.embedded) {
+      // Embutida: a central já fornece AppBar/TabBar. As ações (cancelar,
+      // trocar arquivo) e o progresso de carregamento viram controles inline
+      // no topo; a barra Importar/Cancelar continua como bottomNavigationBar.
+      return Scaffold(
+        body: Column(
+          children: [
+            if (busy) const LinearProgressIndicator(minHeight: 2),
+            if (parsed != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('import-cancel'),
+                      tooltip: 'Cancelar importação',
+                      icon: const Icon(Icons.close),
+                      onPressed: busy ? null : _cancel,
+                    ),
+                    IconButton(
+                      tooltip: 'Escolher outro arquivo',
+                      icon: const Icon(Icons.upload_file),
+                      onPressed: busy ? null : _pickFile,
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(child: body),
+          ],
+        ),
+        bottomNavigationBar: bottomBar,
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         leading: ShellMenuButton.maybe(context),
@@ -674,37 +743,8 @@ class _ExpenseImportScreenState extends State<ExpenseImportScreen> {
               )
             : null,
       ),
-      body: p == null ? _intro(context) : _preview(context, p),
-      bottomNavigationBar: p == null
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Row(
-                  children: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('import-cancel-bottom'),
-                      onPressed: busy ? null : _cancel,
-                      icon: const Icon(Icons.close),
-                      label: const Text('Cancelar'),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: busy || p.selected.isEmpty ? null : _import,
-                        icon: const Icon(Icons.download_done),
-                        label: Text(
-                          p.selected.isEmpty
-                              ? 'Nenhuma despesa selecionada'
-                              : 'Importar ${p.selected.length} · ${p.selectedTotal.format()}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+      body: body,
+      bottomNavigationBar: bottomBar,
     );
   }
 

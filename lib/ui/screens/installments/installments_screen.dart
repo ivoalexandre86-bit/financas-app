@@ -124,7 +124,10 @@ enum _Situation {
 }
 
 class InstallmentsScreen extends StatefulWidget {
-  const InstallmentsScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold/AppBar/FAB próprios;
+  /// os controles de filtro/visão vão para o topo do corpo.
+  final bool embedded;
+  const InstallmentsScreen({super.key, this.embedded = false});
 
   @override
   State<InstallmentsScreen> createState() => _InstallmentsScreenState();
@@ -228,62 +231,149 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
     };
     categoryIds = categoryIds.where(cats.containsKey).toSet();
 
+    final actions = <Widget>[
+      ViewModeToggle(
+        keyPrefix: 'installments',
+        mode: view,
+        onChanged: (v) => setFilters(() => view = v),
+      ),
+      FilterButton(
+        keyPrefix: 'inst',
+        active: _activeFilters,
+        panel: FilterPanel(
+          keyPrefix: 'inst',
+          active: _activeFilters,
+          onClear: _clearFilters,
+          fields: (context) => [
+            FilterSearchField(
+              keyName: 'inst-search',
+              controller: searchCtrl,
+              onChanged: (v) => setFiltersUnsaved(() => query = v),
+            ),
+            FilterSelect<String>(
+              keyName: 'inst-where',
+              label: 'Cartão/conta',
+              selected: wheres,
+              options: whereOpts,
+              onChanged: (v) => setFilters(() => wheres = v),
+            ),
+            FilterSelect<String>(
+              keyName: 'inst-category',
+              label: 'Categoria',
+              allLabel: 'Todas',
+              selected: categoryIds,
+              options: cats,
+              onChanged: (v) => setFilters(() => categoryIds = v),
+            ),
+            FilterSelect<_Situation>(
+              keyName: 'inst-situation',
+              label: 'Situação',
+              allLabel: 'Todas',
+              multiple: false,
+              selected: {?situation},
+              options: {for (final s in _Situation.values) s: s.label},
+              onChanged: (v) => setFilters(() => situation = v.firstOrNull),
+            ),
+            ShowInactiveField(
+              keyName: 'inst-inactive',
+              value: showInactive,
+              onChanged: (v) => setFilters(() => showInactive = v),
+            ),
+          ],
+        ),
+      ),
+    ];
+    final body = all.isEmpty
+        ? const EmptyState(
+            icon: Icons.view_week_outlined,
+            title: 'Nenhuma compra parcelada',
+            message: 'Ao registrar uma despesa, ative “Compra parcelada” para gerar as parcelas.',
+          )
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            children: [
+              KpiWrap(
+                children: (kpiW) => [
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Em andamento',
+                    value: '${open.length}',
+                    detail:
+                        '${list.length - open.length} quitado'
+                        '${list.length - open.length == 1 ? '' : 's'}',
+                    icon: Icons.view_week_outlined,
+                  ),
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Parcelas por mês',
+                    value: fmtMoney(sum(open, (s) => s.parcel)),
+                    detail: 'compras em andamento',
+                    icon: Icons.event_repeat,
+                  ),
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Restante a pagar',
+                    value: fmtMoney(sum(list, (s) => s.remaining)),
+                    icon: Icons.schedule,
+                    color: context.fin.negative,
+                  ),
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Total parcelado',
+                    value: fmtMoney(sum(list, (s) => s.total)),
+                    detail: 'pago ${fmtMoney(sum(list, (s) => s.paid))}',
+                    icon: Icons.receipt_long_outlined,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const SizedBox(height: 12),
+              if (list.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: EmptyState(
+                    icon: Icons.view_week_outlined,
+                    title: 'Nada com esses filtros',
+                  ),
+                )
+              else if (view == ViewMode.grid)
+                InstallmentsGrid(
+                  rows: list,
+                  onOpen: (s) => push(
+                    context,
+                    InstallmentDetailsScreen(groupId: s.group.id),
+                  ),
+                )
+              else
+                InstallmentsCards(
+                  rows: list,
+                  onOpen: (s) => push(
+                    context,
+                    InstallmentDetailsScreen(groupId: s.group.id),
+                  ),
+                ),
+            ],
+          );
+    if (widget.embedded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: actions,
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         leading: ShellMenuButton.maybe(context),
         title: const Text('Parcelamentos'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'installments',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-          FilterButton(
-            keyPrefix: 'inst',
-            active: _activeFilters,
-            panel: FilterPanel(
-              keyPrefix: 'inst',
-              active: _activeFilters,
-              onClear: _clearFilters,
-              fields: (context) => [
-                FilterSearchField(
-                  keyName: 'inst-search',
-                  controller: searchCtrl,
-                  onChanged: (v) => setFiltersUnsaved(() => query = v),
-                ),
-                FilterSelect<String>(
-                  keyName: 'inst-where',
-                  label: 'Cartão/conta',
-                  selected: wheres,
-                  options: whereOpts,
-                  onChanged: (v) => setFilters(() => wheres = v),
-                ),
-                FilterSelect<String>(
-                  keyName: 'inst-category',
-                  label: 'Categoria',
-                  allLabel: 'Todas',
-                  selected: categoryIds,
-                  options: cats,
-                  onChanged: (v) => setFilters(() => categoryIds = v),
-                ),
-                FilterSelect<_Situation>(
-                  keyName: 'inst-situation',
-                  label: 'Situação',
-                  allLabel: 'Todas',
-                  multiple: false,
-                  selected: {?situation},
-                  options: {for (final s in _Situation.values) s: s.label},
-                  onChanged: (v) => setFilters(() => situation = v.firstOrNull),
-                ),
-                ShowInactiveField(
-                  keyName: 'inst-inactive',
-                  value: showInactive,
-                  onChanged: (v) => setFilters(() => showInactive = v),
-                ),
-              ],
-            ),
-          ),
-        ],
+        actions: [...actions],
       ),
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
@@ -292,77 +382,7 @@ class _InstallmentsScreenState extends State<InstallmentsScreen>
         icon: const Icon(Icons.add),
         label: const Text('Nova compra'),
       ),
-      body: all.isEmpty
-          ? const EmptyState(
-              icon: Icons.view_week_outlined,
-              title: 'Nenhuma compra parcelada',
-              message: 'Ao registrar uma despesa, ative “Compra parcelada” para gerar as parcelas.',
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-              children: [
-                KpiWrap(
-                  children: (kpiW) => [
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Em andamento',
-                      value: '${open.length}',
-                      detail:
-                          '${list.length - open.length} quitado'
-                          '${list.length - open.length == 1 ? '' : 's'}',
-                      icon: Icons.view_week_outlined,
-                    ),
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Parcelas por mês',
-                      value: fmtMoney(sum(open, (s) => s.parcel)),
-                      detail: 'compras em andamento',
-                      icon: Icons.event_repeat,
-                    ),
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Restante a pagar',
-                      value: fmtMoney(sum(list, (s) => s.remaining)),
-                      icon: Icons.schedule,
-                      color: context.fin.negative,
-                    ),
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Total parcelado',
-                      value: fmtMoney(sum(list, (s) => s.total)),
-                      detail: 'pago ${fmtMoney(sum(list, (s) => s.paid))}',
-                      icon: Icons.receipt_long_outlined,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const SizedBox(height: 12),
-                if (list.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 24),
-                    child: EmptyState(
-                      icon: Icons.view_week_outlined,
-                      title: 'Nada com esses filtros',
-                    ),
-                  )
-                else if (view == ViewMode.grid)
-                  InstallmentsGrid(
-                    rows: list,
-                    onOpen: (s) => push(
-                      context,
-                      InstallmentDetailsScreen(groupId: s.group.id),
-                    ),
-                  )
-                else
-                  InstallmentsCards(
-                    rows: list,
-                    onOpen: (s) => push(
-                      context,
-                      InstallmentDetailsScreen(groupId: s.group.id),
-                    ),
-                  ),
-              ],
-            ),
+      body: body,
     );
   }
 }

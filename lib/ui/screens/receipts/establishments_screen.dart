@@ -35,7 +35,9 @@ class EstablishmentStats {
 /// Cadastro de estabelecimentos: lojas lidas das notas, cupons, áudios e do
 /// WhatsApp, cada uma com a categoria que as próximas compras recebem.
 class EstablishmentsScreen extends StatefulWidget {
-  const EstablishmentsScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold/AppBar/FAB próprios.
+  final bool embedded;
+  const EstablishmentsScreen({super.key, this.embedded = false});
 
   @override
   State<EstablishmentsScreen> createState() => _EstablishmentsScreenState();
@@ -58,10 +60,12 @@ class _EstablishmentsScreenState extends State<EstablishmentsScreen> {
           e,
     ];
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Estabelecimentos'),
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('Estabelecimentos'),
+            ),
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
         heroTag: 'fab-establishment',

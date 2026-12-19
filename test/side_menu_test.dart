@@ -46,48 +46,51 @@ void main() {
     tester,
   ) async {
     final picked = await pumpMenu(tester, expanded: true);
-    for (final s in [
-      'Lançamentos',
-      'Carteira',
-      'Planejamento',
-      'Configurações',
-    ]) {
-      expect(find.text(s), findsOneWidget);
+    // Por chave: 'Finanças' também é a marca do app no topo, então o texto
+    // não é único.
+    for (final id in ['finance', 'planning', 'patrimony', 'settings-group']) {
+      expect(
+        find.byKey(ValueKey('side-menu-group-$id')),
+        findsOneWidget,
+        reason: id,
+      );
     }
     expect(find.text('Mais'), findsNothing);
-    expect(find.text('Movimentações'), findsOneWidget);
+    expect(find.text('Lançamentos'), findsOneWidget);
     expect(find.text('Outras despesas'), findsNothing);
     expect(find.text('Compartilhadas'), findsNothing);
     // Só Lançamentos começa aberta; Faturas fica nela.
     expect(find.text('Faturas'), findsOneWidget);
-    expect(find.text('Importar planilha'), findsNothing);
-    expect(find.text('Categorias'), findsNothing);
+    expect(find.text('Integrações'), findsNothing);
+    expect(find.text('Cadastros'), findsNothing);
     // Usuários só para administradores.
     await tester.tap(
       find.byKey(const ValueKey('side-menu-group-settings-group')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Categorias'), findsOneWidget);
+    expect(find.text('Cadastros'), findsOneWidget);
     expect(find.text('Preferências'), findsOneWidget);
     expect(find.text('Usuários'), findsNothing);
-    await tester.tap(find.text('Categorias'));
+    await tester.tap(find.text('Cadastros'));
     expect(picked, ['categories']);
     // Recolher uma seção esconde os itens.
-    await tester.tap(find.byKey(const ValueKey('side-menu-group-entries')));
+    await tester.tap(find.byKey(const ValueKey('side-menu-group-finance')));
     await tester.pumpAndSettle();
-    expect(find.text('Movimentações'), findsNothing);
+    expect(find.text('Lançamentos'), findsNothing);
   });
 
   testWidgets('recolhido: tocar na seção abre a lista dos itens', (
     tester,
   ) async {
     final picked = await pumpMenu(tester, expanded: false);
-    expect(find.text('Importar planilha'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('side-menu-group-planning')));
+    expect(find.text('Integrações'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('side-menu-group-intelligence')),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('Importar planilha'), findsOneWidget);
-    await tester.tap(find.text('Importar planilha'));
+    expect(find.text('Integrações'), findsOneWidget);
+    await tester.tap(find.text('Integrações'));
     await tester.pumpAndSettle();
-    expect(picked, ['import']);
+    expect(picked, ['open-finance']);
   });
 }

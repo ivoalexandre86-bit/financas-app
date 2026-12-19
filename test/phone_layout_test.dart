@@ -51,7 +51,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('shell-menu-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shell-drawer')), findsOneWidget);
-    expect(find.text('Movimentações'), findsOneWidget);
+    expect(find.text('Lançamentos'), findsOneWidget);
 
     // Escolher um destino fecha a gaveta e abre a tela, com o ☰ na barra.
     await tester.tap(find.byKey(const ValueKey('side-menu-transactions')));

@@ -110,7 +110,10 @@ enum _StateFilter {
 }
 
 class RecurringScreen extends StatefulWidget {
-  const RecurringScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold/AppBar/FAB próprios;
+  /// os controles de filtro/visão vão para o topo do corpo.
+  final bool embedded;
+  const RecurringScreen({super.key, this.embedded = false});
   @override
   State<RecurringScreen> createState() => _RecurringScreenState();
 }
@@ -218,77 +221,165 @@ class _RecurringScreenState extends State<RecurringScreen>
     };
     categoryIds = categoryIds.where(cats.containsKey).toSet();
 
+    final actions = <Widget>[
+      ViewModeToggle(
+        keyPrefix: 'recurring',
+        mode: view,
+        onChanged: (v) => setFilters(() => view = v),
+      ),
+      FilterButton(
+        keyPrefix: 'rec',
+        active: _activeFilters,
+        panel: FilterPanel(
+          keyPrefix: 'rec',
+          active: _activeFilters,
+          onClear: _clearFilters,
+          fields: (context) => [
+            FilterSearchField(
+              keyName: 'rec-search',
+              controller: searchCtrl,
+              onChanged: (v) => setFiltersUnsaved(() => query = v),
+            ),
+            FilterSelect<TransactionType>(
+              keyName: 'rec-type',
+              label: 'Tipo',
+              selected: types,
+              options: const {
+                TransactionType.income: 'Receitas',
+                TransactionType.expense: 'Despesas',
+              },
+              onChanged: (v) => setFilters(() => types = v),
+            ),
+            FilterSelect<String>(
+              keyName: 'rec-category',
+              label: 'Categoria',
+              allLabel: 'Todas',
+              selected: categoryIds,
+              options: cats,
+              onChanged: (v) => setFilters(() => categoryIds = v),
+            ),
+            FilterSelect<String>(
+              keyName: 'rec-where',
+              label: 'Conta/cartão',
+              selected: wheres,
+              options: whereOpts,
+              onChanged: (v) => setFilters(() => wheres = v),
+            ),
+            FilterSelect<_StateFilter>(
+              key: const ValueKey('rec-state'),
+              keyName: 'rec-state',
+              label: 'Situação',
+              multiple: false,
+              allLabel: null,
+              selected: {state},
+              active: state != _StateFilter.current,
+              onClear: () => setFilters(() => state = _StateFilter.current),
+              options: {for (final f in _StateFilter.values) f: f.label},
+              onChanged: (v) => setFilters(
+                () => state = v.firstOrNull ?? _StateFilter.current,
+              ),
+            ),
+            ShowInactiveField(
+              keyName: 'rec-inactive',
+              value: showInactive,
+              onChanged: (v) => setFilters(() => showInactive = v),
+            ),
+          ],
+        ),
+      ),
+    ];
+    final body = all.isEmpty
+        ? EmptyState(
+            icon: Icons.autorenew,
+            title: 'Nenhuma recorrência',
+            message: 'Cadastre salário, aluguel, assinaturas e contas fixas para projetar meses futuros.',
+            actionLabel: 'Nova recorrência',
+            onAction: () => push(context, const RecurringFormScreen()),
+          )
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            children: [
+              KpiWrap(
+                children: (kpiW) => [
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Receitas por mês',
+                    value: fmtMoney(income),
+                    icon: Icons.south_west,
+                    color: context.fin.positive,
+                  ),
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Despesas por mês',
+                    value: fmtMoney(expense),
+                    icon: Icons.north_east,
+                    color: context.fin.negative,
+                  ),
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Saldo mensal',
+                    value: fmtMoney(income - expense),
+                    detail: 'só as ativas, em valor mensal',
+                    icon: Icons.account_balance_wallet_outlined,
+                    color: income >= expense
+                        ? context.fin.positive
+                        : context.fin.negative,
+                  ),
+                  SimKpi(
+                    width: kpiW,
+                    label: 'Recorrências',
+                    value: '${count(RecurringState.active)} ativas',
+                    detail:
+                        '${count(RecurringState.paused)} pausadas · '
+                        '${count(RecurringState.ended)} encerradas',
+                    icon: Icons.autorenew,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const SizedBox(height: 12),
+              if (list.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 24),
+                  child: EmptyState(
+                    icon: Icons.autorenew,
+                    title: 'Nada com esses filtros',
+                  ),
+                )
+              else if (view == ViewMode.grid)
+                RecurringGrid(
+                  rows: list,
+                  onOpen: (s) =>
+                      push(context, RecurringFormScreen(rule: s.rule)),
+                )
+              else
+                RecurringCards(
+                  rows: list,
+                  onOpen: (s) =>
+                      push(context, RecurringFormScreen(rule: s.rule)),
+                ),
+            ],
+          );
+    if (widget.embedded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: actions,
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         leading: ShellMenuButton.maybe(context),
         title: const Text('Recorrências'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'recurring',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-          FilterButton(
-            keyPrefix: 'rec',
-            active: _activeFilters,
-            panel: FilterPanel(
-              keyPrefix: 'rec',
-              active: _activeFilters,
-              onClear: _clearFilters,
-              fields: (context) => [
-                FilterSearchField(
-                  keyName: 'rec-search',
-                  controller: searchCtrl,
-                  onChanged: (v) => setFiltersUnsaved(() => query = v),
-                ),
-                FilterSelect<TransactionType>(
-                  keyName: 'rec-type',
-                  label: 'Tipo',
-                  selected: types,
-                  options: const {
-                    TransactionType.income: 'Receitas',
-                    TransactionType.expense: 'Despesas',
-                  },
-                  onChanged: (v) => setFilters(() => types = v),
-                ),
-                FilterSelect<String>(
-                  keyName: 'rec-category',
-                  label: 'Categoria',
-                  allLabel: 'Todas',
-                  selected: categoryIds,
-                  options: cats,
-                  onChanged: (v) => setFilters(() => categoryIds = v),
-                ),
-                FilterSelect<String>(
-                  keyName: 'rec-where',
-                  label: 'Conta/cartão',
-                  selected: wheres,
-                  options: whereOpts,
-                  onChanged: (v) => setFilters(() => wheres = v),
-                ),
-                FilterSelect<_StateFilter>(
-                  key: const ValueKey('rec-state'),
-                  keyName: 'rec-state',
-                  label: 'Situação',
-                  multiple: false,
-                  allLabel: null,
-                  selected: {state},
-                  active: state != _StateFilter.current,
-                  onClear: () => setFilters(() => state = _StateFilter.current),
-                  options: {for (final f in _StateFilter.values) f: f.label},
-                  onChanged: (v) => setFilters(
-                    () => state = v.firstOrNull ?? _StateFilter.current,
-                  ),
-                ),
-                ShowInactiveField(
-                  keyName: 'rec-inactive',
-                  value: showInactive,
-                  onChanged: (v) => setFilters(() => showInactive = v),
-                ),
-              ],
-            ),
-          ),
-        ],
+        actions: [...actions],
       ),
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
@@ -297,78 +388,7 @@ class _RecurringScreenState extends State<RecurringScreen>
         icon: const Icon(Icons.add),
         label: const Text('Nova recorrência'),
       ),
-      body: all.isEmpty
-          ? EmptyState(
-              icon: Icons.autorenew,
-              title: 'Nenhuma recorrência',
-              message: 'Cadastre salário, aluguel, assinaturas e contas fixas para projetar meses futuros.',
-              actionLabel: 'Nova recorrência',
-              onAction: () => push(context, const RecurringFormScreen()),
-            )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-              children: [
-                KpiWrap(
-                  children: (kpiW) => [
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Receitas por mês',
-                      value: fmtMoney(income),
-                      icon: Icons.south_west,
-                      color: context.fin.positive,
-                    ),
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Despesas por mês',
-                      value: fmtMoney(expense),
-                      icon: Icons.north_east,
-                      color: context.fin.negative,
-                    ),
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Saldo mensal',
-                      value: fmtMoney(income - expense),
-                      detail: 'só as ativas, em valor mensal',
-                      icon: Icons.account_balance_wallet_outlined,
-                      color: income >= expense
-                          ? context.fin.positive
-                          : context.fin.negative,
-                    ),
-                    SimKpi(
-                      width: kpiW,
-                      label: 'Recorrências',
-                      value: '${count(RecurringState.active)} ativas',
-                      detail:
-                          '${count(RecurringState.paused)} pausadas · '
-                          '${count(RecurringState.ended)} encerradas',
-                      icon: Icons.autorenew,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const SizedBox(height: 12),
-                if (list.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 24),
-                    child: EmptyState(
-                      icon: Icons.autorenew,
-                      title: 'Nada com esses filtros',
-                    ),
-                  )
-                else if (view == ViewMode.grid)
-                  RecurringGrid(
-                    rows: list,
-                    onOpen: (s) =>
-                        push(context, RecurringFormScreen(rule: s.rule)),
-                  )
-                else
-                  RecurringCards(
-                    rows: list,
-                    onOpen: (s) =>
-                        push(context, RecurringFormScreen(rule: s.rule)),
-                  ),
-              ],
-            ),
+      body: body,
     );
   }
 }

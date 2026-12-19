@@ -93,21 +93,30 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('menu-move-invoices')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Carteira').last);
+    await tester.tap(find.text('Patrimônio').last);
     await tester.pumpAndSettle();
     var s = saved(fc);
-    expect(s[0].items, isNot(contains('invoices')));
-    expect(s[1].items.last, 'invoices');
+    MenuSection sec(String id) => s.firstWhere((x) => x.id == id);
+    expect(sec('finance').items, isNot(contains('invoices')));
+    expect(sec('patrimony').items.last, 'invoices');
 
     await tester.tap(find.byKey(const ValueKey('menu-section-up-planning')));
     await tester.pumpAndSettle();
     s = saved(fc);
     expect(
       [for (final x in s) x.id],
-      ['entries', 'planning', 'wallet', 'settings-group'],
+      [
+        'planning',
+        'finance',
+        'patrimony',
+        'analytics',
+        'intelligence',
+        'settings-group',
+        'admin',
+      ],
     );
 
-    // Arrastar Faturas para o topo de Lançamentos.
+    // Arrastar Faturas de volta para o topo de Finanças.
     final handle = find.descendant(
       of: find.byKey(const ValueKey('menu-edit-item-invoices')),
       matching: find.byIcon(Icons.drag_handle),
@@ -130,27 +139,25 @@ void main() {
     await g.up();
     await tester.pumpAndSettle();
     s = saved(fc);
-    expect(s[0].items.first, 'invoices');
-    expect(s[2].items, isNot(contains('invoices')));
+    expect(sec('finance').items.first, 'invoices');
+    expect(sec('patrimony').items, isNot(contains('invoices')));
   });
 
   testWidgets('setas sobem e descem a tela, passando entre seções', (
     tester,
   ) async {
     final fc = await pumpEditor(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('menu-item-up-receipt-capture')),
-    );
+    await tester.tap(find.byKey(const ValueKey('menu-item-up-invoices')));
     await tester.pumpAndSettle();
-    expect(saved(fc)[0].items.take(2), ['receipt-capture', 'transactions']);
+    expect(saved(fc)[0].items.take(2), ['invoices', 'transactions']);
 
     // Primeira tela da primeira seção não sobe.
     final up = tester.widget<IconButton>(
-      find.byKey(const ValueKey('menu-item-up-receipt-capture')),
+      find.byKey(const ValueKey('menu-item-up-invoices')),
     );
     expect(up.onPressed, isNull);
 
-    // Última de Lançamentos desce para o topo de Carteira.
+    // Última de Finanças desce para o topo de Planejamento.
     final lastId = saved(fc)[0].items.last;
     await tester.tap(find.byKey(ValueKey('menu-item-down-$lastId')));
     await tester.pumpAndSettle();
@@ -184,15 +191,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved(fc).last.items, ['projection']);
 
-    await tester.tap(find.byKey(const ValueKey('menu-section-rename-wallet')));
+    await tester.tap(
+      find.byKey(const ValueKey('menu-section-rename-patrimony')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('menu-section-name')),
-      'Bancos',
+      'Bens',
     );
     await tester.tap(find.text('Salvar'));
     await tester.pumpAndSettle();
-    expect(find.text('Bancos'), findsOneWidget);
+    expect(find.text('Bens'), findsOneWidget);
 
     // Excluir a seção devolve Projeção para Planejamento.
     await tester.tap(find.byKey(ValueKey('menu-section-delete-${custom.id}')));
@@ -254,7 +263,11 @@ void main() {
     expect(find.text('Faturas'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Planejar')).dy,
-      lessThan(tester.getTopLeft(find.text('Lançamentos')).dy),
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('side-menu-group-finance')))
+            .dy,
+      ),
     );
     // Seção vazia some do menu.
     expect(find.text('Contas e cartões'), findsNothing);

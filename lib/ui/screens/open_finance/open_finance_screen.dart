@@ -20,7 +20,9 @@ import '../../app_shell.dart';
 /// Conexões Open Finance: consentimento, sincronização, importação,
 /// detecção de duplicidade e conciliação.
 class OpenFinanceScreen extends StatelessWidget {
-  const OpenFinanceScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold AppBar próprio.
+  final bool embedded;
+  const OpenFinanceScreen({super.key, this.embedded = false});
 
   Future<void> _connect(BuildContext context, FinanceController fc) async {
     if (fc.openFinance.connectsByItemId) return _connectByItem(context, fc);
@@ -296,26 +298,28 @@ class OpenFinanceScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Fora do Premium: só a demonstração (o servidor também recusa).
-    if (!isPremiumPlan(context)) return const OpenFinanceDemo();
+    if (!isPremiumPlan(context)) return OpenFinanceDemo(embedded: embedded);
     final fc = context.watch<FinanceController>();
     final pending =
         fc.externalTransactions
             .where((e) => e.status == ExternalTxStatus.pending)
             .toList()
           ..sort((a, b) => b.date.compareTo(a.date));
+    final syncAll = fc.connections.length > 1
+        ? IconButton(
+            tooltip: 'Sincronizar tudo',
+            icon: const Icon(Icons.sync),
+            onPressed: () => _syncAll(context, fc),
+          )
+        : null;
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Open Finance'),
-        actions: [
-          if (fc.connections.length > 1)
-            IconButton(
-              tooltip: 'Sincronizar tudo',
-              icon: const Icon(Icons.sync),
-              onPressed: () => _syncAll(context, fc),
+      appBar: embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('Open Finance'),
+              actions: [?syncAll],
             ),
-        ],
-      ),
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
         heroTag: 'fab-of',
@@ -326,6 +330,8 @@ class OpenFinanceScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
+          if (embedded && syncAll != null)
+            Align(alignment: Alignment.centerRight, child: syncAll),
           if (fc.openFinance.isSandbox)
             Container(
               padding: const EdgeInsets.all(12),
@@ -1017,7 +1023,9 @@ class _ConnectGuide extends StatelessWidget {
 /// Open Finance fora do Premium: um banco e lançamentos fictícios mostram
 /// como funciona, e "Me avise quando lançar" registra o interesse.
 class OpenFinanceDemo extends StatefulWidget {
-  const OpenFinanceDemo({super.key});
+  /// Embutida como aba de uma central: sem Scaffold AppBar próprio.
+  final bool embedded;
+  const OpenFinanceDemo({super.key, this.embedded = false});
   @override
   State<OpenFinanceDemo> createState() => _OpenFinanceDemoState();
 }
@@ -1061,10 +1069,12 @@ class _OpenFinanceDemoState extends State<OpenFinanceDemo> {
     final today = DateTime.now();
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);
     return Scaffold(
-      appBar: AppBar(
-        leading: ShellMenuButton.maybe(context),
-        title: const Text('Open Finance'),
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              leading: ShellMenuButton.maybe(context),
+              title: const Text('Open Finance'),
+            ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [

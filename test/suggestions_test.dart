@@ -172,8 +172,10 @@ void main() {
 
   test('menu: Sugerir melhoria para todos; Sugestões recebidas só admin', () {
     final settings = menuGroups.firstWhere((g) => g.id == 'settings-group');
-    final ids = [for (final d in settings.items) d.id];
-    expect(ids, containsAll(['suggestions', 'suggestions-admin']));
+    expect([for (final d in settings.items) d.id], contains('suggestions'));
+    // "Sugestões recebidas" (admin) fica na seção Administração.
+    final admin = menuGroups.firstWhere((g) => g.id == 'admin');
+    expect([for (final d in admin.items) d.id], contains('suggestions-admin'));
     expect(menuDest('suggestions')!.adminOnly, isFalse);
     expect(menuDest('suggestions')!.label, 'Sugerir melhoria');
     expect(menuDest('suggestions-admin')!.adminOnly, isTrue);

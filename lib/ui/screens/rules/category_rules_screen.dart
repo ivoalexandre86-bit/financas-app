@@ -18,7 +18,9 @@ import '../../app_shell.dart';
 /// Regras de categorização: "descrição contém X → categoria Y". Valem ao
 /// lançar no app, ao importar planilhas e no Open Finance.
 class CategoryRulesScreen extends StatefulWidget {
-  const CategoryRulesScreen({super.key});
+  /// Embutida como aba de uma central: sem Scaffold/AppBar/FAB próprios.
+  final bool embedded;
+  const CategoryRulesScreen({super.key, this.embedded = false});
 
   @override
   State<CategoryRulesScreen> createState() => _CategoryRulesScreenState();
@@ -42,72 +44,91 @@ class _CategoryRulesScreenState extends State<CategoryRulesScreen>
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
     final rules = fc.categoryRules;
+    final viewToggle = ViewModeToggle(
+      keyPrefix: 'rules',
+      mode: view,
+      onChanged: (v) => setFilters(() => view = v),
+    );
+    final body = rules.isEmpty
+        ? EmptyState(
+            icon: Icons.rule_outlined,
+            title: 'Nenhuma regra',
+            message:
+                'Crie regras como “iFood → Delivery”. Lançamentos com esse '
+                'texto na descrição já entram na categoria certa, no app, na '
+                'importação de planilhas e no Open Finance.',
+            actionLabel: 'Criar regra',
+            onAction: () => showRuleDialog(context),
+          )
+        : view == ViewMode.grid
+        ? ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            children: [RulesGrid(rules: rules)],
+          )
+        : ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            itemCount: rules.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              final r = rules[i];
+              final cat = fc.data.categoryById[r.categoryId];
+              return Card(
+                child: ListTile(
+                  onTap: () => showRuleDialog(context, rule: r),
+                  leading: Icon(
+                    categoryIcon(cat?.icon),
+                    color: cat == null ? null : Color(cat.color),
+                  ),
+                  title: Text('“${r.pattern}”'),
+                  subtitle: Text(
+                    '→ ${fc.engine.categoryLabel(r.categoryId)}',
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Excluir regra',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => runAction(
+                      context,
+                      () => fc.deleteCategoryRule(r),
+                      success: 'Regra excluída',
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+    final newButton = FloatingActionButton.extended(
+      isExtended: !isPhone(context),
+      heroTag: 'fab-rule',
+      onPressed: () => showRuleDialog(context),
+      icon: const Icon(Icons.add),
+      label: const Text('Nova regra'),
+    );
+    if (widget.embedded) {
+      return Scaffold(
+        floatingActionButton: newButton,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: viewToggle,
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         leading: ShellMenuButton.maybe(context),
         title: const Text('Regras de categoria'),
-        actions: [
-          ViewModeToggle(
-            keyPrefix: 'rules',
-            mode: view,
-            onChanged: (v) => setFilters(() => view = v),
-          ),
-        ],
+        actions: [viewToggle],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        isExtended: !isPhone(context),
-        heroTag: 'fab-rule',
-        onPressed: () => showRuleDialog(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Nova regra'),
-      ),
-      body: rules.isEmpty
-          ? EmptyState(
-              icon: Icons.rule_outlined,
-              title: 'Nenhuma regra',
-              message:
-                  'Crie regras como “iFood → Delivery”. Lançamentos com esse '
-                  'texto na descrição já entram na categoria certa, no app, na '
-                  'importação de planilhas e no Open Finance.',
-              actionLabel: 'Criar regra',
-              onAction: () => showRuleDialog(context),
-            )
-          : view == ViewMode.grid
-          ? ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              children: [RulesGrid(rules: rules)],
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-              itemCount: rules.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, i) {
-                final r = rules[i];
-                final cat = fc.data.categoryById[r.categoryId];
-                return Card(
-                  child: ListTile(
-                    onTap: () => showRuleDialog(context, rule: r),
-                    leading: Icon(
-                      categoryIcon(cat?.icon),
-                      color: cat == null ? null : Color(cat.color),
-                    ),
-                    title: Text('“${r.pattern}”'),
-                    subtitle: Text(
-                      '→ ${fc.engine.categoryLabel(r.categoryId)}',
-                    ),
-                    trailing: IconButton(
-                      tooltip: 'Excluir regra',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => runAction(
-                        context,
-                        () => fc.deleteCategoryRule(r),
-                        success: 'Regra excluída',
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+      floatingActionButton: newButton,
+      body: body,
     );
   }
 }
