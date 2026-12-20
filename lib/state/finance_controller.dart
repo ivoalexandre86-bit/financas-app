@@ -1897,6 +1897,19 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
+  /// Marca ou desmarca uma tela como favorita (id de destino do menu).
+  /// Favoritos aparecem no topo do menu. Atualiza na hora.
+  Future<void> toggleFavorite(String id) {
+    final current = data.settings.favorites;
+    final next = current.contains(id)
+        ? [for (final f in current) if (f != id) f]
+        : [...current, id];
+    final s = data.settings.copyWith(favorites: next);
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
   /// Salva os cards da tela Início (nulo = padrão), na hora.
   Future<void> saveHomeLayout(List<Object?>? layout) {
     final s = data.settings.copyWith(

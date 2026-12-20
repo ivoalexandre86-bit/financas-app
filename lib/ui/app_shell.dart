@@ -286,6 +286,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 expanded: true,
                 width: SideMenu.expandedWidth + 40,
                 layout: fc.data.settings.menuLayout,
+                favorites: fc.data.settings.favorites,
+                onToggleFavorite: fc.toggleFavorite,
                 onToggle: () => _scaffold.currentState?.closeDrawer(),
               ),
             )
@@ -300,6 +302,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   onSelect: select,
                   expanded: expanded ?? true,
                   layout: fc.data.settings.menuLayout,
+                  favorites: fc.data.settings.favorites,
+                  onToggleFavorite: fc.toggleFavorite,
                   onToggle: () =>
                       setState(() => expanded = !(expanded ?? true)),
                 ),
@@ -650,6 +654,14 @@ class SideMenu extends StatefulWidget {
 
   /// Organização escolhida pelo usuário ([AppSettings.menuLayout]).
   final List<Object?>? layout;
+
+  /// Telas favoritas (ids), mostradas no topo. Ver [AppSettings.favorites].
+  final List<String> favorites;
+
+  /// Marca/desmarca um destino como favorito. Nulo (ex.: testes que montam só
+  /// o menu) esconde as estrelas e a seção de favoritos.
+  final void Function(String id)? onToggleFavorite;
+
   const SideMenu({
     super.key,
     required this.selected,
@@ -657,6 +669,8 @@ class SideMenu extends StatefulWidget {
     required this.expanded,
     required this.onToggle,
     this.layout,
+    this.favorites = const [],
+    this.onToggleFavorite,
     this.width,
   });
 
@@ -804,14 +818,38 @@ class _SideMenuState extends State<SideMenu> {
               );
             }
 
-            Widget dest(MenuDest d, {bool child = false}) => entry(
-              key: ValueKey('side-menu-${d.id}'),
-              icon: d.icon,
-              label: d.label,
-              child: child,
-              active: d.id == widget.selected,
-              onTap: () => widget.onSelect(d.id),
-            );
+            // Estrela de favorito num destino. Nula quando não há como favoritar
+            // (ex.: testes que montam só o menu) — aí nenhuma estrela aparece.
+            Widget? favStar(String id, {bool inFav = false}) {
+              if (widget.onToggleFavorite == null) return null;
+              final fav = widget.favorites.contains(id);
+              return IconButton(
+                key: ValueKey('fav-toggle-${inFav ? 'fav' : 'menu'}-$id'),
+                tooltip: fav
+                    ? 'Remover dos favoritos'
+                    : 'Adicionar aos favoritos',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                iconSize: 18,
+                icon: Icon(
+                  fav ? Icons.star : Icons.star_border,
+                  color: fav ? fin.accent : fg.withValues(alpha: 0.35),
+                ),
+                onPressed: () => widget.onToggleFavorite!(id),
+              );
+            }
+
+            Widget dest(MenuDest d, {bool child = false, bool inFav = false}) =>
+                entry(
+                  key: ValueKey(inFav ? 'fav-${d.id}' : 'side-menu-${d.id}'),
+                  icon: d.icon,
+                  label: d.label,
+                  child: child,
+                  active: d.id == widget.selected,
+                  onTap: () => widget.onSelect(d.id),
+                  trailing: favStar(d.id, inFav: inFav),
+                );
 
             // Resultado da pesquisa: navega pelo id (destino ou alias de aba) e
             // limpa a busca.
@@ -962,6 +1000,16 @@ class _SideMenuState extends State<SideMenu> {
                 ? menuSearchResults(_query, isAdmin: isAdmin)
                 : const <MenuSearchItem>[];
 
+            // Favoritos resolvidos (ignora ids desconhecidos e os de admin
+            // quando o usuário não é admin), na ordem em que foram marcados.
+            final favDests = <MenuDest>[];
+            if (widget.onToggleFavorite != null) {
+              for (final id in widget.favorites) {
+                final d = menuDest(id);
+                if (d != null && (!d.adminOnly || isAdmin)) favDests.add(d);
+              }
+            }
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1030,6 +1078,26 @@ class _SideMenuState extends State<SideMenu> {
                     padding: EdgeInsets.zero,
                     children: [
                       if (!searching) ...[
+                        if (wide && favDests.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 8, 16, 4),
+                            child: Text(
+                              'FAVORITOS',
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.6),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                          for (final d in favDests) dest(d, inFav: true),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Divider(height: 1, color: line),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
                         dest(menuHome),
                         for (final g in _groups) group(g),
                       ] else ...[

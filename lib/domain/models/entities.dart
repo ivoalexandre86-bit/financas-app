@@ -1465,6 +1465,10 @@ class AppSettings {
   /// ocultos), no formato JSON de `HomeLayout`. Nulo = padrão.
   final List<Object?>? homeLayout;
 
+  /// Telas favoritas (ids de destino do menu), na ordem em que foram
+  /// marcadas, mostradas no topo do menu para acesso rápido. Vazio = nenhuma.
+  final List<String> favorites;
+
   /// Lembrete diário pelo WhatsApp das contas e faturas que vencem hoje e
   /// amanhã (lido pelo servidor).
   final bool whatsappReminders;
@@ -1545,6 +1549,7 @@ class AppSettings {
     this.gridFilters,
     this.menuLayout,
     this.homeLayout,
+    this.favorites = const [],
     this.whatsappReminders = false,
     this.whatsappBudgetAlerts = false,
     this.hideValues = false,
@@ -1584,6 +1589,7 @@ class AppSettings {
     bool resetMenuLayout = false,
     List<Object?>? homeLayout,
     bool resetHomeLayout = false,
+    List<String>? favorites,
     bool? whatsappReminders,
     bool? whatsappBudgetAlerts,
     bool? hideValues,
@@ -1618,6 +1624,7 @@ class AppSettings {
     gridFilters: gridFilters ?? this.gridFilters,
     menuLayout: resetMenuLayout ? null : menuLayout ?? this.menuLayout,
     homeLayout: resetHomeLayout ? null : homeLayout ?? this.homeLayout,
+    favorites: favorites ?? this.favorites,
     whatsappReminders: whatsappReminders ?? this.whatsappReminders,
     whatsappBudgetAlerts: whatsappBudgetAlerts ?? this.whatsappBudgetAlerts,
     hideValues: hideValues ?? this.hideValues,
@@ -1657,6 +1664,7 @@ class AppSettings {
     'gridFilters': gridFilters,
     'menuLayout': menuLayout,
     'homeLayout': homeLayout,
+    if (favorites.isNotEmpty) 'favorites': favorites,
     'whatsappReminders': whatsappReminders,
     'whatsappBudgetAlerts': whatsappBudgetAlerts,
     'hideValues': hideValues,
@@ -1707,6 +1715,12 @@ class AppSettings {
     homeLayout: j['homeLayout'] is List
         ? List<Object?>.from(j['homeLayout'] as List)
         : null,
+    favorites: j['favorites'] is List
+        ? [
+            for (final x in j['favorites'] as List)
+              if (x is String) x,
+          ]
+        : const [],
     whatsappReminders: (j['whatsappReminders'] as bool?) ?? false,
     whatsappBudgetAlerts: (j['whatsappBudgetAlerts'] as bool?) ?? false,
     hideValues: (j['hideValues'] as bool?) ?? false,
