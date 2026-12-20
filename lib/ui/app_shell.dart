@@ -543,6 +543,70 @@ MenuDest? menuDest(String id) {
   return null;
 }
 
+/// Item encontrável na pesquisa global do menu: um id de navegação (destino ou
+/// alias de aba de central), com ícone e nome.
+typedef MenuSearchItem = ({String id, IconData icon, String label});
+
+/// Sub-telas que viraram abas de centrais, encontráveis pela pesquisa pelo nome
+/// antigo; a navegação usa o id (alias), que [_AppShellState.select] resolve
+/// para a central + aba certa.
+const _searchAliases = <MenuSearchItem>[
+  (id: 'recurring', icon: Icons.autorenew, label: 'Recorrências'),
+  (
+    id: 'installments',
+    icon: Icons.splitscreen_outlined,
+    label: 'Parcelamentos',
+  ),
+  (
+    id: 'rules',
+    icon: Icons.rule_folder_outlined,
+    label: 'Regras de categorização',
+  ),
+  (
+    id: 'establishments',
+    icon: Icons.storefront_outlined,
+    label: 'Estabelecimentos',
+  ),
+  (id: 'import', icon: Icons.upload_file_outlined, label: 'Importar planilha'),
+  (id: 'open-finance', icon: Icons.hub_outlined, label: 'Open Finance'),
+  (id: 'export', icon: Icons.download_outlined, label: 'Exportar relatórios'),
+  (id: 'fgts', icon: Icons.work_history_outlined, label: 'FGTS'),
+  (id: 'debts', icon: Icons.request_quote_outlined, label: 'Dívidas e contratos'),
+];
+
+/// Minúsculas e sem acentos, para casar a pesquisa ignorando a acentuação.
+String _foldText(String s) {
+  const from = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
+  const to = 'aaaaaeeeeiiiiooooouuuucn';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString();
+}
+
+/// Resultados da pesquisa global do menu para [query]: destinos e abas de
+/// centrais cujo nome contém o texto (ignorando acentos). Vazio se [query] for
+/// vazio. Itens só de administrador entram apenas quando [isAdmin].
+List<MenuSearchItem> menuSearchResults(String query, {required bool isAdmin}) {
+  final q = _foldText(query.trim());
+  if (q.isEmpty) return const [];
+  final items = <MenuSearchItem>[
+    for (final d in _destinations)
+      if (!d.adminOnly || isAdmin) (id: d.id, icon: d.icon, label: d.label),
+    ..._searchAliases,
+  ];
+  final seen = <String>{};
+  final out = <MenuSearchItem>[];
+  for (final it in items) {
+    if (_foldText(it.label).contains(q) && seen.add('${it.id}|${it.label}')) {
+      out.add(it);
+    }
+  }
+  return out;
+}
+
 /// Organização padrão do menu (sem Início, que fica sempre no topo).
 final defaultMenuSections = <MenuSection>[
   for (final g in menuGroups)
@@ -615,6 +679,17 @@ class _SideMenuState extends State<SideMenu> {
 
   late var _groups = resolveMenuGroups(widget.layout);
 
+  /// Pesquisa global: quando há texto, a lista de seções dá lugar a uma lista
+  /// plana dos destinos (e abas de centrais) que casam pelo nome.
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   void didUpdateWidget(SideMenu old) {
     super.didUpdateWidget(old);
@@ -622,6 +697,12 @@ class _SideMenuState extends State<SideMenu> {
       _groups = resolveMenuGroups(widget.layout);
     }
     if (old.selected != widget.selected) {
+      // Navegou (inclusive por uma entrada fixa, fora da lista de resultados):
+      // sai do modo busca para não deixar o menu preso numa lista obsoleta.
+      if (_query.isNotEmpty) {
+        _query = '';
+        _searchCtrl.clear();
+      }
       for (final g in _groups) {
         if (_contains(g, widget.selected)) _open.add(g.id);
       }
@@ -732,6 +813,71 @@ class _SideMenuState extends State<SideMenu> {
               onTap: () => widget.onSelect(d.id),
             );
 
+            // Resultado da pesquisa: navega pelo id (destino ou alias de aba) e
+            // limpa a busca.
+            Widget searchTile(MenuSearchItem it) => entry(
+              key: ValueKey('search-result-${it.id}'),
+              icon: it.icon,
+              label: it.label,
+              active: it.id == widget.selected,
+              onTap: () {
+                setState(() {
+                  _query = '';
+                  _searchCtrl.clear();
+                });
+                widget.onSelect(it.id);
+              },
+            );
+
+            Widget searchField() => Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: TextField(
+                key: const ValueKey('menu-search'),
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _query = v),
+                style: TextStyle(color: fg, fontSize: 14),
+                cursorColor: fg,
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 12,
+                  ),
+                  hintText: 'Pesquisar no app',
+                  hintStyle: TextStyle(
+                    color: fg.withValues(alpha: 0.55),
+                    fontSize: 14,
+                  ),
+                  prefixIcon: Icon(
+                    Icons.search,
+                    size: 18,
+                    color: fg.withValues(alpha: 0.8),
+                  ),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 36),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Limpar',
+                          icon: Icon(Icons.close, size: 18, color: fg),
+                          onPressed: () => setState(() {
+                            _query = '';
+                            _searchCtrl.clear();
+                          }),
+                        ),
+                  filled: true,
+                  fillColor: fin.sidebarActive.withValues(alpha: 0.4),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: line),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: fin.accent),
+                  ),
+                ),
+              ),
+            );
+
             // Recolhido: a seção vira um ícone que abre a lista dos itens.
             Future<void> popup(
               BuildContext anchor,
@@ -808,6 +954,14 @@ class _SideMenuState extends State<SideMenu> {
               );
             }
 
+            // Só busca quando o menu está largo (há campo visível). Recolhido,
+            // volta à lista normal de seções em vez de mostrar ícones de
+            // resultado sem campo nem como limpar.
+            final searching = wide && _query.trim().isNotEmpty;
+            final results = searching
+                ? menuSearchResults(_query, isAdmin: isAdmin)
+                : const <MenuSearchItem>[];
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -870,12 +1024,27 @@ class _SideMenuState extends State<SideMenu> {
                   child: Divider(height: 1, color: line),
                 ),
                 const SizedBox(height: 8),
+                if (wide) searchField(),
                 Expanded(
                   child: ListView(
                     padding: EdgeInsets.zero,
                     children: [
-                      dest(menuHome),
-                      for (final g in _groups) group(g),
+                      if (!searching) ...[
+                        dest(menuHome),
+                        for (final g in _groups) group(g),
+                      ] else ...[
+                        for (final it in results) searchTile(it),
+                        if (results.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                            child: Text(
+                              'Nada encontrado',
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ),
+                      ],
                     ],
                   ),
                 ),
