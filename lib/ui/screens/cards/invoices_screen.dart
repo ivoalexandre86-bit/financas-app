@@ -193,91 +193,112 @@ class _InvoicesScreenState extends State<InvoicesScreen>
           ),
         );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final m in const [1, 3, 6, 12, 24])
-                presetChip(
-                  key: ValueKey('invoices-period-$m'),
-                  text: m == 1 ? 'Mês atual' : '$m meses',
-                  selected: preset == m,
-                  onTap: () => _setPreset(m),
-                ),
-              presetChip(
-                key: const ValueKey('invoices-period-custom'),
-                icon: Icons.date_range,
-                text: 'Personalizado',
-                selected: preset == null,
-                onTap: _customRange,
-              ),
-            ],
-          ),
+    final chips = <Widget>[
+      for (final m in const [1, 3, 6, 12, 24])
+        presetChip(
+          key: ValueKey('invoices-period-$m'),
+          text: m == 1 ? 'Mês atual' : '$m meses',
+          selected: preset == m,
+          onTap: () => _setPreset(m),
         ),
-        const SizedBox(height: 10),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: outline),
+      presetChip(
+        key: const ValueKey('invoices-period-custom'),
+        icon: Icons.date_range,
+        text: 'Personalizado',
+        selected: preset == null,
+        onTap: _customRange,
+      ),
+    ];
+
+    final pill = DecoratedBox(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: outline),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('invoices-period-prev'),
+            tooltip: 'Voltar 1 mês',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _shiftPeriod(-1),
+            icon: const Icon(Icons.chevron_left),
           ),
-          child: Row(
-            children: [
-              IconButton(
-                key: const ValueKey('invoices-period-prev'),
-                tooltip: 'Voltar 1 mês',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _shiftPeriod(-1),
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: atCurrent ? null : _goToCurrentMonth,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.text.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        if (!atCurrent)
-                          Text(
-                            'tocar p/ mês atual',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.text.labelSmall?.copyWith(
-                              color: accent,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                      ],
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: atCurrent ? null : _goToCurrentMonth,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.3,
+                      ),
                     ),
-                  ),
+                    if (!atCurrent)
+                      Text(
+                        'tocar p/ mês atual',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.labelSmall?.copyWith(
+                          color: accent,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              IconButton(
-                key: const ValueKey('invoices-period-next'),
-                tooltip: 'Avançar 1 mês',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _shiftPeriod(1),
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
+          IconButton(
+            key: const ValueKey('invoices-period-next'),
+            tooltip: 'Avançar 1 mês',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _shiftPeriod(1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
+
+    // Em telas largas a pílula de navegação fica na mesma linha, ao lado de
+    // "Personalizado"; em telas estreitas empilha para não espremer os chips.
+    return LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth >= 900) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                ...chips,
+                const SizedBox(width: 2),
+                SizedBox(width: 300, child: pill),
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: chips),
+            ),
+            const SizedBox(height: 10),
+            pill,
+          ],
+        );
+      },
     );
   }
 
