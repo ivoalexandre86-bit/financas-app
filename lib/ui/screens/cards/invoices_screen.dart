@@ -96,11 +96,11 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   Set<YearMonth>? monthFilter; // null = padrão (mês atual)
   Set<InvoiceStatus> statusFilter = {};
 
-  /// Período exibido (mês de vencimento). Padrão: 6 meses a partir do atual,
-  /// como na Projeção — assim as recorrências dos próximos meses aparecem e
-  /// os totais batem.
-  MonthRange range = MonthRange.starting(YearMonth.now(), 6);
-  int? preset = 6; // null = personalizado
+  /// Período exibido (mês de vencimento). Padrão: só o mês atual — a tela
+  /// sempre abre no mês atual (ver [restoreFilters]) e o usuário avança/volta
+  /// de mês pelas setas ou escolhe 3/6/12/24 meses.
+  MonthRange range = MonthRange.starting(YearMonth.now(), 1);
+  int? preset = 1; // 1 = mês atual; null = personalizado
 
   /// Faturas de cartões inativos (histórico). Padrão: ocultas.
   bool showInactive = false;
@@ -128,13 +128,21 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     return out;
   }
 
+  /// Um preset sempre reancora no mês atual: "Mês atual" mostra só o mês de
+  /// hoje; "N meses" mostra os próximos N meses a partir do atual. As setas
+  /// movem a janela a partir daí.
   void _setPreset(int months) => setFilters(() {
     preset = months;
-    range = MonthRange.starting(range.from, months);
+    range = MonthRange.starting(YearMonth.now(), months);
   });
 
   void _shiftPeriod(int months) => setFilters(() {
     range = MonthRange(range.from.add(months), range.to.add(months));
+  });
+
+  /// Volta a janela para o mês atual, mantendo o tamanho escolhido.
+  void _goToCurrentMonth() => setFilters(() {
+    range = MonthRange.starting(YearMonth.now(), preset ?? range.length);
   });
 
   Future<void> _customRange() async {
@@ -150,58 +158,128 @@ class _InvoicesScreenState extends State<InvoicesScreen>
     }
   }
 
-  /// Barra de período (3/6/12/24 meses + personalizado + navegação), igual
-  /// ao padrão da Projeção.
-  Widget _periodBar(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final m in const [3, 6, 12, 24])
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
+  /// Barra de período: "Mês atual" (padrão) + 3/6/12/24 meses + personalizado,
+  /// com navegação de mês em pílula. A tela sempre abre no mês atual; as setas
+  /// avançam/voltam e o rótulo central volta ao mês atual.
+  Widget _periodBar(BuildContext context) {
+    final accent = context.fin.accent;
+    final outline = context.colors.outlineVariant;
+    final atCurrent = range.from.compareTo(YearMonth.now()) == 0;
+    final single = range.from.compareTo(range.to) == 0;
+    final label = single
+        ? range.from.shortLabel
+        : '${range.from.shortLabel} – ${range.to.shortLabel}';
+
+    Widget presetChip({required Key key, required String text, required bool selected, required VoidCallback onTap, IconData? icon}) =>
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            key: key,
+            avatar: icon == null
+                ? null
+                : Icon(icon, size: 15, color: selected ? accent : context.fin.subtle),
+            label: Text(text),
+            selected: selected,
+            showCheckmark: false,
+            backgroundColor: Colors.transparent,
+            selectedColor: accent.withValues(alpha: 0.16),
+            side: BorderSide(color: selected ? accent : outline),
+            shape: const StadiumBorder(),
+            labelStyle: context.text.labelLarge?.copyWith(
+              color: selected ? accent : context.fin.subtle,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+            onSelected: (_) => onTap(),
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final m in const [1, 3, 6, 12, 24])
+                presetChip(
                   key: ValueKey('invoices-period-$m'),
-                  label: Text('$m meses'),
+                  text: m == 1 ? 'Mês atual' : '$m meses',
                   selected: preset == m,
-                  onSelected: (_) => _setPreset(m),
+                  onTap: () => _setPreset(m),
+                ),
+              presetChip(
+                key: const ValueKey('invoices-period-custom'),
+                icon: Icons.date_range,
+                text: 'Personalizado',
+                selected: preset == null,
+                onTap: _customRange,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: outline),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                key: const ValueKey('invoices-period-prev'),
+                tooltip: 'Voltar 1 mês',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _shiftPeriod(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: atCurrent ? null : _goToCurrentMonth,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        if (!atCurrent)
+                          Text(
+                            'tocar p/ mês atual',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.labelSmall?.copyWith(
+                              color: accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ChoiceChip(
-              key: const ValueKey('invoices-period-custom'),
-              avatar: const Icon(Icons.date_range, size: 16),
-              label: const Text('Personalizado'),
-              selected: preset == null,
-              onSelected: (_) => _customRange(),
-            ),
-          ],
+              IconButton(
+                key: const ValueKey('invoices-period-next'),
+                tooltip: 'Avançar 1 mês',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _shiftPeriod(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
         ),
-      ),
-      Row(
-        children: [
-          IconButton(
-            tooltip: 'Voltar 1 mês',
-            onPressed: () => _shiftPeriod(-1),
-            icon: const Icon(Icons.chevron_left),
-          ),
-          Expanded(
-            child: Text(
-              '${range.from.shortLabel} – ${range.to.shortLabel}',
-              textAlign: TextAlign.center,
-              style: context.text.titleSmall,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Avançar 1 mês',
-            onPressed: () => _shiftPeriod(1),
-            icon: const Icon(Icons.chevron_right),
-          ),
-        ],
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   @override
   String get filterKey => 'invoices';
@@ -223,13 +301,10 @@ class _InvoicesScreenState extends State<InvoicesScreen>
   @override
   void restoreFilters(Map<String, Object?> j, FinanceController fc) {
     cardFilter = FilterJson.idSet(j['cards'], fc.data.cards.map((c) => c.id));
-    final from = FilterJson.month(j['from']);
-    final to = FilterJson.month(j['to']);
-    if (from != null && to != null && from.compareTo(to) <= 0) {
-      range = MonthRange(from, to);
-      preset = j['preset'] as int?;
-    }
-    if (j.containsKey('months')) monthFilter = FilterJson.monthSet(j['months']);
+    // O período (range/preset) e o filtro de mês NÃO são restaurados de
+    // propósito: a tela sempre abre no mês atual. O usuário navega a partir
+    // daí. Os demais filtros (cartões, status, inativos, ordenação, visão)
+    // são lembrados.
     statusFilter = FilterJson.enumSet(InvoiceStatus.values, j['status']);
     showInactive = j['inactive'] as bool? ?? false;
     sort = FilterJson.enumOrNull(_Col.values, j['sort']) ?? sort;

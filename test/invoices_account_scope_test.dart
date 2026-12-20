@@ -108,6 +108,10 @@ void main() {
 
       await tester.pumpWidget(app(fc));
       await tester.pump();
+      // A tela abre no mês atual; a fatura atual vence no mês seguinte, então
+      // avança um mês para exibi-la.
+      await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+      await tester.pump();
 
       // Antes da correção, o cartão sem conta sumia e a grade ficava vazia.
       expect(row(linkedKey), findsOneWidget);
@@ -129,6 +133,9 @@ void main() {
 
     await tester.pumpWidget(app(fc));
     await tester.pump();
+    // Avança um mês para a fatura atual (vence no mês seguinte).
+    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await tester.pump();
 
     expect(row(linkedKey), findsNothing);
     expect(row(freeKey), findsOneWidget);
@@ -144,6 +151,9 @@ void main() {
     fc.setAccountScopeMode(AccountScopeMode.multiple, ids: {'a'});
 
     await tester.pumpWidget(app(fc));
+    await tester.pump();
+    // Avança um mês para a fatura atual (vence no mês seguinte).
+    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
     await tester.pump();
 
     // Conta A paga o 'linked'; o 'free' (sem conta) também aparece sempre.

@@ -104,7 +104,9 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     final from = FilterJson.month(j['from']);
     final to = FilterJson.month(j['to']);
     if (from != null && to != null && from.compareTo(to) <= 0) {
-      range = MonthRange(from, to);
+      // Mantém o tamanho da janela escolhida, mas sempre reancora no mês
+      // atual: a projeção abre no presente e segue para a frente.
+      range = MonthRange.starting(YearMonth.now(), MonthRange(from, to).length);
       preset = j['preset'] as int?;
     }
     filter = ProjectionFilter(
@@ -137,8 +139,43 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     }
     setFilters(() {
       preset = months;
-      range = MonthRange.starting(range.from, months);
+      range = MonthRange.starting(YearMonth.now(), months);
     });
+  }
+
+  /// Volta a janela para o mês atual, mantendo o tamanho escolhido.
+  void _goToCurrentMonth() => setFilters(() {
+    range = MonthRange.starting(YearMonth.now(), preset ?? range.length);
+  });
+
+  /// Pílula de preset reaproveitada pela barra de período.
+  Widget _periodChip(
+    BuildContext context, {
+    required Key key,
+    required String text,
+    required bool selected,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    final accent = context.fin.accent;
+    return ChoiceChip(
+      key: key,
+      avatar: icon == null
+          ? null
+          : Icon(icon, size: 15, color: selected ? accent : context.fin.subtle),
+      label: Text(text),
+      selected: selected,
+      showCheckmark: false,
+      backgroundColor: Colors.transparent,
+      selectedColor: accent.withValues(alpha: 0.16),
+      side: BorderSide(color: selected ? accent : context.colors.outlineVariant),
+      shape: const StadiumBorder(),
+      labelStyle: context.text.labelLarge?.copyWith(
+        color: selected ? accent : context.fin.subtle,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+      onSelected: (_) => onTap(),
+    );
   }
 
   void _shift(int months) {
@@ -405,61 +442,113 @@ class _ProjectionScreenState extends State<ProjectionScreen>
               ),
             ),
           // Período
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                for (final m in [3, 6, 12, 24])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text('$m meses'),
-                      selected: shownPreset == m,
-                      onSelected: (_) => _setPreset(m),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final m in const [1, 3, 6, 12, 24])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _periodChip(
+                        context,
+                        key: ValueKey('proj-period-$m'),
+                        text: m == 1 ? 'Mês atual' : '$m meses',
+                        selected: shownPreset == m,
+                        onTap: () => _setPreset(m),
+                      ),
                     ),
+                  _periodChip(
+                    context,
+                    key: const ValueKey('proj-period-custom'),
+                    icon: Icons.date_range,
+                    text: 'Personalizado',
+                    selected: shownPreset == null,
+                    onTap: _customRange,
                   ),
-                ChoiceChip(
-                  avatar: const Icon(Icons.date_range, size: 16),
-                  label: const Text('Personalizado'),
-                  selected: shownPreset == null,
-                  onSelected: (_) => _customRange(),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Voltar 1 ano',
-                  onPressed: () => _shift(-12),
-                  icon: const Icon(Icons.keyboard_double_arrow_left),
-                ),
-                IconButton(
-                  tooltip: 'Voltar 1 mês',
-                  onPressed: () => _shift(-1),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: Text(
-                    '${shown.from.shortLabel} – ${shown.to.shortLabel}',
-                    textAlign: TextAlign.center,
-                    style: context.text.titleMedium,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: context.fin.accent.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: context.colors.outlineVariant),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('proj-period-prev-year'),
+                    tooltip: 'Voltar 1 ano',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _shift(-12),
+                    icon: const Icon(Icons.keyboard_double_arrow_left),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Avançar 1 mês',
-                  onPressed: () => _shift(1),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-                IconButton(
-                  tooltip: 'Avançar 1 ano',
-                  onPressed: () => _shift(12),
-                  icon: const Icon(Icons.keyboard_double_arrow_right),
-                ),
-              ],
+                  IconButton(
+                    key: const ValueKey('proj-period-prev'),
+                    tooltip: 'Voltar 1 mês',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _shift(-1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: shown.from.compareTo(YearMonth.now()) == 0
+                          ? null
+                          : _goToCurrentMonth,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              shown.from.compareTo(shown.to) == 0
+                                  ? shown.from.shortLabel
+                                  : '${shown.from.shortLabel} – ${shown.to.shortLabel}',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                            if (shown.from.compareTo(YearMonth.now()) != 0)
+                              Text(
+                                'tocar p/ mês atual',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.text.labelSmall?.copyWith(
+                                  color: context.fin.accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('proj-period-next'),
+                    tooltip: 'Avançar 1 mês',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _shift(1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                  IconButton(
+                    key: const ValueKey('proj-period-next-year'),
+                    tooltip: 'Avançar 1 ano',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _shift(12),
+                    icon: const Icon(Icons.keyboard_double_arrow_right),
+                  ),
+                ],
+              ),
             ),
           ),
           if (gratis)

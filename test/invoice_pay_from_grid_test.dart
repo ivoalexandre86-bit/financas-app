@@ -69,6 +69,10 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(app(fc));
     await tester.pump();
+    // A tela abre no mês atual; a fatura atual vence no mês seguinte, então
+    // avança um mês para exibi-la.
+    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await tester.pump();
 
     // A fatura em aberto tem a ação de pagar direto na linha.
     final payBtn = find.byKey(ValueKey('invoices-pay-$key'));
