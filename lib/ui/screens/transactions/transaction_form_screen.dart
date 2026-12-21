@@ -19,6 +19,7 @@ import '../../../state/joint_accounts.dart';
 import '../../widgets/joint_choice.dart';
 import '../../widgets/form_fields.dart';
 import '../installments/installment_edit_screen.dart';
+import '../shared/share_dialog.dart';
 
 /// Formulário de nova transação / edição. Otimizado para lançamento rápido:
 /// tipo, valor e descrição primeiro; opções avançadas (recorrência,
@@ -513,6 +514,29 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
       );
       if (!mounted) return;
     }
+    // Cartão com divisão configurada para esta categoria: abre a divisão já
+    // preenchida para conferir e confirmar (mesma config usada no WhatsApp e
+    // na captura por foto). Só em lançamentos novos (não no fluxo de
+    // compartilhar nem ao editar, para não recompartilhar o que já foi).
+    if (ok && !widget.sharing && !isEdit && sc != null) {
+      final preset = _sharedPreset(fc, saved);
+      if (preset != null && mounted) {
+        if (saved is FinTransaction) {
+          await showShareDialog(
+            context,
+            tx: saved as FinTransaction,
+            preset: preset,
+          );
+        } else if (saved is RecurringRule) {
+          await showShareDialog(
+            context,
+            rule: saved as RecurringRule,
+            preset: preset,
+          );
+        }
+        if (!mounted) return;
+      }
+    }
     setState(() => saving = false);
     if (ok) {
       Navigator.pop(
@@ -520,6 +544,32 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
         widget.sharing || widget.receipt != null ? saved : true,
       );
     }
+  }
+
+  /// Divisão configurada no cartão para a categoria do que acabou de ser
+  /// salvo (só despesa). Igual à usada no WhatsApp e na captura por foto.
+  CardWhatsCategory? _sharedPreset(FinanceController fc, Object? saved) {
+    String? cardId;
+    String? categoryId;
+    TransactionType? txType;
+    if (saved is FinTransaction) {
+      cardId = saved.cardId;
+      categoryId = saved.categoryId;
+      txType = saved.type;
+    } else if (saved is RecurringRule) {
+      cardId = saved.cardId;
+      categoryId = saved.categoryId;
+      txType = saved.type;
+    }
+    if (txType != TransactionType.expense ||
+        cardId == null ||
+        categoryId == null) {
+      return null;
+    }
+    final card = fc.data.cardById[cardId];
+    return card?.whatsappCategories
+        .where((w) => w.categoryId == categoryId && w.isShared)
+        .firstOrNull;
   }
 
   SharedController? _sharedController() {
@@ -590,6 +640,15 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     final isTransfer = type == TransactionType.transfer;
     final t = widget.tx;
     final value = Money.tryEval(amount.text);
+    // Cartão com categorias configuradas (Categorias do cartão): na despesa,
+    // só essas aparecem como opção, cada uma já com a sua divisão.
+    final cardCats =
+        !isTransfer &&
+            type == TransactionType.expense &&
+            funding?.cardId != null
+        ? (fc.data.cardById[funding!.cardId]?.whatsappCategories ??
+              const <CardWhatsCategory>[])
+        : const <CardWhatsCategory>[];
     final n = int.tryParse(installmentsCtrl.text) ?? 0;
     final canAdvanced = t == null || TransactionFormScreen.canConvert(t);
     final converting = isEdit && canAdvanced;
@@ -722,17 +781,52 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
             ),
             const SizedBox(height: 12),
             if (!isTransfer) ...[
-              CategoryDropdown(
-                fc: fc,
-                kind: type == TransactionType.income
-                    ? CategoryKind.income
-                    : CategoryKind.expense,
-                value: categoryId,
-                onChanged: (v) => setState(() {
-                  categoryId = v;
-                  categoryFromRule = false;
-                }),
-              ),
+              if (cardCats.isNotEmpty) ...[
+                DropdownButtonFormField<String>(
+                  key: ValueKey('card-category-${funding?.cardId}'),
+                  initialValue:
+                      cardCats.any((c) => c.categoryId == categoryId)
+                      ? categoryId
+                      : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Categoria'),
+                  items: [
+                    for (final c in cardCats)
+                      DropdownMenuItem(
+                        value: c.categoryId,
+                        child: Text(
+                          fc.engine.categoryLabel(c.categoryId),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    categoryId = v;
+                    categoryFromRule = false;
+                  }),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, left: 12),
+                  child: Text(
+                    'Só as categorias deste cartão. Cada uma já lança com a '
+                    'divisão configurada.',
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.fin.subtle,
+                    ),
+                  ),
+                ),
+              ] else
+                CategoryDropdown(
+                  fc: fc,
+                  kind: type == TransactionType.income
+                      ? CategoryKind.income
+                      : CategoryKind.expense,
+                  value: categoryId,
+                  onChanged: (v) => setState(() {
+                    categoryId = v;
+                    categoryFromRule = false;
+                  }),
+                ),
               if (categoryFromRule)
                 Padding(
                   padding: const EdgeInsets.only(top: 4, left: 12),
@@ -852,6 +946,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                 onChanged: (f) => setState(() {
                   funding = f;
                   joint = JointChoiceField.isJoint(fc, f?.accountId) ?? joint;
+                  // Cartão novo que restringe as categorias: se a atual não
+                  // vale para ele, limpa a seleção.
+                  final cats = f?.cardId == null
+                      ? const <CardWhatsCategory>[]
+                      : (fc.data.cardById[f!.cardId]?.whatsappCategories ??
+                            const <CardWhatsCategory>[]);
+                  if (type == TransactionType.expense &&
+                      cats.isNotEmpty &&
+                      !cats.any((c) => c.categoryId == categoryId)) {
+                    categoryId = null;
+                    categoryFromRule = false;
+                  }
                 }),
               ),
               HolderDropdown(

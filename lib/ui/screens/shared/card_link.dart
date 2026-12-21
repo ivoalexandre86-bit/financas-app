@@ -10,6 +10,8 @@ import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../cards/card_whatsapp_categories.dart'
+    show editCardWhatsCategory, whatsSplitLabel, maxWhatsCategories;
 import 'split_inline.dart' show SplitSummary;
 
 /// Valor devolvido por [pickCardDialog] para "sem cartão".
@@ -157,7 +159,7 @@ class GroupCardSection extends StatelessWidget {
               onTap: () => _add(context, sc, cards),
             )
           else
-            for (final c in cards)
+            for (final c in cards) ...[
               ListTile(
                 key: ValueKey('group-card-${c.id}'),
                 contentPadding: EdgeInsets.zero,
@@ -178,6 +180,8 @@ class GroupCardSection extends StatelessWidget {
                   ),
                 ),
               ),
+              _CardLinkedCategories(card: c),
+            ],
           for (final c in others)
             ListTile(
               key: ValueKey('group-card-shared-${c.id}'),
@@ -225,7 +229,9 @@ class GroupCardSection extends StatelessWidget {
                       'Divisão). Para tirar uma compra do grupo, exclua a despesa '
                       'compartilhada: ela não volta. A compra entra uma única vez '
                       'na fatura de quem tem o cartão. Também dá para vincular '
-                      'pelo cadastro do cartão.'
+                      'pelo cadastro do cartão. Vinculando categorias a um cartão, '
+                      'só elas aparecem como opção ao lançar nele (no app e no '
+                      'WhatsApp), cada uma já com a divisão configurada.'
                 : 'Os cartões usados nas compras do grupo. Cada compra vira uma '
                       'despesa do grupo, e a sua parte aparece no seu orçamento.',
             style: context.text.bodySmall,
@@ -260,6 +266,105 @@ class GroupCardSection extends StatelessWidget {
       context,
       () => sc.linkGroupCard(group.id, id, true),
       success: 'Cartão vinculado',
+    );
+  }
+}
+
+/// Categorias vinculadas a um cartão do grupo, cada uma com a sua divisão.
+/// Só essas aparecem como opção ao lançar neste cartão (no app e no
+/// WhatsApp), já com o respectivo split. Edita a mesma configuração do
+/// cadastro do cartão.
+class _CardLinkedCategories extends StatelessWidget {
+  final CreditCard card;
+  const _CardLinkedCategories({required this.card});
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = context.watch<SharedController>();
+    final fc = context.watch<FinanceController>();
+    final list = card.whatsappCategories;
+    final full = list.length >= maxWhatsCategories;
+    return Padding(
+      padding: const EdgeInsets.only(left: 36, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (list.isEmpty)
+            Text(
+              'Nenhuma categoria vinculada: hoje todas valem neste cartão. '
+              'Vincule categoria/subcategoria e a divisão de cada uma.',
+              style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
+            ),
+          for (final (i, c) in list.indexed)
+            Padding(
+              key: ValueKey('group-card-cat-${card.id}-${c.categoryId}'),
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Icon(
+                    c.isShared ? Icons.call_split : Icons.person_outline,
+                    size: 16,
+                    color: context.colors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          fc.engine.categoryLabel(c.categoryId),
+                          style: context.text.bodyMedium,
+                        ),
+                        Text(
+                          whatsSplitLabel(c, sc),
+                          style: context.text.bodySmall?.copyWith(
+                            color: context.fin.subtle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: ValueKey('group-card-cat-edit-${card.id}-${c.categoryId}'),
+                    tooltip: 'Editar',
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    onPressed: () =>
+                        editCardWhatsCategory(context, card, index: i),
+                  ),
+                  IconButton(
+                    key: ValueKey('group-card-cat-del-${card.id}-${c.categoryId}'),
+                    tooltip: 'Tirar',
+                    icon: const Icon(Icons.close, size: 16),
+                    onPressed: () => runAction(
+                      context,
+                      () => fc.saveCard(
+                        card.copyWith(
+                          whatsappCategories: [...list]..removeAt(i),
+                        ),
+                      ),
+                      success: 'Categoria retirada',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: ValueKey('group-card-cat-add-${card.id}'),
+              icon: const Icon(Icons.add, size: 16),
+              label: Text(
+                list.isEmpty
+                    ? 'Vincular categoria a este cartão'
+                    : 'Adicionar categoria',
+              ),
+              onPressed: full
+                  ? null
+                  : () => editCardWhatsCategory(context, card),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

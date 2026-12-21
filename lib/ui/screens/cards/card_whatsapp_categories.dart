@@ -78,9 +78,10 @@ class CardWhatsappSection extends StatelessWidget {
             list.isEmpty
                 ? 'Hoje todas as categorias valem para este cartão. Escolha '
                       'só as que você usa nele e como cada uma é dividida: '
-                      'no WhatsApp, a pessoa só toca na categoria e confirma.'
-                : 'Ao lançar no ${card.name} pelo WhatsApp, aparecem só '
-                      'estas categorias, já com a divisão de cada uma.',
+                      'ao lançar no app ou pelo WhatsApp, aparecem só essas, '
+                      'já com a divisão.'
+                : 'Ao lançar no ${card.name} (no app ou pelo WhatsApp), '
+                      'aparecem só estas categorias, já com a divisão de cada uma.',
             style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
           ),
           const SizedBox(height: 8),
