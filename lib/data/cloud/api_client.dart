@@ -1,9 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 import 'package:http/http.dart' as http;
 
 import '../auth_service.dart';
+
+/// Versão deste build (passada em --dart-define=BUILD_ID no deploy) e a
+/// plataforma. Vão em cada requisição para o servidor saber qual versão cada
+/// cliente usa (ver version_watch.js na API).
+const _buildId = String.fromEnvironment('BUILD_ID');
+final String _platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
 
 /// Sem conexão com o servidor (rede fora do ar, servidor indisponível…).
 class OfflineException implements Exception {
@@ -51,7 +58,9 @@ class ApiClient {
     Duration timeout = const Duration(seconds: 30),
   ]) async {
     final req = http.Request(method, base.resolve(path))
-      ..headers['Accept'] = 'application/json';
+      ..headers['Accept'] = 'application/json'
+      ..headers['X-App-Platform'] = _platform;
+    if (_buildId.isNotEmpty) req.headers['X-App-Build'] = _buildId;
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';

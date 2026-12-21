@@ -85,6 +85,33 @@ function whatsAppFromEnv(env) {
   };
 }
 
+// Aviso opcional ao dono (WhatsApp) quando há clientes em versão desatualizada.
+// Liga definindo VERSION_WATCH_WHATSAPP com o número que recebe o resumo. Sem
+// ele, a rotina só registra em log e expõe /admin/stale-clients.
+function versionNotify(env) {
+  const to = env.VERSION_WATCH_WHATSAPP;
+  if (!to || !env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) {
+    return undefined;
+  }
+  const meta = createMetaClient({
+    token: env.WHATSAPP_TOKEN,
+    phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
+    wabaId: env.WHATSAPP_WABA_ID || undefined,
+  });
+  return (current, stale) => {
+    const lines = stale
+      .slice(0, 20)
+      .map((s) => `• ${s.name} — ${s.platform} ${s.build_id}`)
+      .join('\n');
+    const extra = stale.length > 20 ? `\n… e mais ${stale.length - 20}` : '';
+    return meta.sendText(
+      to,
+      `Finanças: ${stale.length} usuário(s) em versão desatualizada ` +
+        `(atual ${current}):\n${lines}${extra}`,
+    );
+  };
+}
+
 migrate(pool)
   .then(() => {
     const app = createApp({
@@ -140,6 +167,15 @@ migrate(pool)
         appUrl: process.env.APP_URL || undefined,
         publicUrl: process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || undefined,
         startJob: process.env.EMAIL_REMINDERS !== 'false',
+      },
+      // Rotina de versão: registra o BUILD_ID de cada cliente e lista quem
+      // está desatualizado (ver version_watch.js e /admin/stale-clients).
+      version: {
+        buildUrl:
+          process.env.VERSION_BUILD_URL ||
+          'https://ivoalexandre86-bit.github.io/financas-app/build-id.txt',
+        startJob: process.env.VERSION_WATCH !== 'false',
+        notify: versionNotify(process.env),
       },
     });
     app.set('trust proxy', 1);

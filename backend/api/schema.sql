@@ -718,3 +718,15 @@ create index if not exists admin_access_log_at_idx on admin_access_log (at desc)
 -- referências guardadas no orçamento de cada participante.
 alter table share_groups add column if not exists merged_into uuid references share_groups (id) on delete set null;
 alter table share_groups add column if not exists merge_map jsonb;
+
+-- Última versão (BUILD_ID) do app vista em cada cliente, por plataforma, para
+-- detectar quem está numa versão desatualizada (ver version_watch.js). O app
+-- manda o build no cabeçalho X-App-Build de cada requisição autenticada.
+create table if not exists app_clients (
+  user_id  uuid not null references users (id) on delete cascade,
+  platform text not null default 'web',
+  build_id text not null,
+  seen_at  timestamptz not null default now(),
+  primary key (user_id, platform)
+);
+create index if not exists app_clients_seen_idx on app_clients (seen_at desc);

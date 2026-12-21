@@ -19,6 +19,7 @@ const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
 const { mountSuggestions } = require('./suggestions');
 const { mountAdminSupport } = require('./admin_support');
+const { createVersionWatch } = require('./version_watch');
 const {
   parsePhone, phoneFields, syncFromWhatsApp, backfillFromWhatsApp, requestConfirmation, PhoneError,
 } = require('./phone');
@@ -113,18 +114,33 @@ function createApp({
   publicUrl,
   startOpenFinanceSync = false,
   email,
+  version = {},
 }) {
   if (!jwtSecret || jwtSecret.length < 32) {
     throw new Error('JWT_SECRET ausente ou curto demais (mínimo 32 caracteres)');
   }
   const app = express();
+
+  // Rotina que acompanha a versão (BUILD_ID) do app em cada cliente e lista
+  // quem está desatualizado (ver version_watch.js). O registro em `authed` é
+  // "dispare e esqueça" para nunca atrasar a requisição do usuário.
+  const versionWatch = createVersionWatch({
+    pool,
+    buildUrl: version.buildUrl,
+    notify: version.notify,
+  });
   app.disable('x-powered-by');
   app.use(
     cors({
       origin: (origin, cb) =>
         cb(null, !origin || allowedOrigins.includes(origin)),
       methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-      allowedHeaders: ['Authorization', 'Content-Type'],
+      allowedHeaders: [
+        'Authorization',
+        'Content-Type',
+        'X-App-Build',
+        'X-App-Platform',
+      ],
       maxAge: 86400,
     }),
   );
@@ -167,6 +183,12 @@ function createApp({
       ]);
       if (!rows.length) throw expired;
       req.user = await attachAccount(pool, rows[0]);
+      // Dispare e esqueça: registra a versão do app sem bloquear a resposta.
+      versionWatch.record(
+        req.user.id,
+        req.get('x-app-build'),
+        req.get('x-app-platform'),
+      );
     })().then(() => next(), next);
   };
   const admin = (req, res, next) =>
@@ -505,6 +527,23 @@ function createApp({
   mountEmail(app, { pool, authed, wrap, HttpError, jwtSecret, email });
   mountSuggestions(app, { pool, authed, admin, wrap, HttpError });
   mountAdminSupport(app, { pool, admin, wrap, HttpError });
+
+  // Clientes em versão desatualizada (só administrador). ?days=N ajusta a
+  // janela de "ativos" (padrão 7).
+  app.get(
+    '/admin/stale-clients',
+    admin,
+    wrap(async (req, res) => {
+      // make_interval espera inteiro: trunca para evitar 22P02 com ?days=7.5.
+      const days = Math.trunc(Number(req.query.days));
+      res.json(
+        await versionWatch.staleReport(
+          days > 0 ? { days } : undefined,
+        ),
+      );
+    }),
+  );
+  if (version.startJob) versionWatch.start();
 
   // Erros -------------------------------------------------------------------
 
