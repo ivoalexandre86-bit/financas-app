@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/cloud_config.dart';
 import '../../data/web_env.dart';
 
 /// Identificador desta versão do app (passado no build web com
@@ -11,18 +13,33 @@ import '../../data/web_env.dart';
 /// ao lado do app publicado.
 const buildId = String.fromEnvironment('BUILD_ID');
 
-/// Avisa quando há uma versão nova do app publicada (web): o app aberto há
-/// horas, ou instalado, continua com a versão antiga até recarregar.
+/// Avisa quando há uma versão nova do app publicada (web) e a aplica sozinho,
+/// sem o usuário precisar fazer nada:
+/// - quando o usuário sai do app ou volta a ele (troca de aba, segundo plano,
+///   reabre), recarrega — assim ele nunca fica preso numa versão antiga e não
+///   perde nada do que estava em uso;
+/// - se o dono ligar o interruptor "forçar atualização" (ver BusinessScreen e
+///   /admin/force-update na API), recarrega na hora, mesmo em primeiro plano.
+/// O banner continua como atalho para atualizar na hora, se o usuário quiser.
 class UpdateBanner extends StatefulWidget {
   final Widget child;
 
   /// Lê o id da versão publicada (troca nos testes).
   final Future<String?> Function()? fetch;
+
+  /// Lê se o dono acionou "forçar atualização" (troca nos testes).
+  final Future<bool> Function()? forceFetch;
+
+  /// Aplica a atualização recarregando a página (troca nos testes).
+  final VoidCallback? onReload;
+
   final String current;
   const UpdateBanner({
     super.key,
     required this.child,
     this.fetch,
+    this.forceFetch,
+    this.onReload,
     this.current = buildId,
   });
 
@@ -35,6 +52,7 @@ class _UpdateBannerState extends State<UpdateBanner>
   Timer? _timer;
   bool _available = false;
   bool _dismissed = false;
+  bool _reloading = false;
 
   bool get _enabled =>
       widget.current.isNotEmpty && (kIsWeb || widget.fetch != null);
@@ -57,7 +75,24 @@ class _UpdateBannerState extends State<UpdateBanner>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _check();
+    if (!_enabled) return;
+    // Ao sair/ocultar o app com uma atualização pendente, recarrega enquanto o
+    // usuário está fora: quando ele voltar, já está na versão nova.
+    if (_available &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
+      _apply();
+      return;
+    }
+    if (state == AppLifecycleState.resumed) {
+      // Se já sabíamos da atualização, aplica ao voltar (caso o recarregamento
+      // ao ocultar não tenha acontecido). E verifica de novo para a próxima.
+      if (_available) {
+        _apply();
+      } else {
+        _check();
+      }
+    }
   }
 
   Future<String?> _fetch() async {
@@ -68,13 +103,39 @@ class _UpdateBannerState extends State<UpdateBanner>
     return r.statusCode == 200 ? r.body.trim() : null;
   }
 
+  /// Consulta o interruptor "forçar atualização" na API. Sem API configurada
+  /// ou sem rede, devolve false (nunca lança).
+  Future<bool> _forceFetch() async {
+    final base = CloudConfig.apiUrl;
+    if (base.isEmpty) return false;
+    final root = base.endsWith('/') ? base : '$base/';
+    try {
+      final r = await http
+          .get(Uri.parse('${root}app/force-update'))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return false;
+      final j = jsonDecode(r.body);
+      return j is Map && j['force'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _apply() {
+    if (_reloading) return;
+    _reloading = true;
+    (widget.onReload ?? reloadPage)();
+  }
+
   Future<void> _check() async {
-    if (_available || !mounted) return;
+    if (_reloading || !mounted) return;
     try {
       final id = await (widget.fetch ?? _fetch)();
-      if (id != null && id.isNotEmpty && id != widget.current && mounted) {
-        setState(() => _available = true);
-      }
+      final stale = id != null && id.isNotEmpty && id != widget.current;
+      if (!stale) return;
+      if (mounted && !_available) setState(() => _available = true);
+      // Interruptor do dono ligado: aplica na hora, mesmo em primeiro plano.
+      if (await (widget.forceFetch ?? _forceFetch)()) _apply();
     } catch (_) {
       // Sem rede: tenta de novo depois.
     }
@@ -109,7 +170,7 @@ class _UpdateBannerState extends State<UpdateBanner>
                   ),
                   FilledButton(
                     key: const ValueKey('update-now'),
-                    onPressed: reloadPage,
+                    onPressed: _apply,
                     child: const Text('Atualizar'),
                   ),
                 ],

@@ -16,6 +16,12 @@ function createVersionWatch({
   activeDays = 7,
   log = console.log,
 } = {}) {
+  // Interruptor do dono: quando ligado, o app manda os clientes que estão numa
+  // versão antiga recarregarem sozinhos na próxima checagem (ver update_banner
+  // no app). Fica em memória de propósito: um novo deploy reinicia o processo
+  // e zera o interruptor — e, aí, os clientes já batem na versão nova.
+  let force = false;
+
   /// Registra (sem lançar) a versão vista num cliente. Atualiza no máximo a
   /// cada 10 min por usuário/plataforma para não escrever a cada requisição.
   async function record(userId, build, platform) {
@@ -102,6 +108,13 @@ function createVersionWatch({
     currentBuild,
     staleReport,
     runOnce,
+    /// Liga/desliga o "forçar atualização agora" e devolve o estado.
+    setForce(on) {
+      force = on === true;
+      return force;
+    },
+    /// Estado atual do interruptor.
+    isForce: () => force,
     /// Roda logo após subir e depois uma vez por dia (padrão).
     start(intervalMs = 24 * 60 * 60 * 1000) {
       const tick = () => runOnce().catch(() => {});

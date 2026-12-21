@@ -50,6 +50,16 @@ test('version_watch', async (t) => {
     assert.equal(platform.length, 20);
   });
 
+  await t.test('interruptor force: começa desligado, liga e desliga', () => {
+    const vw = createVersionWatch({ pool: fakePool(), log: () => {} });
+    assert.equal(vw.isForce(), false);
+    assert.equal(vw.setForce(true), true);
+    assert.equal(vw.isForce(), true);
+    // Só liga com booleano true (não com valores "verdadeiros" quaisquer).
+    assert.equal(vw.setForce('sim'), false);
+    assert.equal(vw.isForce(), false);
+  });
+
   await t.test('record remove quebras de linha e controle do header', async () => {
     const pool = fakePool();
     const vw = createVersionWatch({ pool, log: () => {} });

@@ -38,4 +38,51 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('update-banner')), findsNothing);
   });
+
+  testWidgets('interruptor ligado: recarrega sozinho, sem o usuário agir', (
+    tester,
+  ) async {
+    var reloads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => UpdateBanner(
+          current: 'abc',
+          fetch: () async => 'def',
+          forceFetch: () async => true,
+          onReload: () => reloads++,
+          child: child!,
+        ),
+        home: const Scaffold(body: Text('app')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(reloads, 1);
+  });
+
+  testWidgets('sem interruptor: mostra o banner e não recarrega sozinho', (
+    tester,
+  ) async {
+    var reloads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => UpdateBanner(
+          current: 'abc',
+          fetch: () async => 'def',
+          forceFetch: () async => false,
+          onReload: () => reloads++,
+          child: child!,
+        ),
+        home: const Scaffold(body: Text('app')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('update-banner')), findsOneWidget);
+    expect(reloads, 0);
+    // Tocar em "Atualizar" aplica na hora.
+    await tester.tap(find.byKey(const ValueKey('update-now')));
+    await tester.pump();
+    expect(reloads, 1);
+  });
 }

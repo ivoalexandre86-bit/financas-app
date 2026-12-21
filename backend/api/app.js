@@ -543,6 +543,28 @@ function createApp({
       );
     }),
   );
+  // Interruptor "forçar atualização": o app consulta este endpoint (público,
+  // sem login — o aviso de versão roda antes mesmo de entrar) e, se estiver
+  // ligado e o cliente estiver numa versão antiga, recarrega na hora.
+  app.get('/app/force-update', (req, res) => {
+    res.json({ force: versionWatch.isForce() });
+  });
+  // Dono liga/desliga o interruptor (e consulta o estado).
+  app.get(
+    '/admin/force-update',
+    admin,
+    wrap(async (req, res) => {
+      res.json({ force: versionWatch.isForce() });
+    }),
+  );
+  app.post(
+    '/admin/force-update',
+    admin,
+    wrap(async (req, res) => {
+      res.json({ force: versionWatch.setForce(req.body?.on === true) });
+    }),
+  );
+
   if (version.startJob) versionWatch.start();
 
   // Erros -------------------------------------------------------------------

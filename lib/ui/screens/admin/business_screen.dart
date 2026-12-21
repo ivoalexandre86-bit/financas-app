@@ -8,6 +8,7 @@ import '../../../state/auth_controller.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../app_shell.dart';
+import 'force_update_card.dart';
 
 /// Leitura e gravação do painel do negócio no servidor.
 abstract class BusinessApi {
@@ -43,13 +44,17 @@ class _BusinessScreenState extends State<BusinessScreen> {
   BusinessApi? _api;
   Future<Map<String, Object?>>? _data;
 
+  /// Cliente HTTP (para o interruptor "forçar atualização").
+  ApiClient? _client;
+
   @override
   void initState() {
     super.initState();
     _api = widget.api;
-    if (_api == null) {
-      final s = context.read<AuthController>().service;
-      if (s is CloudAuthService) _api = HttpBusinessApi(s.api);
+    final s = context.read<AuthController>().service;
+    if (s is CloudAuthService) _client = s.api;
+    if (_api == null && _client != null) {
+      _api = HttpBusinessApi(_client!);
     }
     _data = _api?.metrics(days);
   }
@@ -98,7 +103,14 @@ class _BusinessScreenState extends State<BusinessScreen> {
           ),
         ],
       ),
-      body: body,
+      body: _client == null
+          ? body
+          : Column(
+              children: [
+                ForceUpdateCard(api: _client!),
+                Expanded(child: body),
+              ],
+            ),
     );
   }
 
