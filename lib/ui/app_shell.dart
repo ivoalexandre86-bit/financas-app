@@ -350,6 +350,25 @@ class MenuGroup {
   const MenuGroup(this.id, this.icon, this.label, this.items);
 }
 
+/// Atalho do menu que não navega para uma tela: executa uma ação (ocultar
+/// valores, abrir Aparência/Calculadora, bloquear, manual, sair). Ficavam
+/// fixos no rodapé; agora rolam com o menu e os marcáveis podem ir aos
+/// Favoritos. [fav] diz se pode ser favoritado (só os que são "telas").
+class _QuickAction {
+  final String id;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool fav;
+  const _QuickAction(
+    this.id,
+    this.icon,
+    this.label,
+    this.onTap, {
+    this.fav = false,
+  });
+}
+
 const menuHome = MenuDest(
   'home',
   Icons.space_dashboard_outlined,
@@ -1000,13 +1019,81 @@ class _SideMenuState extends State<SideMenu> {
                 ? menuSearchResults(_query, isAdmin: isAdmin)
                 : const <MenuSearchItem>[];
 
-            // Favoritos resolvidos (ignora ids desconhecidos e os de admin
-            // quando o usuário não é admin), na ordem em que foram marcados.
-            final favDests = <MenuDest>[];
+            // Atalhos antes fixos no rodapé — agora rolam com o menu; os que
+            // são "telas" (Aparência, Calculadora, Manual) podem ir aos
+            // Favoritos. Ocultar valores, Bloquear e Sair seguem como ações.
+            final quickActions = <_QuickAction>[
+              if (fc != null)
+                _QuickAction(
+                  'menu-hide-values',
+                  hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  hidden ? 'Mostrar valores' : 'Ocultar valores',
+                  () => fc.setHideValues(!hidden),
+                ),
+              if (fc != null)
+                _QuickAction(
+                  'menu-appearance',
+                  Theme.of(context).brightness == Brightness.dark
+                      ? Icons.dark_mode_outlined
+                      : Icons.light_mode_outlined,
+                  'Aparência',
+                  () => showAppearanceSheet(context),
+                  fav: true,
+                ),
+              if (fc != null)
+                _QuickAction(
+                  'menu-calculator',
+                  Icons.calculate,
+                  'Calculadora',
+                  () => showCalculatorDialog(context),
+                  fav: true,
+                ),
+              if (fc?.hasPin ?? false)
+                _QuickAction(
+                  'menu-lock',
+                  Icons.lock_outline,
+                  'Bloquear agora',
+                  () => context.findAncestorStateOfType<_AppShellState>()?.lock(),
+                ),
+              _QuickAction(
+                'menu-manual',
+                Icons.menu_book_outlined,
+                'Manual do usuário',
+                () => LegalLinks.open(LegalLinks.manual),
+                fav: true,
+              ),
+              _QuickAction(
+                'menu-logout',
+                Icons.logout,
+                'Sair',
+                () => context.read<AuthController>().logout(),
+              ),
+            ];
+
+            Widget actionEntry(_QuickAction a, {bool inFav = false}) => entry(
+              key: ValueKey(inFav ? 'fav-${a.id}' : a.id),
+              icon: a.icon,
+              label: a.label,
+              onTap: a.onTap,
+              trailing: a.fav ? favStar(a.id, inFav: inFav) : null,
+            );
+
+            // Favoritos resolvidos (destinos e atalhos), na ordem marcada;
+            // ignora ids desconhecidos e os de admin quando não sou admin.
+            final favWidgets = <Widget>[];
             if (widget.onToggleFavorite != null) {
               for (final id in widget.favorites) {
                 final d = menuDest(id);
-                if (d != null && (!d.adminOnly || isAdmin)) favDests.add(d);
+                if (d != null) {
+                  if (!d.adminOnly || isAdmin) {
+                    favWidgets.add(dest(d, inFav: true));
+                  }
+                } else {
+                  final a = quickActions.where((q) => q.id == id).firstOrNull;
+                  if (a != null) favWidgets.add(actionEntry(a, inFav: true));
+                }
               }
             }
 
@@ -1078,7 +1165,7 @@ class _SideMenuState extends State<SideMenu> {
                     padding: EdgeInsets.zero,
                     children: [
                       if (!searching) ...[
-                        if (wide && favDests.isNotEmpty) ...[
+                        if (wide && favWidgets.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.fromLTRB(22, 8, 16, 4),
                             child: Text(
@@ -1091,7 +1178,7 @@ class _SideMenuState extends State<SideMenu> {
                               ),
                             ),
                           ),
-                          for (final d in favDests) dest(d, inFav: true),
+                          ...favWidgets,
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: Divider(height: 1, color: line),
@@ -1100,6 +1187,28 @@ class _SideMenuState extends State<SideMenu> {
                         ],
                         dest(menuHome),
                         for (final g in _groups) group(g),
+                        // Atalhos (antes fixos no rodapé): rolam com o menu.
+                        if (quickActions.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                            child: Divider(height: 1, color: line),
+                          ),
+                          if (wide)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(22, 8, 16, 4),
+                              child: Text(
+                                'ATALHOS',
+                                style: TextStyle(
+                                  color: fg.withValues(alpha: 0.6),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                          for (final a in quickActions) actionEntry(a),
+                          const SizedBox(height: 8),
+                        ],
                       ] else ...[
                         for (final it in results) searchTile(it),
                         if (results.isEmpty)
@@ -1114,56 +1223,6 @@ class _SideMenuState extends State<SideMenu> {
                           ),
                       ],
                     ],
-                  ),
-                ),
-                Divider(height: 1, color: line),
-                const SizedBox(height: 8),
-                if (fc != null)
-                  entry(
-                    key: const ValueKey('menu-hide-values'),
-                    icon: hidden
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    label: hidden ? 'Mostrar valores' : 'Ocultar valores',
-                    onTap: () => fc.setHideValues(!hidden),
-                  ),
-                if (fc != null)
-                  entry(
-                    key: const ValueKey('menu-appearance'),
-                    icon: Theme.of(context).brightness == Brightness.dark
-                        ? Icons.dark_mode_outlined
-                        : Icons.light_mode_outlined,
-                    label: 'Aparência',
-                    onTap: () => showAppearanceSheet(context),
-                  ),
-                if (fc != null)
-                  entry(
-                    key: const ValueKey('menu-calculator'),
-                    icon: Icons.calculate,
-                    label: 'Calculadora',
-                    onTap: () => showCalculatorDialog(context),
-                  ),
-                if (fc?.hasPin ?? false)
-                  entry(
-                    key: const ValueKey('menu-lock'),
-                    icon: Icons.lock_outline,
-                    label: 'Bloquear agora',
-                    onTap: () => context
-                        .findAncestorStateOfType<_AppShellState>()
-                        ?.lock(),
-                  ),
-                entry(
-                  key: const ValueKey('menu-manual'),
-                  icon: Icons.menu_book_outlined,
-                  label: 'Manual do usuário',
-                  onTap: () => LegalLinks.open(LegalLinks.manual),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: entry(
-                    icon: Icons.logout,
-                    label: 'Sair',
-                    onTap: () => context.read<AuthController>().logout(),
                   ),
                 ),
               ],

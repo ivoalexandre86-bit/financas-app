@@ -408,10 +408,20 @@ class InvoiceColumnsConfig {
 
 /// Pessoas dos grupos compartilhados que eu gerencio (colunas próprias na
 /// grade da fatura): userId → nome.
-Map<String, String> invoicePeople(SharedController? sc) {
+///
+/// Com [cardId], se o cartão está vinculado a grupo(s) compartilhado(s), só
+/// entram as pessoas desse(s) grupo(s) — a fatura de um cartão não deve mostrar
+/// colunas de gente de outros grupos (era o que duplicava nomes iguais, ex.:
+/// a mesma pessoa aparecendo por dois grupos). Cartão sem vínculo mantém todas
+/// as pessoas, para o compartilhamento avulso de compras.
+Map<String, String> invoicePeople(SharedController? sc, {String? cardId}) {
   if (!showsInvoiceSplit(sc)) return const {};
+  final linked = cardId == null
+      ? const <String>{}
+      : sc!.finance.sharedGroupsOfCard(cardId);
   final out = <String, String>{};
   for (final g in sc!.managedGroups) {
+    if (linked.isNotEmpty && !linked.contains(g.id)) continue;
     for (final id in g.splitIds) {
       out[id] ??= g.nameOf(id);
     }
@@ -562,8 +572,16 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
   /// Quanto cabe a [userId] na compra compartilhada [t] (0 se não está).
   int _personAmount(FinTransaction t, String userId) {
     final shared = sharedOfPurchase(_sc, t);
-    if (shared == null) return 0;
-    return shared.$2.allocations
+    if (shared != null) {
+      return shared.$2.allocations
+              .where((a) => a.userId == userId)
+              .firstOrNull
+              ?.amount ??
+          0;
+    }
+    // Soma também a divisão prevista (compra de cartão de grupo não gravada).
+    final planned = plannedSplitOfPurchase(_sc, t);
+    return planned?.$2
             .where((a) => a.userId == userId)
             .firstOrNull
             ?.amount ??
@@ -591,7 +609,7 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
     final inv = widget.invoice;
     final e = widget.engine;
     _sc = watchShared(context);
-    _people = invoicePeople(_sc);
+    _people = invoicePeople(_sc, cardId: inv.card.id);
     final all = [for (final t in inv.transactions) _row(t)];
     final byRoot = <String, List<_Row>>{};
     for (final r in all) {
@@ -1267,12 +1285,39 @@ class _GridRow extends StatelessWidget {
     final credit = tx.type == TransactionType.income;
     final cat = fc.data.categoryById[tx.categoryId];
 
-    final shared = sharedOfPurchase(watchShared(context), tx);
+    final sc = watchShared(context);
+    final shared = sharedOfPurchase(sc, tx);
+    // Compra de cartão de grupo ainda não gravada como despesa (prevista/fatura
+    // não paga): mostra a divisão projetada pela categoria do grupo.
+    final planned = shared == null ? plannedSplitOfPurchase(sc, tx) : null;
     Widget person(String userId) {
       if (shared case (final g, final e)
           when g.splitIds.contains(userId) ||
               e.allocations.any((a) => a.userId == userId)) {
         return PersonSplitCell(group: g, expense: e, userId: userId);
+      }
+      if (planned case (final g, final allocs)
+          when g.splitIds.contains(userId)) {
+        final amt =
+            allocs.where((a) => a.userId == userId).firstOrNull?.amount ?? 0;
+        if (amt > 0) {
+          return GridCell(
+            right: true,
+            child: Tooltip(
+              message:
+                  'Divisão prevista pela categoria do grupo. Entra no grupo '
+                  'quando a fatura for paga.',
+              child: Text(
+                Money(amt).format(),
+                key: ValueKey('invoice-planned-${tx.id}-$userId'),
+                style: tab?.copyWith(
+                  fontStyle: FontStyle.italic,
+                  color: context.fin.subtle,
+                ),
+              ),
+            ),
+          );
+        }
       }
       return GridCell(right: true, child: Text('—', style: subtle));
     }
@@ -1490,10 +1535,7 @@ class _CompactRow extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (sharedOfPurchase(watchShared(context), tx) case (
-                    final g,
-                    final e,
-                  ))
+                  if (shared case (final g, final e))
                     Text(
                       'Dividida: ${splitLabel(g, e)}',
                       key: ValueKey('invoice-compact-split-${tx.id}'),
@@ -1501,6 +1543,18 @@ class _CompactRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: subtle?.copyWith(color: context.colors.primary),
                     ),
+                  if (shared == null)
+                    if (plannedSplitOfPurchase(watchShared(context), tx) case (
+                      final g,
+                      final _,
+                    ))
+                      Text(
+                        'Divisão prevista · ${g.name}',
+                        key: ValueKey('invoice-compact-planned-${tx.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: subtle?.copyWith(fontStyle: FontStyle.italic),
+                      ),
                   if (tx.notes.trim().isNotEmpty)
                     Text(
                       tx.notes.trim(),

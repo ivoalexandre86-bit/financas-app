@@ -22,6 +22,40 @@ import 'shared_widgets.dart';
   return (g, e);
 }
 
+/// Divisão PREVISTA de uma compra de cartão vinculado a grupo que ainda não
+/// virou despesa compartilhada (ex.: parcela/recorrência prevista na fatura
+/// futura, ou compra cuja fatura ainda não foi paga). Projeta pela divisão da
+/// categoria do grupo, do mesmo jeito que a sincronização real faz quando a
+/// compra entra no grupo. Null quando não dá para prever com segurança: compra
+/// que não é de cartão, cartão sem grupo meu, categoria do grupo inexistente,
+/// ou percentuais que não somam 100%.
+(ShareGroup, List<ShareAllocation>)? plannedSplitOfPurchase(
+  SharedController? sc,
+  FinTransaction tx,
+) {
+  if (sc == null || !sc.available || !sc.loaded) return null;
+  if (tx.type != TransactionType.expense || tx.cardId == null) return null;
+  if (SharedBudgetSync.isDerived(tx.id)) return null;
+  final linked = sc.finance.sharedGroupsOfCard(tx.cardId);
+  ShareGroup? group;
+  for (final g in sc.managedGroups) {
+    if (linked.contains(g.id)) {
+      group = g;
+      break;
+    }
+  }
+  if (group == null) return null;
+  final cat = sc.suggestCategory(group, tx.categoryId);
+  if (cat == null || cat.archived) return null;
+  if (ShareMath.checkPercentages(cat.percentages, group.splitIds) != null) {
+    return null;
+  }
+  return (
+    group,
+    ShareMath.allocate(tx.amount.cents, cat.percentages, order: group.splitIds),
+  );
+}
+
 /// A fatura mostra a coluna "Divisão": há grupo compartilhado que eu
 /// gerencio.
 bool showsInvoiceSplit(SharedController? sc) =>

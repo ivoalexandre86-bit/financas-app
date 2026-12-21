@@ -268,10 +268,19 @@ class _PercentGridState extends State<PercentGrid> {
 
   @override
   Widget build(BuildContext context) {
+    final fc = context.watch<FinanceController>();
     final ids = g.splitIds;
     final cats = g.activeCategories;
     final archived = g.categories.where((c) => c.archived).toList();
     final editable = widget.editable;
+    // Categoria do grupo → categorias/subcategorias do meu orçamento que caem
+    // nela (g.categoryMap guarda orçamento → grupo). Serve para eu identificar
+    // "qual categoria/subcategoria" cada linha do grupo representa.
+    final mapped = <String, List<String>>{};
+    for (final e in g.categoryMap.entries) {
+      if (fc.data.categoryById[e.key] == null) continue;
+      mapped.putIfAbsent(e.value, () => []).add(e.key);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -281,8 +290,8 @@ class _PercentGridState extends State<PercentGrid> {
             key: const ValueKey('percent-grid'),
             columnSpacing: 18,
             headingRowHeight: 40,
-            dataRowMinHeight: 40,
-            dataRowMaxHeight: 48,
+            dataRowMinHeight: 44,
+            dataRowMaxHeight: 64,
             columns: [
               const DataColumn(label: Text('Categoria')),
               for (final id in ids)
@@ -294,7 +303,7 @@ class _PercentGridState extends State<PercentGrid> {
               for (final c in cats)
                 DataRow(
                   cells: [
-                    DataCell(Text(c.name)),
+                    DataCell(_catCell(context, fc, c, mapped[c.id])),
                     for (final id in ids)
                       DataCell(
                         editable
@@ -368,6 +377,37 @@ class _PercentGridState extends State<PercentGrid> {
                 ),
             ],
           ),
+      ],
+    );
+  }
+
+  /// Nome da categoria do grupo e, abaixo, as categorias/subcategorias do
+  /// orçamento vinculadas a ela (quando houver), para identificar o que cai em
+  /// cada linha.
+  Widget _catCell(
+    BuildContext context,
+    FinanceController fc,
+    ShareCategory c,
+    List<String>? budgetIds,
+  ) {
+    if (budgetIds == null || budgetIds.isEmpty) return Text(c.name);
+    final labels = budgetIds.map(fc.engine.categoryLabel).toList()..sort();
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(c.name),
+        Tooltip(
+          message: labels.join('\n'),
+          child: Text(
+            labels.join(', '),
+            key: ValueKey('cat-budget-${c.id}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.text.bodySmall?.copyWith(color: context.fin.subtle),
+          ),
+        ),
       ],
     );
   }

@@ -111,6 +111,13 @@ class CardWhatsappSection extends StatelessWidget {
                       },
                     ),
                   IconButton(
+                    key: ValueKey('card-wa-edit-${c.categoryId}'),
+                    tooltip: 'Editar',
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    onPressed: () =>
+                        editCardWhatsCategory(context, card, index: i),
+                  ),
+                  IconButton(
                     key: ValueKey('card-wa-del-${c.categoryId}'),
                     tooltip: 'Tirar',
                     icon: const Icon(Icons.close, size: 18),

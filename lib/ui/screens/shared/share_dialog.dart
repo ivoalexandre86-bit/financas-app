@@ -86,6 +86,10 @@ class _ShareDialogState extends State<_ShareDialog> {
   @override
   void initState() {
     super.initState();
+    // Cartão vinculado a grupo(s): a despesa já começa num grupo do cartão,
+    // para não cair num grupo que não tem a ver com ele.
+    final cg = _cardGroups;
+    if (cg.isNotEmpty) group = cg.first;
     category = sc.suggestCategory(group, budgetCategoryId);
     final p = widget.preset;
     if (p != null && p.isShared) {
@@ -106,6 +110,20 @@ class _ShareDialogState extends State<_ShareDialog> {
   }
 
   String? get _currentCardId => widget.tx?.cardId ?? widget.rule?.cardId;
+
+  /// Grupos (que eu gerencio) aos quais o cartão desta despesa está vinculado.
+  /// Vazio quando não é despesa de cartão ou o cartão não tem vínculo de grupo.
+  /// Serve para só oferecer, no lançamento, os grupos que realmente são deste
+  /// cartão — não dá para dividir num grupo de outro cartão.
+  List<ShareGroup> get _cardGroups {
+    final id = _currentCardId;
+    if (id == null) return const [];
+    final linked = sc.finance.sharedGroupsOfCard(id);
+    return [
+      for (final g in sc.managedGroups)
+        if (linked.contains(g.id)) g,
+    ];
+  }
 
   /// Cartão do grupo que ainda não é o da despesa.
   CreditCard? get _groupCard {
@@ -178,7 +196,12 @@ class _ShareDialogState extends State<_ShareDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final groups = sc.managedGroups;
+    // Em cartão vinculado, só os grupos desse cartão (mantendo o grupo atual na
+    // lista, por segurança, se um preset o fixou fora do vínculo).
+    final scoped = _cardGroups;
+    final groups = scoped.isEmpty
+        ? sc.managedGroups
+        : (scoped.any((g) => g.id == group.id) ? scoped : [group, ...scoped]);
     final cats = group.activeCategories;
     final err = error;
     final preview = err == null
@@ -225,6 +248,16 @@ class _ShareDialogState extends State<_ShareDialog> {
                   _syncGroupCard();
                 }),
               ),
+              if (scoped.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    scoped.length == 1
+                        ? 'Este cartão está vinculado ao grupo "${scoped.first.name}".'
+                        : 'Só os grupos vinculados a este cartão.',
+                    style: context.text.bodySmall,
+                  ),
+                ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: ValueKey(group.id),

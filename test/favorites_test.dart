@@ -104,6 +104,47 @@ void main() {
       );
       expect(icon.icon, Icons.star);
     });
+
+    testWidgets('atalhos (antes no rodapé) rolam na lista, em ATALHOS', (
+      tester,
+    ) async {
+      await pumpMenu(tester);
+      expect(find.text('ATALHOS'), findsOneWidget);
+      // Itens que não dependem do FinanceController (ausente aqui).
+      expect(find.byKey(const ValueKey('menu-manual')), findsOneWidget);
+      expect(find.text('Manual do usuário'), findsOneWidget);
+      expect(find.text('Sair'), findsOneWidget);
+    });
+
+    testWidgets('atalho "tela" (Manual) tem estrela e chama o toggle', (
+      tester,
+    ) async {
+      final toggled = await pumpMenu(tester);
+      final star = find.byKey(
+        const ValueKey('fav-toggle-menu-menu-manual'),
+      );
+      expect(star, findsOneWidget);
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      expect(toggled, ['menu-manual']);
+      // "Sair" é ação, não favoritável: sem estrela.
+      expect(
+        find.byKey(const ValueKey('fav-toggle-menu-menu-logout')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('atalho favoritado aparece na seção Favoritos', (tester) async {
+      await pumpMenu(tester, favorites: ['menu-manual']);
+      expect(find.text('FAVORITOS'), findsOneWidget);
+      expect(find.byKey(const ValueKey('fav-menu-manual')), findsOneWidget);
+      final favStar = find.byKey(const ValueKey('fav-toggle-fav-menu-manual'));
+      expect(favStar, findsOneWidget);
+      final icon = tester.widget<Icon>(
+        find.descendant(of: favStar, matching: find.byType(Icon)),
+      );
+      expect(icon.icon, Icons.star);
+    });
   });
 
   group('Favoritos ponta a ponta (AppShell + controller)', () {
