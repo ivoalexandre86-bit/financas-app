@@ -1,0 +1,44 @@
+# Deploy da API no Render a cada push na main que toque o backend.
+# Independe do webhook nativo GitHub->Render (que não dispara neste repo):
+# chama o Deploy Hook do serviço via o secret RENDER_DEPLOY_HOOK.
+#
+# Configurar uma vez:
+#   1) Render -> serviço financas-api -> Settings -> Deploy Hook -> copiar a URL.
+#   2) GitHub -> repo -> Settings -> Secrets and variables -> Actions ->
+#      New repository secret -> nome RENDER_DEPLOY_HOOK, valor = a URL.
+# Sem o secret, o job não falha: ele só avisa e sai (verde).
+
+name: Deploy API (Render)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/api/**'
+      - '.github/workflows/deploy-api.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar deploy no Render
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::Secret RENDER_DEPLOY_HOOK não configurado — deploy pulado."
+            echo "Configure em Settings > Secrets and variables > Actions."
+            exit 0
+          fi
+          echo "Disparando deploy da API no Render..."
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$HOOK")
+          echo "Render respondeu HTTP $code"
+          case "$code" in
+            200|201) echo "Deploy disparado com sucesso." ;;
+            *) echo "::error::Deploy hook falhou (HTTP $code)"; exit 1 ;;
+          esac
