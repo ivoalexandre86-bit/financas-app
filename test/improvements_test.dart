@@ -171,5 +171,33 @@ void main() {
       expect(p.overdue.count, 2);
       expect(p.overdue.total, const Money(245000));
     });
+
+    test('atrasados de meses anteriores entram em Vencidas no mês corrente', () {
+      final data = FinanceData(
+        accounts: [acc],
+        cards: [card],
+        transactions: [
+          // Atraso de novembro ainda em aberto.
+          tx('nov-aluguel', TransactionType.expense, 200000, DateTime(2026, 11, 5)),
+          // A receber de dezembro, já vencido.
+          tx('dez-salario', TransactionType.income, 100000, DateTime(2026, 12, 10)),
+        ],
+      );
+      final e = FinancialEngine(data, today: DateTime(2026, 12, 20));
+
+      // Dezembro (mês corrente): o atraso de novembro entra em "Vencidas".
+      final dez = e.monthPendings(YearMonth(2026, 12));
+      expect(dez.expenses.total, Money.zero);
+      expect(dez.incomes.total, const Money(100000));
+      expect(dez.overdue.total, const Money(300000)); // 200k nov + 100k a receber
+      expect(dez.overdue.count, 2);
+
+      // O passivo vencido bate com o que o "Disponível" desconta.
+      expect(e.openCommitmentsUntil(YearMonth(2026, 12)), const Money(200000));
+
+      // Em um mês que não é o corrente não há arraste dos atrasados.
+      final jan = e.monthPendings(YearMonth(2027, 1));
+      expect(jan.overdue.total, Money.zero);
+    });
   });
 }

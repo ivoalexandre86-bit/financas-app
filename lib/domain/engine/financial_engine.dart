@@ -1189,21 +1189,39 @@ class FinancialEngine {
   /// transferências e canceladas ficam de fora.
   MonthPendings monthPendings(YearMonth month) {
     final p = MonthPendings();
+    // No mês corrente, o que ficou em aberto e já venceu em meses anteriores
+    // também conta como "Vencidas" — é o mesmo passivo que o Disponível
+    // desconta, então sem isto o painel escondia esses atrasados.
+    final carryOver = month == currentMonth;
     for (final t in transactionsUntil(month.lastDay)) {
       if (t.cardId != null || t.isTransfer) continue;
-      if (YearMonth.of(t.date) != month) continue;
-      if (t.status == TransactionStatus.cancelled) continue;
-      final isIncome = t.type == TransactionType.income;
-      if (t.status == TransactionStatus.completed) continue;
-      (isIncome ? p.incomes : p.expenses).add(t.amount);
-      if (t.effectiveDueDate.isBefore(today)) p.overdue.add(t.amount);
+      if (t.status == TransactionStatus.cancelled ||
+          t.status == TransactionStatus.completed) {
+        continue;
+      }
+      final tm = YearMonth.of(t.date);
+      if (tm == month) {
+        final isIncome = t.type == TransactionType.income;
+        (isIncome ? p.incomes : p.expenses).add(t.amount);
+        if (t.effectiveDueDate.isBefore(today)) p.overdue.add(t.amount);
+      } else if (carryOver &&
+          tm.compareTo(month) < 0 &&
+          t.effectiveDueDate.isBefore(today)) {
+        p.overdue.add(t.amount);
+      }
     }
     for (final card in data.cards.where((c) => c.active)) {
       for (final inv in invoicesForCard(card)) {
-        if (YearMonth.of(inv.dueDate) != month || inv.isCredit) continue;
-        if (!inv.remaining.isPositive) continue;
-        p.invoices.add(inv.remaining);
-        if (inv.dueDate.isBefore(today)) p.overdue.add(inv.remaining);
+        if (inv.isCredit || !inv.remaining.isPositive) continue;
+        final im = YearMonth.of(inv.dueDate);
+        if (im == month) {
+          p.invoices.add(inv.remaining);
+          if (inv.dueDate.isBefore(today)) p.overdue.add(inv.remaining);
+        } else if (carryOver &&
+            im.compareTo(month) < 0 &&
+            inv.dueDate.isBefore(today)) {
+          p.overdue.add(inv.remaining);
+        }
       }
     }
     return p;
