@@ -2,6 +2,7 @@ import 'package:financas_app/core/dates.dart';
 import 'package:financas_app/core/money.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/state/finance_controller.dart';
+import 'package:financas_app/state/shared_controller.dart';
 import 'package:financas_app/ui/screens/accounts/accounts_screen.dart';
 import 'package:financas_app/ui/screens/cards/card_details_screen.dart';
 import 'package:financas_app/ui/theme.dart';
@@ -31,8 +32,15 @@ void main() {
     return fc;
   }
 
-  Widget app(FinanceController fc, Widget home) => ChangeNotifierProvider.value(
-    value: fc,
+  Widget app(FinanceController fc, Widget home) => MultiProvider(
+    providers: [
+      ChangeNotifierProvider.value(value: fc),
+      // Como no app real: a árvore tem um SharedController (telas de cartão
+      // mostram as categorias/divisão do cartão). Sem conta na nuvem aqui.
+      ChangeNotifierProvider<SharedController>.value(
+        value: SharedController(null, fc),
+      ),
+    ],
     child: MaterialApp(theme: AppTheme.light(), home: home),
   );
 
