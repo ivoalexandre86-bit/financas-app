@@ -193,6 +193,104 @@ const Map<String, HelpGuide> helpGuides = {
       HelpStep(Icons.send_outlined, 'Envie — a mensagem chega ao administrador.'),
     ],
   ),
+  'simulations': HelpGuide(
+    title: 'Simulações',
+    intro: 'Crie cenários de orçamento para testar mudanças — uma compra, um aumento de salário, uma nova despesa — sem mexer nos seus lançamentos reais.',
+    steps: [
+      HelpStep(Icons.add, 'Toque em "Criar simulação" e escolha o orçamento base, o período, o nome e a cor do cenário.'),
+      HelpStep(Icons.tune, 'Abra a simulação para ajustar os valores à vontade; nada muda no orçamento real até você tocar em "Aplicar ao orçamento".'),
+      HelpStep(Icons.compare_arrows, 'Marque dois ou mais cenários e toque em "Comparar" para ver as diferenças lado a lado.'),
+      HelpStep(Icons.filter_list, 'Use a busca e os filtros Ativas, Arquivadas e Todas para achar o cenário que quer.'),
+      HelpStep(Icons.more_vert, 'No menu de cada simulação, use Duplicar, Renomear, Arquivar ou Excluir para organizar.'),
+    ],
+  ),
+  'calendar': HelpGuide(
+    title: 'Calendário',
+    intro: 'Veja, dia a dia, o que entra e o que sai no mês, para não perder nenhum vencimento.',
+    steps: [
+      HelpStep(Icons.chevron_right, 'Use as setas de mês no topo para avançar ou voltar e escolher o período.'),
+      HelpStep(Icons.swap_vert, 'Confira as Entradas e Saídas do mês e os valores em cada dia.'),
+      HelpStep(Icons.touch_app, 'Toque num dia para abrir, abaixo, a lista do que está previsto para a data.'),
+      HelpStep(Icons.warning_amber_outlined, 'Fique de olho nos dias e itens em vermelho: são contas vencidas.'),
+      HelpStep(Icons.open_in_new, 'Toque num item da lista para abrir os detalhes da transação ou da fatura.'),
+    ],
+  ),
+  'projects': HelpGuide(
+    title: 'Projetos',
+    intro: 'Crie projetos e metas, como uma viagem ou uma reforma, para planejar um orçamento e acompanhar quanto já gastou em cada um.',
+    steps: [
+      HelpStep(Icons.add, 'Toque em "Novo projeto" para criar com nome, orçamento e datas de início e fim.'),
+      HelpStep(Icons.touch_app, 'Toque num projeto para abrir os detalhes e ver os gastos lançados nele.'),
+      HelpStep(Icons.donut_large, 'Acompanhe no cartão a barra de progresso: gasto, orçamento e quanto ainda resta.'),
+      HelpStep(Icons.inventory_2_outlined, 'Use o ícone de arquivados no topo para mostrar ou ocultar projetos encerrados.'),
+    ],
+  ),
+  'subscriptions': HelpGuide(
+    title: 'Assinaturas',
+    intro: 'Veja, num só lugar, tudo que se repete todo mês — assinaturas e cobranças recorrentes — e quanto pesam no seu bolso.',
+    steps: [
+      HelpStep(Icons.payments_outlined, 'Confira no topo o custo mensal e anual somado de todas as assinaturas.'),
+      HelpStep(Icons.trending_up, 'Fique de olho no aviso de aumento, quando uma cobrança vem mais cara que a anterior.'),
+      HelpStep(Icons.add, 'Toque em "Criar recorrência" numa assinatura detectada para cadastrá-la e acompanhá-la.'),
+      HelpStep(Icons.edit_outlined, 'Toque numa assinatura cadastrada para abrir e ajustar a regra de recorrência.'),
+      HelpStep(Icons.grid_view, 'Use o botão de visualização no canto para alternar entre cartões e grade.'),
+    ],
+  ),
+  'calculators': HelpGuide(
+    title: 'Calculadoras',
+    intro: 'Faça simulações financeiras rápidas para planejar investimentos, financiamentos e metas, sem precisar de fórmulas.',
+    steps: [
+      HelpStep(Icons.tab, 'Escolha a aba: Juros compostos, Financiamento, Quanto guardar ou Quitar ou investir.'),
+      HelpStep(Icons.attach_money, 'Preencha os valores, como aporte inicial, aporte mensal ou saldo da dívida.'),
+      HelpStep(Icons.percent, 'Informe a taxa e use "a.m." ou "a.a." para dizer se é ao mês ou ao ano.'),
+      HelpStep(Icons.schedule, 'Digite o prazo e alterne entre meses e anos conforme precisar.'),
+      HelpStep(Icons.auto_graph, 'Veja o resultado atualizar enquanto digita e confira a tabela detalhada abaixo.'),
+    ],
+  ),
+  'calculator': HelpGuide(
+    title: 'Calculadora e anotações',
+    intro: 'Faça contas rápidas e guarde anotações para planejar e somar gastos, tudo salvo no seu usuário.',
+    steps: [
+      HelpStep(Icons.calculate, 'Faça as contas tocando nos números e operações; cada conta fica no histórico.'),
+      HelpStep(Icons.note_add_outlined, 'Toque em "Anotar" para levar uma conta a uma anotação, ou toque numa conta do histórico para reaproveitá-la.'),
+      HelpStep(Icons.edit_note, 'Toque em "Nova anotação", dê um título e escreva seus planos e contas.'),
+      HelpStep(Icons.functions, 'Escreva um item por linha com o valor no fim (ex.: "Mercado 800") para o app somar tudo.'),
+      HelpStep(Icons.content_copy, 'Use "Copiar" para levar o resultado ou a soma para outro lugar; as anotações salvam sozinhas.'),
+    ],
+  ),
+  'users': HelpGuide(
+    title: 'Usuários',
+    intro: 'Gerencie as pessoas que usam o app neste dispositivo: cada uma entra com o próprio e-mail e senha e vê apenas o próprio orçamento.',
+    steps: [
+      HelpStep(Icons.person_add_alt, 'Toque em "Novo usuário" para cadastrar com nome, e-mail, telefone e senha inicial.'),
+      HelpStep(Icons.manage_accounts_outlined, 'Toque num usuário para editar dados, redefinir a senha ou torná-lo administrador.'),
+      HelpStep(Icons.chat_outlined, 'Use "Convidar pelo WhatsApp" para o bot enviar o link de cadastro à pessoa.'),
+      HelpStep(Icons.grid_view, 'Alterne entre cards e tabela pelo botão no canto superior.'),
+      HelpStep(Icons.delete_outline, 'Para remover, abra o usuário e toque em "Excluir usuário" (apaga o orçamento dele e não dá para desfazer).'),
+    ],
+  ),
+  'business': HelpGuide(
+    title: 'Painel do negócio',
+    intro: 'Acompanhe num só lugar como anda o negócio: quanto entra por mês, quantas pessoas assinam e o resultado da divulgação.',
+    steps: [
+      HelpStep(Icons.query_stats, 'Comece pelos cartões do topo: MRR, assinantes, ticket médio, CAC e cancelamentos.'),
+      HelpStep(Icons.filter_alt_outlined, 'Escolha 7, 30 ou 90 dias ao lado de "Funil" para ver a jornada do cadastro à assinatura.'),
+      HelpStep(Icons.campaign_outlined, 'Toque em "Investimento" para registrar gastos de divulgação (mês, canal e valor).'),
+      HelpStep(Icons.insights_outlined, 'Role a tela para ver receita e CAC por canal, resumo mês a mês, retenção e indicações.'),
+      HelpStep(Icons.refresh, 'Toque no ícone de atualizar, no topo, para recarregar os números mais recentes.'),
+    ],
+  ),
+  'suggestions-admin': HelpGuide(
+    title: 'Sugestões recebidas',
+    intro: 'Veja as sugestões que os usuários enviaram e responda a cada uma.',
+    steps: [
+      HelpStep(Icons.filter_list, 'Toque nos chips no topo para filtrar por situação, ou em "Todas" para ver tudo.'),
+      HelpStep(Icons.touch_app, 'Toque numa sugestão para abrir e ler a mensagem completa.'),
+      HelpStep(Icons.flag_outlined, 'Escolha o andamento no campo "Situação".'),
+      HelpStep(Icons.reply_outlined, 'Escreva no campo de resposta o que o usuário vai ver.'),
+      HelpStep(Icons.save_outlined, 'Toque em "Salvar" para enviar; use o ícone de atualizar para recarregar a lista.'),
+    ],
+  ),
 };
 
 /// O passo a passo da tela [id], ou a ajuda genérica se ela ainda não tem um.
