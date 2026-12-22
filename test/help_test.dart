@@ -1,3 +1,4 @@
+import 'package:financas_app/ui/help/help_catalog.dart';
 import 'package:financas_app/ui/help/help_content.dart';
 import 'package:financas_app/ui/help/help_sheet.dart';
 import 'package:financas_app/ui/help/welcome_tour.dart';
@@ -12,23 +13,59 @@ void main() {
     expect(helpFor('tela-que-nao-existe'), same(helpFallback));
   });
 
-  testWidgets('botão "Como fazer?" abre o passo a passo da tela atual', (
+  group('catálogo do assistente', () {
+    test('foldHelp tira acentos e maiúsculas', () {
+      expect(foldHelp('Projeção'), 'projecao');
+      expect(foldHelp('ORÇAMENTO'), 'orcamento');
+    });
+
+    test('interpreta a pergunta e acha o tópico certo', () {
+      expect(bestHelpTopic('como lanço um gasto?')?.id, 'lancamento');
+      expect(bestHelpTopic('quero registrar uma despesa')?.id, 'lancamento');
+      expect(bestHelpTopic('pagar a fatura do cartão')?.id, 'fatura');
+      expect(bestHelpTopic('exportar relatório em pdf')?.id, 'relatorio');
+      expect(bestHelpTopic('esconder os valores')?.id, 'ocultar');
+    });
+
+    test('pergunta sem relação não casa com nada', () {
+      expect(bestHelpTopic('zxcvbnm qwerty asdfgh'), isNull);
+    });
+
+    test('tópicos principais têm "Mostrar na tela"', () {
+      expect(helpTopicById('lancamento')!.hasTour, isTrue);
+      expect(helpTopicById('orcamento')!.hasTour, isTrue);
+      // a 1ª etapa de um tour aponta a tela de destino.
+      expect(helpTopicById('lancamento')!.tour.first.goto, 'transactions');
+    });
+  });
+
+  testWidgets('botão de ajuda abre o Assistente e responde um tópico', (
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
-          body: HelpButton(selectedId: 'invoices', child: SizedBox.expand()),
+          body: HelpButton(
+            selectedId: 'invoices',
+            onNavigate: (_) {},
+            child: const SizedBox.expand(),
+          ),
         ),
       ),
     );
     expect(find.byKey(const ValueKey('help-button')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('help-button')));
     await tester.pumpAndSettle();
-    // Abriu a folha com o guia de Faturas.
-    expect(find.text('Faturas'), findsOneWidget);
-    expect(find.textContaining('pagamento'), findsWidgets);
-    expect(find.text('Rever o tour'), findsOneWidget);
+    // Abriu o assistente com a saudação e as sugestões.
+    expect(find.textContaining('Pergunte com suas palavras'), findsOneWidget);
+    final chip = find.text('Como registro o pagamento da fatura?');
+    expect(chip, findsOneWidget);
+    // Toca na sugestão da tela de Faturas e vê a resposta em passos.
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('Ver a fatura do cartão e registrar o pagamento.'), findsOneWidget);
+    expect(find.text('Mostrar na tela'), findsOneWidget);
+    expect(find.text('Ler no manual'), findsOneWidget);
   });
 
   testWidgets('tour de boas-vindas avança as páginas e fecha em "Começar"', (

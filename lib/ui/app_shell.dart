@@ -16,6 +16,7 @@ import 'widgets/appearance_picker.dart';
 import 'widgets/update_banner.dart' show applyUpdateOnNavigation;
 import 'help/help_sheet.dart';
 import 'help/welcome_tour.dart';
+import 'help/coach_tour.dart' show HelpAnchor;
 import 'screens/wallet/wallet_screen.dart';
 import 'screens/admin/business_screen.dart';
 import 'screens/admin/suggestions_admin_screen.dart';
@@ -278,7 +279,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ],
     );
     // Botão "Como fazer?" sobre a área de conteúdo, em todas as telas.
-    final helpContent = HelpButton(selectedId: selected, child: content);
+    final helpContent = HelpButton(
+      selectedId: selected,
+      onNavigate: select,
+      child: content,
+    );
     final shell = Scaffold(
       key: _scaffold,
       drawer: phone
@@ -306,15 +311,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           : Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SideMenu(
-                  selected: selected,
-                  onSelect: select,
-                  expanded: expanded ?? true,
-                  layout: fc.data.settings.menuLayout,
-                  favorites: fc.data.settings.favorites,
-                  onToggleFavorite: fc.toggleFavorite,
-                  onToggle: () =>
-                      setState(() => expanded = !(expanded ?? true)),
+                HelpAnchor(
+                  id: 'menu',
+                  child: SideMenu(
+                    selected: selected,
+                    onSelect: select,
+                    expanded: expanded ?? true,
+                    layout: fc.data.settings.menuLayout,
+                    favorites: fc.data.settings.favorites,
+                    onToggleFavorite: fc.toggleFavorite,
+                    onToggle: () =>
+                        setState(() => expanded = !(expanded ?? true)),
+                  ),
                 ),
                 Expanded(child: helpContent),
               ],
