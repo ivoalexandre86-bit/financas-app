@@ -13,6 +13,32 @@ import '../../data/web_env.dart';
 /// ao lado do app publicado.
 const buildId = String.fromEnvironment('BUILD_ID');
 
+/// Sinaliza que há uma versão nova pendente para aplicar. O app pode aplicá-la
+/// em pontos seguros fora do banner — por exemplo ao trocar de página no menu.
+final ValueNotifier<bool> updatePending = ValueNotifier<bool>(false);
+
+/// Recarrega para aplicar a versão nova na troca de página (trocado nos testes).
+@visibleForTesting
+VoidCallback navigationReload = reloadPage;
+
+bool _navReloadStarted = false;
+
+/// Aplica a atualização pendente ao navegar, se houver (uma vez só). Seguro
+/// chamar sempre: não faz nada quando não há versão nova aguardando.
+void applyUpdateOnNavigation() {
+  if (!updatePending.value || _navReloadStarted) return;
+  _navReloadStarted = true;
+  navigationReload();
+}
+
+/// Reseta o estado global entre testes.
+@visibleForTesting
+void resetUpdateNavForTest() {
+  updatePending.value = false;
+  _navReloadStarted = false;
+  navigationReload = reloadPage;
+}
+
 /// Avisa quando há uma versão nova do app publicada (web) e a aplica sozinho,
 /// sem o usuário precisar fazer nada:
 /// - quando o usuário sai do app ou volta a ele (troca de aba, segundo plano,
@@ -133,6 +159,8 @@ class _UpdateBannerState extends State<UpdateBanner>
       final id = await (widget.fetch ?? _fetch)();
       final stale = id != null && id.isNotEmpty && id != widget.current;
       if (!stale) return;
+      // Marca pendente para o app aplicar ao trocar de página (além do banner).
+      updatePending.value = true;
       if (mounted && !_available) setState(() => _available = true);
       // Interruptor do dono ligado: aplica na hora, mesmo em primeiro plano.
       if (await (widget.forceFetch ?? _forceFetch)()) _apply();

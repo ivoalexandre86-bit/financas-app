@@ -303,30 +303,11 @@ function mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, j
         return meta.sendText(from, `${text}\n\n${inv.link}`);
       }
     }
-    // Número não vinculado: em vez de ignorar, orienta como vincular — no
-    // máximo uma vez a cada 24h por número, para não virar spam (o número do
-    // bot pode coexistir com o WhatsApp Business do dono; mandar uma vez por
-    // dia a quem caiu aqui por engano é aceitável, repetir não).
-    if (!user) {
-      const notify = await pool.query(
-        `insert into whatsapp_onboarding (wa_id, last_at) values ($1, now())
-         on conflict (wa_id) do update set last_at = now()
-           where whatsapp_onboarding.last_at < now() - interval '24 hours'
-         returning wa_id`,
-        [from],
-      );
-      if (!notify.rowCount) return; // orientado há pouco: fica quieto
-      meta.markRead(m.id);
-      return meta.sendText(
-        from,
-        'Olá! Eu sou o assistente do Finanças 💰\n\n' +
-          'Para eu lançar seus gastos por aqui, primeiro vincule o seu número no app:\n' +
-          '1. Abra o app do Finanças\n' +
-          '2. Vá em Configurações › WhatsApp\n' +
-          '3. Toque em gerar código e me mande: vincular NNNNNN (os 6 dígitos)\n\n' +
-          'Se você ainda não tem conta, peça o convite a quem indicou o app para você.',
-      );
-    }
+    // Só orienta quem tem convite pendente (tratado acima, com o link). O
+    // número do bot pode coexistir com o WhatsApp Business do dono, então
+    // quem não vinculou e não tem convite fica intocado, sem resposta e sem
+    // marcar como lido.
+    if (!user) return;
     meta.markRead(m.id);
     await pool.query('update whatsapp_links set last_inbound_at = now() where wa_id = $1', [from]);
 

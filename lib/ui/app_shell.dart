@@ -13,6 +13,9 @@ import 'branding.dart';
 import 'menu_layout.dart';
 import 'theme.dart';
 import 'widgets/appearance_picker.dart';
+import 'widgets/update_banner.dart' show applyUpdateOnNavigation;
+import 'help/help_sheet.dart';
+import 'help/welcome_tour.dart';
 import 'screens/wallet/wallet_screen.dart';
 import 'screens/admin/business_screen.dart';
 import 'screens/admin/suggestions_admin_screen.dart';
@@ -177,7 +180,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     });
   }
 
-  void select(String id) => setState(() {
+  void select(String id) {
+    // Versão nova pendente? Trocar de página é um momento seguro para aplicar.
+    applyUpdateOnNavigation();
+    setState(() {
     final alias = _entriesAliases[id];
     if (alias != null) {
       EntriesScreen.requested.value = alias;
@@ -210,7 +216,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     selected = id;
     _visited.add(id);
-  });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -270,6 +277,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
       ],
     );
+    // Botão "Como fazer?" sobre a área de conteúdo, em todas as telas.
+    final helpContent = HelpButton(selectedId: selected, child: content);
     final shell = Scaffold(
       key: _scaffold,
       drawer: phone
@@ -293,7 +302,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             )
           : null,
       body: phone
-          ? content
+          ? helpContent
           : Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -307,13 +316,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   onToggle: () =>
                       setState(() => expanded = !(expanded ?? true)),
                 ),
-                Expanded(child: content),
+                Expanded(child: helpContent),
               ],
             ),
     );
     if (_locked != true || !fc.hasPin) {
       _openLinkedInvoice(fc);
-      return shell;
+      // Tour de boas-vindas na primeira vez (só web; inerte no resto).
+      return WelcomeTourGate(child: shell);
     }
     // O conteúdo fica montado por baixo: desbloquear volta onde estava.
     return Stack(

@@ -146,14 +146,6 @@ create table if not exists whatsapp_seen (
   seen_at    timestamptz not null default now()
 );
 
--- Números não vinculados que já receberam a orientação de como vincular, para
--- orientar no máximo uma vez por dia por número (não virar spam em quem caiu
--- aqui por engano nem em quem escreve várias vezes).
-create table if not exists whatsapp_onboarding (
-  wa_id   text primary key,
-  last_at timestamptz not null default now()
-);
-
 -- Lembretes e avisos de orçamento já enviados (cada chave uma única vez).
 create table if not exists whatsapp_reminders_sent (
   user_id uuid not null references users (id) on delete cascade,

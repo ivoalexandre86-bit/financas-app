@@ -3,6 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  tearDown(resetUpdateNavForTest);
+
+  test('troca de página aplica a versão nova pendente, uma vez só', () {
+    var reloads = 0;
+    navigationReload = () => reloads++;
+    // Sem versão nova: navegar não recarrega.
+    applyUpdateOnNavigation();
+    expect(reloads, 0);
+    // Com versão nova pendente: a primeira troca de página recarrega, e só uma.
+    updatePending.value = true;
+    applyUpdateOnNavigation();
+    applyUpdateOnNavigation();
+    expect(reloads, 1);
+  });
+
   testWidgets('avisa quando há versão nova publicada', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
