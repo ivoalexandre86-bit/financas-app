@@ -4597,25 +4597,41 @@ class FinanceController extends ChangeNotifier {
   /// para o total) ficam de fora da visão por conta.
   FinanceData _buildScoped(Set<String> ids) {
     bool inSet(String? id) => id != null && ids.contains(id);
+    // Cartões cuja fatura é paga por uma conta do escopo entram junto: filtrar
+    // por conta inclui as faturas (compras, parcelas, recorrências e pagamentos)
+    // dos cartões vinculados a ela, igual à tela de Faturas. Sem isso, as telas
+    // divergiam — a conta mostrava só o próprio caixa e sumia com as faturas.
+    // (Compras no cartão não debitam a conta; o saldo da conta não muda.)
+    final cards = [
+      for (final c in data.cards)
+        if (inSet(c.paymentAccountId)) c,
+    ];
+    final cardIds = {for (final c in cards) c.id};
+    bool inCards(String? id) => id != null && cardIds.contains(id);
     return FinanceData(
       accounts: [
         for (final a in data.accounts)
           if (ids.contains(a.id)) a,
       ],
-      cards: const [],
+      cards: cards,
       categories: data.categories,
       projects: data.projects,
       transactions: data.transactions
-          .where((t) => inSet(t.accountId) || inSet(t.destinationAccountId))
+          .where(
+            (t) =>
+                inSet(t.accountId) ||
+                inSet(t.destinationAccountId) ||
+                inCards(t.cardId),
+          )
           .toList(),
       recurringRules: data.recurringRules
-          .where((r) => inSet(r.accountId))
+          .where((r) => inSet(r.accountId) || inCards(r.cardId))
           .toList(),
       installmentGroups: data.installmentGroups
-          .where((g) => inSet(g.accountId))
+          .where((g) => inSet(g.accountId) || inCards(g.cardId))
           .toList(),
       invoicePayments: data.invoicePayments
-          .where((p) => inSet(p.accountId))
+          .where((p) => inSet(p.accountId) || inCards(p.cardId))
           .toList(),
       settings: data.settings,
       monthClosings: const [],

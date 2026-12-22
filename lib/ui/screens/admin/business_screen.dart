@@ -51,10 +51,12 @@ class _BusinessScreenState extends State<BusinessScreen> {
   void initState() {
     super.initState();
     _api = widget.api;
-    final s = context.read<AuthController>().service;
-    if (s is CloudAuthService) _client = s.api;
-    if (_api == null && _client != null) {
-      _api = HttpBusinessApi(_client!);
+    if (_api == null) {
+      final s = context.read<AuthController>().service;
+      if (s is CloudAuthService) {
+        _client = s.api;
+        _api = HttpBusinessApi(s.api);
+      }
     }
     _data = _api?.metrics(days);
   }

@@ -105,6 +105,42 @@ void main() {
     expect(col.accumulated, fc.engine.accountBalance('eu'));
   });
 
+  test('escopo na conta inclui as faturas dos cartões vinculados a ela', () async {
+    // Cartão cuja fatura é paga pela "minha conta" e uma compra nesse cartão.
+    await fc.saveCard(
+      CreditCard(
+        id: 'cartao',
+        name: 'Meu cartão',
+        closingDay: 10,
+        dueDay: 20,
+        paymentAccountId: 'eu',
+      ),
+    );
+    await fc.saveTransaction(
+      FinTransaction(
+        id: 't4',
+        type: TransactionType.expense,
+        amount: const Money(7000),
+        description: 'Compra no cartão',
+        date: DateTime(2026, 12, 5),
+        cardId: 'cartao',
+        status: TransactionStatus.completed,
+      ),
+    );
+
+    // Escopo na minha conta: o cartão e a compra dele entram (fatura aparece).
+    fc.setAccountScope('eu');
+    expect(fc.viewData.cards.map((c) => c.id).toSet(), {'cartao'});
+    expect(fc.viewData.transactions.map((t) => t.id), contains('t4'));
+    // O saldo da conta não muda com a compra no cartão (só a fatura paga muda).
+    expect(fc.viewEngine.currentBalance, const Money(55000));
+
+    // Escopo na conta do casal: o cartão vinculado à minha conta não entra.
+    fc.setAccountScope('casal');
+    expect(fc.viewData.cards, isEmpty);
+    expect(fc.viewData.transactions.map((t) => t.id), isNot(contains('t4')));
+  });
+
   test('escopo é lembrado e restaurado ao recarregar', () async {
     fc.setAccountScope('casal');
     expect(fc.gridFilter('account-scope')?['id'], 'casal');

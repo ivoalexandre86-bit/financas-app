@@ -255,7 +255,7 @@ const url = process.env.TEST_DATABASE_URL;
 test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, async (t) => {
   const pool = new Pool({ connectionString: url });
   await pool.query(
-    'drop table if exists account_members, funnel_events, referrals, marketing_spend, openfinance_interest, admin_access_log, share_cards, share_audit, share_payments, share_settlements, share_allocations, share_expenses, share_recurrences, share_categories, share_members, share_groups, whatsapp_config, whatsapp_links, whatsapp_link_codes, whatsapp_drafts, whatsapp_seen, whatsapp_usage, app_docs, users cascade',
+    'drop table if exists account_members, funnel_events, referrals, marketing_spend, openfinance_interest, admin_access_log, share_cards, share_audit, share_payments, share_settlements, share_allocations, share_expenses, share_recurrences, share_categories, share_members, share_groups, whatsapp_config, whatsapp_links, whatsapp_link_codes, whatsapp_drafts, whatsapp_seen, whatsapp_onboarding, whatsapp_usage, app_docs, users cascade',
   );
   await migrate(pool);
 
@@ -360,8 +360,13 @@ test('fluxo pelo webhook', { skip: !url && 'TEST_DATABASE_URL não definido' }, 
     assert.equal(sent.length, 0);
   });
 
-  await t.test('número sem vínculo é ignorado (WhatsApp Business do dono)', async () => {
+  await t.test('número sem vínculo recebe orientação de como vincular', async () => {
     assert.equal(await deliver('5511999990000', text('mercado 10')), 200);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].text, /vincular/i);
+    assert.equal(extracted.length, 0);
+    // Segunda mensagem seguida não repete a orientação (silêncio no cooldown).
+    assert.equal(await deliver('5511999990000', text('mercado 20')), 200);
     assert.equal(sent.length, 0);
     assert.equal(extracted.length, 0);
   });
