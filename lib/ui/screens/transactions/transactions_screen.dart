@@ -12,6 +12,7 @@ import '../shared/shared_widgets.dart' show watchShared;
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/other_entry.dart';
 import '../../../state/shared_controller.dart';
+import '../shared/shared_budget_dialog.dart';
 import '../shared/shared_expense_screen.dart';
 import '../shared/shared_screen.dart' show SharedGroupsScreen, newSharedExpense;
 import '../shared/split_inline.dart' show SplitSummaries;
@@ -1138,6 +1139,10 @@ class _TransactionsScreenState extends State<TransactionsScreen>
           push(context, const SharedGroupsScreen());
           return;
         }
+        if (v == 'shared-budget') {
+          editSharedBudget(context);
+          return;
+        }
         if (v == 'new-shared') {
           newSharedExpense(context);
           return;
@@ -1207,6 +1212,12 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               child: Text(
                 'Grupos compartilhados (${shared.state.invites.length} convites)',
               ),
+            ),
+          if (shared != null)
+            PopupMenuItem(
+              key: const ValueKey('tx-shared-budget'),
+              value: 'shared-budget',
+              child: Text(sharedBudgetLabel(fc)),
             ),
         ],
         if (view == _TxView.grid)
