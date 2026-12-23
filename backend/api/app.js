@@ -134,7 +134,7 @@ function createApp({
     cors({
       origin: (origin, cb) =>
         cb(null, !origin || allowedOrigins.includes(origin)),
-      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       allowedHeaders: [
         'Authorization',
         'Content-Type',
