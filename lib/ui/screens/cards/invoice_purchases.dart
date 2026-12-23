@@ -581,10 +581,7 @@ class _InvoicePurchasesState extends State<InvoicePurchases> {
     }
     // Soma também a divisão prevista (compra de cartão de grupo não gravada).
     final planned = plannedSplitOfPurchase(_sc, t);
-    return planned?.$2
-            .where((a) => a.userId == userId)
-            .firstOrNull
-            ?.amount ??
+    return planned?.$2.where((a) => a.userId == userId).firstOrNull?.amount ??
         0;
   }
 
@@ -1863,7 +1860,10 @@ class InvoicePurchaseMenu extends StatelessWidget {
               context,
               title: t.isVirtual ? 'Pular ocorrência?' : 'Excluir compra?',
               message: t.isVirtual
-                  ? 'Esta cobrança prevista sai da fatura. A recorrência continua ativa.'
+                  ? [
+                      'Esta cobrança prevista sai da fatura. A recorrência continua ativa.',
+                      if (shared case (final g, final e)) skipSharedNote(g, e),
+                    ].join('\n\n')
                   : t.isInstallment
                   ? 'Somente esta parcela será excluída. Para mudar o parcelamento use “Editar parcelamento”.'
                   : 'Esta ação não pode ser desfeita.',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/dates.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/entities.dart';
 import '../../../domain/models/shared.dart';
@@ -76,6 +77,18 @@ bool canSharePurchase(SharedController? sc, FinTransaction tx) =>
     !tx.isVirtual &&
     !SharedBudgetSync.isDerived(tx.id) &&
     sharedOfPurchase(sc, tx) == null;
+
+/// Aviso ao pular uma cobrança compartilhada: em que mês ela está no grupo.
+/// O grupo usa o mês do vencimento; a fatura costuma ter o nome do mês do
+/// fechamento, e a mesma cobrança parece ser "do mês seguinte" no grupo.
+String skipSharedNote(ShareGroup g, SharedExpense e) {
+  final where =
+      'No grupo ${g.name} esta mesma cobrança aparece em '
+      '${e.month.longLabel} (vence em ${Dates.format(e.cashDate)})';
+  return e.payments.isEmpty
+      ? '$where e sai de lá também, com a parte de cada pessoa.'
+      : '$where e continua lá, porque já tem pagamento registrado.';
+}
 
 /// "Casa 60/40": grupo e percentuais de cada pessoa.
 String splitLabel(ShareGroup g, SharedExpense e) {

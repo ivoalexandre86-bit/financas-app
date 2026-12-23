@@ -1190,7 +1190,13 @@ class SharedController extends ChangeNotifier implements JointWriter {
         : seriesExpenses(e)
               .where(
                 (x) =>
-                    scope == SeriesScope.all || !occurrenceOf(x).isBefore(occ),
+                    (scope == SeriesScope.all ||
+                        !occurrenceOf(x).isBefore(occ)) &&
+                    // "Só as futuras": ocorrência já paga (ou cancelada) no
+                    // orçamento mantém valor E divisão numa edição em lote,
+                    // igual ao que o valor já faz (o % não pode reescrever um
+                    // mês já acertado).
+                    !_seriesEditFreezes(x),
               )
               .toList();
     final recurrence = rule == null || scope == SeriesScope.one
@@ -1210,6 +1216,17 @@ class SharedController extends ChangeNotifier implements JointWriter {
         });
       }
     });
+  }
+
+  /// Numa edição de série em lote ("todas"/"próximas"), a ocorrência já paga
+  /// (ou cancelada) no orçamento fica congelada: mantém valor e divisão. Usa
+  /// o mesmo sinal que [FinanceController.updateRuleSeries] usa para o valor,
+  /// então os dois caminhos sempre tratam o mesmo mês igual.
+  bool _seriesEditFreezes(SharedExpense e) {
+    final t = occurrenceTx(e);
+    return t != null &&
+        (t.status == TransactionStatus.completed ||
+            t.status == TransactionStatus.cancelled);
   }
 
   /// Lançamento do orçamento desta ocorrência (registrado ou previsto).

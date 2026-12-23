@@ -113,6 +113,7 @@ class _Api implements SharedApi {
   @override
   Future<String> upsertExpense(Map<String, Object?> body) async {
     calls.add('upsert ${body['sourceKey']}');
+    bodies['upsert ${body['sourceKey']}'] = body;
     return 'new';
   }
 
@@ -585,6 +586,91 @@ void main() {
       await sc.editSeries(b, SeriesScope.one, split: split);
       expect(api.calls.where((c) => c.startsWith('update')), ['update b']);
       expect(api.calls, isNot(contains('recurrence r1')));
+      sc.dispose();
+    });
+
+    test('Bug 3: editar valor e divisão juntos propaga o novo total para o '
+        'grupo (ocorrência não paga)', () async {
+      late SharedExpense a, b;
+      final (_, sc, api) = await setup((start) {
+        a = _occ('a', 'r1', 'v1', start);
+        b = _occ('b', 'r1', 'v1', Dates.addMonths(start, 1));
+        return SharedState(
+          userId: ivo,
+          groups: [
+            _group(recurrences: [_rec('r1', 'v1', start)], expenses: [a, b]),
+          ],
+        );
+      });
+      api.calls.clear();
+      api.bodies.clear();
+      const split = {ivo: 5000, elis: 2500, eder: 2500};
+      await sc.editSeries(
+        b,
+        SeriesScope.all,
+        amount: const Money(45000),
+        split: split,
+      );
+      // O novo valor (não só o %) tem de chegar ao grupo: upsert com total novo.
+      final totals = api.bodies.entries
+          .where((e) => e.key.startsWith('upsert'))
+          .map((e) => e.value['total'])
+          .toList();
+      expect(totals, isNotEmpty, reason: 'o valor novo não foi ao grupo');
+      expect(totals, everyElement(45000));
+      sc.dispose();
+    });
+
+    test('Bug 3: numa edição em lote, a ocorrência já paga mantém valor e '
+        'divisão (não reescreve mês acertado)', () async {
+      late SharedExpense a, b;
+      final (fc, sc, api) = await setup((start) {
+        a = _occ('a', 'r1', 'v1', start);
+        b = _occ('b', 'r1', 'v1', Dates.addMonths(start, 1));
+        return SharedState(
+          userId: ivo,
+          groups: [
+            _group(recurrences: [_rec('r1', 'v1', start)], expenses: [a, b]),
+          ],
+        );
+      });
+      final start = YearMonth.of(Dates.today()).firstDay;
+      // A ocorrência de "a" já está paga/concluída no orçamento.
+      await fc.saveTransaction(
+        FinTransaction(
+          id: 'tx-a',
+          type: TransactionType.expense,
+          amount: const Money(40200),
+          description: 'Celesc',
+          date: start,
+          accountId: 'acc',
+          recurringId: 'v1',
+          occurrenceDate: start,
+          status: TransactionStatus.completed,
+        ),
+      );
+      await sc.refresh();
+      api.calls.clear();
+      api.bodies.clear();
+      const split = {ivo: 5000, elis: 2500, eder: 2500};
+      await sc.editSeries(
+        b,
+        SeriesScope.all,
+        amount: const Money(45000),
+        split: split,
+      );
+      // Divisão: o mês já pago não é reescrito (sem "update a"); o futuro sim;
+      // a recorrência guarda o novo % para as próximas.
+      expect(api.calls, isNot(contains('update a')));
+      expect(api.calls, contains('update b'));
+      expect(api.calls, contains('recurrence r1'));
+      // Valor: o mês pago mantém o valor antigo (congelado); o futuro recebe
+      // o novo. (O reconcile re-alinha a série inteira de forma idempotente,
+      // então o mês pago aparece num upsert, mas com o total antigo.)
+      final aKey = OwnerReconcile.recurringKey('v1', start);
+      final bKey = OwnerReconcile.recurringKey('v1', Dates.addMonths(start, 1));
+      expect(api.bodies['upsert $aKey']?['total'], 40200);
+      expect(api.bodies['upsert $bKey']?['total'], 45000);
       sc.dispose();
     });
 

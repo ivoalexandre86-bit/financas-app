@@ -4,6 +4,7 @@ import '../simulations/simulations_screen.dart';
 import '../../../core/money.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../rules/category_rules_screen.dart';
+import '../shared/invoice_split.dart' show sharedOfPurchase, skipSharedNote;
 import '../shared/share_dialog.dart';
 import '../shared/shared_expense_screen.dart';
 import '../shared/shared_widgets.dart' show watchShared;
@@ -134,7 +135,11 @@ class TransactionDetailsScreen extends StatelessWidget {
                 context,
                 title: t.isVirtual ? 'Pular ocorrência?' : 'Excluir transação?',
                 message: t.isVirtual
-                    ? 'Esta ocorrência prevista será removida da projeção. A regra recorrente continua ativa.'
+                    ? [
+                        'Esta ocorrência prevista será removida da projeção. A regra recorrente continua ativa.',
+                        if (sharedOfPurchase(shared, t) case (final g, final e))
+                          skipSharedNote(g, e),
+                      ].join('\n\n')
                     : t.isInstallment
                     ? 'Somente esta parcela será excluída. Para cancelar as parcelas futuras use os detalhes do parcelamento.'
                     : 'Esta ação não pode ser desfeita.',

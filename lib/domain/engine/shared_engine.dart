@@ -592,11 +592,15 @@ class OwnerReconcile {
         final chain = lineage(r.sourceRuleId!, rules);
         final from = YearMonth.of(r.createdAt?.toLocal() ?? now).firstDay;
         final wanted = <String>{};
+        final skipped = <String>{};
         for (final t in txs) {
           if (t.recurringId == null || !chain.contains(t.recurringId)) continue;
           final occ = t.occurrenceDate ?? t.date;
           if (occ.isBefore(from) || occ.isAfter(until)) continue;
-          if (t.status == TransactionStatus.cancelled) continue;
+          if (t.status == TransactionStatus.cancelled) {
+            skipped.add(occKey(series, t.recurringId!, Dates.toIso(occ)));
+            continue;
+          }
           // Lançamento avulso que virou recorrente: a 1ª ocorrência já está
           // no grupo como despesa avulsa (com os pagamentos dela).
           final single = byKey[t.id];
@@ -628,14 +632,17 @@ class OwnerReconcile {
           // pagamento): fica como está, sem criar outra.
         }
         // Ocorrências futuras que deixaram de existir (regra encerrada,
-        // ocorrência cancelada) e ainda não têm pagamento.
+        // ocorrência cancelada) e ainda não têm pagamento. A pulada no
+        // orçamento sai também quando a compra já passou mas a fatura (ou o
+        // vencimento) ainda não: ninguém deve a parte de algo que não virá.
         for (final e in mine.where((e) => e.recurrenceId == r.id)) {
           final k = parseRecurringKey(e.sourceKey);
           final ok = k == null
               ? null
               : occKey(x.seriesOfExpense(e, k.$1), k.$1, k.$2);
           if (!wanted.contains(ok) &&
-              e.date.isAfter(now) &&
+              (e.date.isAfter(now) ||
+                  (skipped.contains(ok) && e.cashDate.isAfter(now))) &&
               e.payments.isEmpty) {
             deletes.add(e.id);
           }
