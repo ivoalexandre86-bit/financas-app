@@ -647,6 +647,12 @@ class FinTransaction {
   bool get isCardTransaction => cardId != null;
   bool get isTransfer => type == TransactionType.transfer;
 
+  /// Lançamento criado por "Ajustar saldo": acerta a conta com o banco, não
+  /// é receita nem despesa de verdade.
+  static const balanceAdjustDescription = 'Ajuste de saldo';
+  bool get isBalanceAdjust =>
+      description == balanceAdjustDescription && categoryId == null;
+
   String get installmentLabel =>
       isInstallment ? '$installmentNumber/$installmentCount' : '';
 
@@ -1469,6 +1475,10 @@ class AppSettings {
   /// marcadas, mostradas no topo do menu para acesso rápido. Vazio = nenhuma.
   final List<String> favorites;
 
+  /// Seção "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
+  /// telas, na ordem. Nulo = padrão.
+  final List<String>? shortcuts;
+
   /// Lembrete diário pelo WhatsApp das contas e faturas que vencem hoje e
   /// amanhã (lido pelo servidor).
   final bool whatsappReminders;
@@ -1550,6 +1560,7 @@ class AppSettings {
     this.menuLayout,
     this.homeLayout,
     this.favorites = const [],
+    this.shortcuts,
     this.whatsappReminders = false,
     this.whatsappBudgetAlerts = false,
     this.hideValues = false,
@@ -1590,6 +1601,8 @@ class AppSettings {
     List<Object?>? homeLayout,
     bool resetHomeLayout = false,
     List<String>? favorites,
+    List<String>? shortcuts,
+    bool resetShortcuts = false,
     bool? whatsappReminders,
     bool? whatsappBudgetAlerts,
     bool? hideValues,
@@ -1625,6 +1638,7 @@ class AppSettings {
     menuLayout: resetMenuLayout ? null : menuLayout ?? this.menuLayout,
     homeLayout: resetHomeLayout ? null : homeLayout ?? this.homeLayout,
     favorites: favorites ?? this.favorites,
+    shortcuts: resetShortcuts ? null : shortcuts ?? this.shortcuts,
     whatsappReminders: whatsappReminders ?? this.whatsappReminders,
     whatsappBudgetAlerts: whatsappBudgetAlerts ?? this.whatsappBudgetAlerts,
     hideValues: hideValues ?? this.hideValues,
@@ -1665,6 +1679,7 @@ class AppSettings {
     'menuLayout': menuLayout,
     'homeLayout': homeLayout,
     if (favorites.isNotEmpty) 'favorites': favorites,
+    'shortcuts': ?shortcuts,
     'whatsappReminders': whatsappReminders,
     'whatsappBudgetAlerts': whatsappBudgetAlerts,
     'hideValues': hideValues,
@@ -1721,6 +1736,12 @@ class AppSettings {
               if (x is String) x,
           ]
         : const [],
+    shortcuts: j['shortcuts'] is List
+        ? [
+            for (final x in j['shortcuts'] as List)
+              if (x is String) x,
+          ]
+        : null,
     whatsappReminders: (j['whatsappReminders'] as bool?) ?? false,
     whatsappBudgetAlerts: (j['whatsappBudgetAlerts'] as bool?) ?? false,
     hideValues: (j['hideValues'] as bool?) ?? false,

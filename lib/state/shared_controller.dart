@@ -68,6 +68,7 @@ class SharedController extends ChangeNotifier implements JointWriter {
 
   Timer? _debounce;
   FinanceData? _lastData;
+  bool _lastSynced = false;
 
   String get me => state.userId;
 
@@ -86,8 +87,15 @@ class SharedController extends ChangeNotifier implements JointWriter {
   }
 
   void _onFinance() {
-    if (finance.loading || identical(finance.data, _lastData)) return;
+    // O fim da sincronização também conta: só depois dela as minhas
+    // despesas são enviadas ao grupo, mesmo que os dados não tenham mudado.
+    if (finance.loading ||
+        (identical(finance.data, _lastData) &&
+            finance.cloudSynced == _lastSynced)) {
+      return;
+    }
     _lastData = finance.data;
+    _lastSynced = finance.cloudSynced;
     if (!loaded) {
       // Primeira carga assim que o orçamento estiver pronto.
       unawaited(refresh());
@@ -494,7 +502,7 @@ class SharedController extends ChangeNotifier implements JointWriter {
     }
   }
 
-  /// Lançamentos derivados em aberto (`sh_pr_` / `sh_rr_`) que o usuário
+  /// Lançamentos derivados em aberto (`sh_pr_`, `sh_rr_`, `sh_rf_`) que o usuário
   /// marcou como concluídos no orçamento.
   List<({SharedExpense expense, String userId, int amount, DateTime date})>
   paidInBudget() {
@@ -502,6 +510,25 @@ class SharedController extends ChangeNotifier implements JointWriter {
         <({SharedExpense expense, String userId, int amount, DateTime date})>[];
     for (final t in finance.data.transactions) {
       if (t.status != TransactionStatus.completed) continue;
+      if (t.id.startsWith(FinancialEngine.othersReceivablePrefix)) {
+        // Linha da fatura inteira: reparte pelas compras em aberto.
+        final r = finance.invoiceReceivables
+            .where((r) => r.id == t.id)
+            .firstOrNull;
+        var left = t.amount.cents;
+        for (final (e, open) in r?.items ?? const <(SharedExpense, int)>[]) {
+          if (left <= 0) break;
+          final v = left < open ? left : open;
+          left -= v;
+          out.add((
+            expense: e,
+            userId: r!.userId,
+            amount: v,
+            date: Dates.today(),
+          ));
+        }
+        continue;
+      }
       final String userId;
       final String expenseId;
       if (t.id.startsWith('sh_pr_')) {

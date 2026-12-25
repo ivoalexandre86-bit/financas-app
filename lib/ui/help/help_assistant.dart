@@ -107,8 +107,8 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     try {
       final answer = await widget.ai!.ask(
         'Você é o assistente de AJUDA do app Finanças (finanças pessoais). O '
-        'usuário quer saber COMO USAR o app. Responda em português, em passos '
-        'curtos e práticos, sem inventar telas que não existem. Pergunta: «$q»',
+            'usuário quer saber COMO USAR o app. Responda em português, em passos '
+            'curtos e práticos, sem inventar telas que não existem. Pergunta: «$q»',
         '',
         const [],
       );
@@ -176,7 +176,11 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     CircleAvatar(
                       radius: 16,
                       backgroundColor: c.primaryContainer,
-                      child: Icon(Icons.auto_awesome, size: 18, color: c.onPrimaryContainer),
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 18,
+                        color: c.onPrimaryContainer,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -186,7 +190,9 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                           Text('Assistente', style: text.titleMedium),
                           Text(
                             'Pergunte com suas palavras. Eu explico e mostro na tela.',
-                            style: text.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                            style: text.bodySmall?.copyWith(
+                              color: c.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
@@ -221,7 +227,10 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                           ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                         ),
                       ),
                     ),
@@ -257,7 +266,10 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   Widget _chip(String topicId) {
     final t = helpTopicById(topicId);
     if (t == null) return const SizedBox.shrink();
-    return ActionChip(label: Text(t.title), onPressed: () => _askTopic(topicId));
+    return ActionChip(
+      label: Text(t.title),
+      onPressed: () => _askTopic(topicId),
+    );
   }
 
   Widget _greeting(ColorScheme c, TextTheme text) {
@@ -277,9 +289,16 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           ),
         ),
         const SizedBox(height: 14),
-        Text('Toque numa sugestão:', style: text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+        Text(
+          'Toque numa sugestão:',
+          style: text.bodySmall?.copyWith(color: c.onSurfaceVariant),
+        ),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [for (final id in _suggestions) _chip(id)]),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [for (final id in _suggestions) _chip(id)],
+        ),
       ],
     );
   }
@@ -293,7 +312,10 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         color: c.primaryContainer,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Text(_asked, style: text.bodyMedium?.copyWith(color: c.onPrimaryContainer)),
+      child: Text(
+        _asked,
+        style: text.bodyMedium?.copyWith(color: c.onPrimaryContainer),
+      ),
     ),
   );
 
@@ -305,7 +327,10 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         Text(t.title, style: text.titleMedium),
         if (t.intro.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(t.intro, style: text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+          Text(
+            t.intro,
+            style: text.bodySmall?.copyWith(color: c.onSurfaceVariant),
+          ),
         ],
         const SizedBox(height: 12),
         for (var i = 0; i < t.steps.length; i++)
@@ -317,15 +342,33 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                 CircleAvatar(
                   radius: 13,
                   backgroundColor: c.secondaryContainer,
-                  child: Text('${i + 1}', style: text.labelMedium?.copyWith(color: c.onSecondaryContainer)),
+                  child: Text(
+                    '${i + 1}',
+                    style: text.labelMedium?.copyWith(
+                      color: c.onSecondaryContainer,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 12),
-                Expanded(child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(t.steps[i].text, style: text.bodyMedium),
-                )),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(t.steps[i].text, style: text.bodyMedium),
+                  ),
+                ),
               ],
             ),
+          ),
+        if (t.example case final ex?)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text('Exemplo: $ex', style: text.bodyMedium),
           ),
         const SizedBox(height: 4),
         Wrap(
@@ -347,9 +390,16 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         ),
         if (t.related.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text('Talvez você queira:', style: text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+          Text(
+            'Talvez você queira:',
+            style: text.bodySmall?.copyWith(color: c.onSurfaceVariant),
+          ),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [for (final id in t.related) _chip(id)]),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [for (final id in t.related) _chip(id)],
+          ),
         ],
       ],
     );
@@ -364,7 +414,10 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           children: [
             Icon(Icons.auto_awesome, size: 16, color: c.primary),
             const SizedBox(width: 6),
-            Text('Resposta da IA', style: text.labelMedium?.copyWith(color: c.primary)),
+            Text(
+              'Resposta da IA',
+              style: text.labelMedium?.copyWith(color: c.primary),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -406,9 +459,16 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   Widget _moreChips(ColorScheme c, TextTheme text) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('Veja também:', style: text.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+      Text(
+        'Veja também:',
+        style: text.bodySmall?.copyWith(color: c.onSurfaceVariant),
+      ),
       const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [for (final id in _suggestions) _chip(id)]),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [for (final id in _suggestions) _chip(id)],
+      ),
     ],
   );
 }

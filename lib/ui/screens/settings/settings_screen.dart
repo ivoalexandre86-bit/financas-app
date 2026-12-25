@@ -15,6 +15,7 @@ import '../users/users_screen.dart';
 import 'cloud_import.dart';
 import 'lock_screen.dart';
 import 'menu_editor_screen.dart';
+import 'shortcuts_screen.dart';
 import '../subscription/subscription_screen.dart';
 import 'email_reminders_screen.dart';
 import 'whatsapp_screen.dart';
@@ -84,6 +85,18 @@ class SettingsScreen extends StatelessWidget {
               context,
             ).push(MaterialPageRoute(builder: (_) => const MenuEditorScreen())),
           ),
+          ListTile(
+            key: const ValueKey('menu-shortcuts'),
+            leading: const Icon(Icons.bolt_outlined),
+            title: const Text('Atalhos do menu'),
+            subtitle: const Text(
+              'Escolha o que aparece em Atalhos, no fim do menu, e a ordem.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const ShortcutsScreen())),
+          ),
           _h(context, 'Filtros das grades'),
           for (final style in FilterStyle.values)
             ListTile(
@@ -143,8 +156,7 @@ class SettingsScreen extends StatelessWidget {
               'cálculo das compras continua igual.',
             ),
             value: s.invoiceByDueMonth,
-            onChanged: (v) =>
-                fc.saveSettings(s.copyWith(invoiceByDueMonth: v)),
+            onChanged: (v) => fc.saveSettings(s.copyWith(invoiceByDueMonth: v)),
           ),
           _h(context, 'Regras de cálculo'),
           const ListTile(

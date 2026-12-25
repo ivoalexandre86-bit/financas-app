@@ -13,6 +13,17 @@ import 'package:provider/provider.dart';
 
 import 'controller_test.dart' show MemoryRepo;
 
+/// Meses até o vencimento da fatura atual (fecha dia 25, vence dia 5): a
+/// partir do fechamento, a compra de hoje já cai na fatura seguinte.
+int get _monthsAhead => Dates.today().day >= 25 ? 2 : 1;
+
+Future<void> _toCurrentInvoice(WidgetTester tester) async {
+  for (var i = 0; i < _monthsAhead; i++) {
+    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await tester.pump();
+  }
+}
+
 void main() {
   Future<(FinanceController, String)> setup(
     WidgetTester tester, {
@@ -96,7 +107,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('invoices-filters')));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.byKey(ValueKey('invoices-filter-months-month-${now.next.key}')),
+      find.byKey(ValueKey('invoices-filter-months-month-${now.add(_monthsAhead).key}')),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('invoices-filters-done')));
@@ -211,7 +222,7 @@ void main() {
     await tester.pumpWidget(app(fc));
     await tester.pump();
     // Abre no mês atual; avança um mês para a fatura atual (vence no seguinte).
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
     expect(find.byKey(ValueKey('invoices-row-$key')), findsOneWidget);
     await tester.tap(find.byKey(ValueKey('invoices-row-$key')));
@@ -241,7 +252,7 @@ void main() {
     expect(row(), findsNothing);
 
     // Avança um mês: a fatura atual aparece e o rótulo oferece voltar ao atual.
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
     expect(row(), findsOneWidget);
     expect(find.text('tocar p/ mês atual'), findsOneWidget);
@@ -275,7 +286,7 @@ void main() {
     await tester.pumpWidget(app(fc));
     await tester.pump();
     // Abre no mês atual; avança um mês para a fatura atual (vence no seguinte).
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
     expect(find.byKey(ValueKey('invoices-row-$key')), findsOneWidget);
 
@@ -303,7 +314,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(app(fc));
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
     expect(find.byKey(ValueKey('invoices-card-$key')), findsOneWidget);
   });

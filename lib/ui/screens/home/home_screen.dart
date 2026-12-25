@@ -68,6 +68,9 @@ class _HomeScreenState extends State<HomeScreen> {
           month: month,
           minHeight: h,
           onAdjust: hasData ? () => showAdjustBalancePicker(context) : null,
+          onExplain: hasData && month == e.currentMonth
+              ? () => showBalanceBridge(context, e)
+              : null,
         );
       case 'pending':
         return _PendingKpis(engine: e, month: month, height: h);
@@ -453,6 +456,9 @@ class _BalanceHero extends StatelessWidget {
   final Money projected;
   final YearMonth month;
   final VoidCallback? onAdjust;
+
+  /// Mostra a conta do saldo atual ao projetado (só no mês corrente).
+  final VoidCallback? onExplain;
   final double? minHeight;
   const _BalanceHero({
     required this.current,
@@ -460,6 +466,7 @@ class _BalanceHero extends StatelessWidget {
     required this.projected,
     required this.month,
     this.onAdjust,
+    this.onExplain,
     this.minHeight,
   });
 
@@ -536,10 +543,117 @@ class _BalanceHero extends StatelessWidget {
               ),
             ],
           ),
+          if (onExplain != null && current != projected) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              key: const ValueKey('home-balance-bridge'),
+              onPressed: onExplain,
+              style: TextButton.styleFrom(
+                foregroundColor: onHero,
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.help_outline, size: 16),
+              label: const Text('Entenda a diferença'),
+            ),
+          ],
         ],
       ),
     );
   }
+}
+
+/// Conta do saldo atual ao projetado, parcela por parcela.
+Future<void> showBalanceBridge(BuildContext context, FinancialEngine engine) {
+  final b = engine.balanceBridge;
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      Widget row(String label, Money v, {String? note, bool strong = false}) =>
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: strong
+                            ? ctx.text.titleSmall
+                            : ctx.text.bodyMedium,
+                      ),
+                      if (note != null) Text(note, style: ctx.text.bodySmall),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                MoneyText(
+                  v,
+                  showPlus: !strong,
+                  style: strong ? ctx.text.titleSmall : ctx.text.bodyMedium,
+                ),
+              ],
+            ),
+          );
+      return AlertDialog(
+        title: const Text('Do saldo atual ao projetado'),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                row(
+                  'Saldo atual',
+                  b.current,
+                  note: 'O que já entrou e saiu das contas ativas.',
+                  strong: true,
+                ),
+                if (!b.toReceive.isZero)
+                  row('Receitas do mês a receber', b.toReceive),
+                if (!b.toPay.isZero)
+                  row('Despesas e faturas do mês a pagar', -b.toPay),
+                if (!b.othersShare.isZero)
+                  row(
+                    'Parte dos outros nas despesas do mês',
+                    b.othersShare,
+                    note:
+                        'Sai da sua conta, mas não é despesa sua. Quando '
+                        'devolverem, dê baixa no valor a receber para o saldo '
+                        'atual subir.',
+                  ),
+                if (!b.earlier.isZero)
+                  row(
+                    'Meses anteriores e ajustes',
+                    b.earlier,
+                    note:
+                        'Valores em aberto ou não devolvidos de outros meses, '
+                        'e fechamentos ou ajustes feitos na Projeção.',
+                  ),
+                const Divider(),
+                row(
+                  'Projetado · fim de ${engine.currentMonth.shortLabel}',
+                  b.projected,
+                  note: 'O mesmo saldo acumulado da Projeção.',
+                  strong: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Fechar'),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _HeroValue extends StatelessWidget {

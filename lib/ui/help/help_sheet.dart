@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'help_assistant.dart';
 
-/// Coloca o botão de ajuda (um "?" discreto) sobre a área de conteúdo, presente
-/// em todas as telas. Ao tocar, abre o Assistente: pergunte com suas palavras,
+/// Coloca o botão "Como fazer?", sempre aberto com a pergunta escrita, sobre a
+/// área de conteúdo de todas as telas. Ao tocar, abre o Assistente: pergunte com suas palavras,
 /// ele interpreta e mostra na tela. [selectedId] é a tela atual (define as
 /// primeiras dicas) e [onNavigate] troca de tela para o "Mostrar na tela".
 class HelpButton extends StatelessWidget {
@@ -27,20 +27,27 @@ class HelpButton extends StatelessWidget {
           left: 12,
           bottom: 12,
           child: SafeArea(
-            child: Tooltip(
-              message: 'Ajuda / Como fazer?',
-              child: Material(
-                color: c.secondaryContainer,
-                elevation: 3,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: const ValueKey('help-button'),
-                  onTap: () => showAssistant(context, selectedId, onNavigate),
-                  child: SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Icon(Icons.help_outline, color: c.onSecondaryContainer),
+            child: Material(
+              color: c.secondaryContainer,
+              elevation: 3,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('help-button'),
+                onTap: () => showAssistant(context, selectedId, onNavigate),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.help_outline, color: c.onSecondaryContainer),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Como fazer?',
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: c.onSecondaryContainer),
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -13,6 +13,17 @@ import 'package:provider/provider.dart';
 
 import 'controller_test.dart' show MemoryRepo;
 
+/// Meses até o vencimento da fatura atual (fecha dia 25, vence dia 5): a
+/// partir do fechamento, a compra de hoje já cai na fatura seguinte.
+int get _monthsAhead => Dates.today().day >= 25 ? 2 : 1;
+
+Future<void> _toCurrentInvoice(WidgetTester tester) async {
+  for (var i = 0; i < _monthsAhead; i++) {
+    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await tester.pump();
+  }
+}
+
 void main() {
   Future<(FinanceController, String)> setup(WidgetTester tester) async {
     Intl.defaultLocale = 'pt_BR';
@@ -71,7 +82,7 @@ void main() {
     await tester.pump();
     // A tela abre no mês atual; a fatura atual vence no mês seguinte, então
     // avança um mês para exibi-la.
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
 
     // A fatura em aberto tem a ação de pagar direto na linha.

@@ -925,7 +925,7 @@ Future<void> showAdjustBalanceDialog(BuildContext context, Account a) async {
             ? TransactionType.expense
             : TransactionType.income,
         amount: diff.abs(),
-        description: 'Ajuste de saldo',
+        description: FinTransaction.balanceAdjustDescription,
         date: fc.today,
         accountId: a.id,
         notes: 'Saldo ajustado de ${current.format()} para ${target.format()}.',

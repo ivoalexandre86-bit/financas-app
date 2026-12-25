@@ -584,6 +584,10 @@ Future<void> showBudgetDialog(
       _BudgetDialog(budget: budget, categoryId: categoryId, month: month),
 );
 
+/// O mesmo formulário, para o passo a passo da ajuda.
+Widget budgetFormDemo(BuildContext context) =>
+    _BudgetDialog(month: YearMonth.now());
+
 class _BudgetDialog extends StatefulWidget {
   final Budget? budget;
   final String? categoryId;

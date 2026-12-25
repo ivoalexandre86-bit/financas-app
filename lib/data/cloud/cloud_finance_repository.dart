@@ -93,6 +93,9 @@ class CloudFinanceRepository implements FinanceRepository {
   /// A nuvem não tinha nenhum dado na última sincronização (conta nova).
   bool remoteWasEmpty = false;
 
+  /// A última sincronização mudou a cópia local?
+  bool lastRefreshChanged = false;
+
   Future<void> _flushing = Future.value();
 
   /// Sincronização iniciada em segundo plano ao abrir com cópia local.
@@ -116,6 +119,7 @@ class CloudFinanceRepository implements FinanceRepository {
   /// Envia pendências e baixa tudo da nuvem. Sem conexão, mantém a cópia
   /// local (e tenta de novo na próxima vez).
   Future<void> refresh() async {
+    lastRefreshChanged = false;
     try {
       await flush(throwOnError: true);
       final docs = await remote.fetchAll();
@@ -127,13 +131,36 @@ class CloudFinanceRepository implements FinanceRepository {
       // Gravações feitas durante o download ainda estão na fila: não
       // sobrescreve a cópia local com uma versão antiga.
       if (await _queue.count(await _outbox) > 0) return;
-      await local.replaceAll(byColl);
+      // Nada novo: não regrava a cópia local.
+      final known = {for (final c in Coll.values) c.name, settingsColl};
+      byColl.removeWhere((coll, _) => !known.contains(coll));
+      if (!_sameJson(await local.dumpDocs(), byColl)) {
+        await local.replaceAll(byColl);
+        lastRefreshChanged = true;
+      }
       remoteWasEmpty = docs.isEmpty;
       online = true;
       _pulled = true;
     } on OfflineException {
       online = false;
     }
+  }
+
+  static bool _sameJson(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.entries.every(
+            (e) => b.containsKey(e.key) && _sameJson(e.value, b[e.key]),
+          );
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_sameJson(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
   }
 
   @override

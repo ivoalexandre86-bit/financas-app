@@ -2,6 +2,7 @@ import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../models/dashboard.dart';
 import '../models/entities.dart';
+import '../models/month_closing.dart';
 import 'financial_engine.dart';
 
 /// Papel de uma série (usado para cores automáticas e sinal na cascata).
@@ -314,8 +315,58 @@ class DashboardEngine {
     }
     final monthSet = period.months.toSet();
     final last = period.months.reduce((a, b) => a > b ? a : b);
+    // Mês fechado: Receitas, Despesas e Resultado são os do fechamento, os
+    // mesmos da Projeção. Só no total do mês; um recorte (categoria, conta,
+    // status escolhido no próprio gráfico…) continua vindo dos lançamentos.
+    const totals = {Dimension.none, Dimension.month, Dimension.year};
+    final closings =
+        c.measure == Measure.sum &&
+            c.status == StatusScope.all &&
+            filter.categoryIds.isEmpty &&
+            !period.hasDateBounds &&
+            (totals.contains(xAxis) || xAxis == Dimension.type) &&
+            (totals.contains(seriesBy) || seriesBy == Dimension.type)
+        ? data.closingByMonth
+        : const <YearMonth, MonthClosing>{};
+    for (final m in monthSet) {
+      final closing = closings[m];
+      if (closing == null) continue;
+      void add(TransactionType type, int v) {
+        String key(Dimension d) => switch (d) {
+          Dimension.month => m.key,
+          Dimension.year => '${m.year}',
+          Dimension.type => type.name,
+          _ => 'all',
+        };
+        agg.add(key(xAxis), key(seriesBy), v);
+      }
+
+      final net = c.source == DataSource.net;
+      final income = closing.computedIncome.cents;
+      final expenses = closing.computedExpenses.cents;
+      if (net) {
+        if (xAxis == Dimension.type || seriesBy == Dimension.type) {
+          add(TransactionType.income, income + closing.adjustment.cents);
+          add(TransactionType.expense, -expenses);
+        } else {
+          add(TransactionType.income, closing.net.cents);
+        }
+        continue;
+      }
+      if (c.source != DataSource.expenses) add(TransactionType.income, income);
+      if (c.source != DataSource.income) {
+        add(TransactionType.expense, expenses);
+      }
+    }
     for (final e in engine.recognizedEvents(filter, last)) {
-      if (!monthSet.contains(e.month)) continue;
+      if (!monthSet.contains(e.month) || closings.containsKey(e.month)) {
+        continue;
+      }
+      // "Ajuste de saldo" num mês fechado não entra na Projeção; nos
+      // recortes também não.
+      if (e.tx.isBalanceAdjust && data.closingByMonth.containsKey(e.month)) {
+        continue;
+      }
       if (period.hasDateBounds) {
         final d = e.date;
         if (d.isBefore(period.from!) || d.isAfter(period.to!)) continue;

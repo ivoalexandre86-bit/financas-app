@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
 import '../../../core/money.dart';
+import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/other_entry.dart';
 import '../../../domain/models/shared.dart';
 import '../../../state/finance_controller.dart';
@@ -118,7 +119,18 @@ class Receivable {
 /// me devem, filtros por pessoa e período, seleção e valor recebido
 /// (total ou parcial, abatendo do mais antigo).
 class ReceivablesScreen extends StatefulWidget {
-  const ReceivablesScreen({super.key});
+  /// Abre só com estas partes, já marcadas ([keyOf]); nulo = tudo.
+  final Set<String>? only;
+  const ReceivablesScreen({super.key, this.only});
+
+  /// Só as partes das linhas "a receber" do orçamento.
+  ReceivablesScreen.of(Iterable<InvoiceReceivable> list, {super.key})
+    : only = {
+        for (final r in list)
+          for (final (e, _) in r.items) keyOf(e.id, r.userId),
+      };
+
+  static String keyOf(String expenseId, String? userId) => '$expenseId|$userId';
 
   @override
   State<ReceivablesScreen> createState() => _ReceivablesScreenState();
@@ -129,7 +141,9 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
   String? person;
 
   /// Só o que já venceu ou vence neste mês.
-  bool onlyDue = true;
+  late bool onlyDue = only == null;
+  late Set<String>? only = widget.only;
+  late bool preselect = only != null;
   final picked = <String>{};
   final amountCtrl = TextEditingController();
   bool amountEdited = false;
@@ -229,10 +243,18 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
     final rows = [
       for (final r in all)
         if ((person == null || r.personKey == person) &&
+            (only == null ||
+                only!.contains(
+                  ReceivablesScreen.keyOf(r.shared?.id ?? '', r.userId),
+                )) &&
             (!onlyDue || !(r.month > limit)))
           r,
     ];
     final ids = {for (final r in rows) r.id};
+    if (preselect && ids.isNotEmpty) {
+      preselect = false;
+      picked.addAll(ids);
+    }
     picked.removeWhere((id) => !ids.contains(id));
     final selected = [
       for (final r in rows)
@@ -284,6 +306,14 @@ class _ReceivablesScreenState extends State<ReceivablesScreen> {
           selected: onlyDue,
           onSelected: (v) => setState(() => onlyDue = v),
         ),
+        if (only != null)
+          InputChip(
+            key: const ValueKey('rcv-only-budget'),
+            label: const Text('Só as faturas escolhidas'),
+            selected: true,
+            deleteButtonTooltipMessage: 'Ver tudo o que me devem',
+            onDeleted: () => setState(() => only = null),
+          ),
       ],
     );
 

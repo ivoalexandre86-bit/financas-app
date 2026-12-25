@@ -8,13 +8,22 @@ class Dates {
 
   static DateTime today() => dateOnly(DateTime.now());
 
-  static int daysInMonth(int year, int month) =>
-      DateTime(year, month + 1, 0).day;
+  static const _monthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  // Conta com inteiros: criar um DateTime local consulta o fuso horário e é
+  // caro nos cálculos de fatura, que passam por aqui milhares de vezes.
+  static int daysInMonth(int year, int month) {
+    if (month < 1 || month > 12) return DateTime(year, month + 1, 0).day;
+    if (month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) {
+      return 29;
+    }
+    return _monthDays[month - 1];
+  }
 
   /// Data no dia [day] do mês, limitada ao último dia (ex.: 31 em fevereiro
   /// vira 28/29).
   static DateTime clampedDate(int year, int month, int day) {
-    final norm = DateTime(year, month, 1);
+    final norm = YearMonth(year, month);
     final d = day.clamp(1, daysInMonth(norm.year, norm.month));
     return DateTime(norm.year, norm.month, d);
   }
@@ -22,8 +31,7 @@ class Dates {
   /// Soma meses preservando o dia desejado ([anchorDay]) e limitando ao fim
   /// do mês. Ex.: 31/01 + 1 mês = 28/02; 28/02 + 1 mês (âncora 31) = 31/03.
   static DateTime addMonths(DateTime d, int months, {int? anchorDay}) {
-    final base = DateTime(d.year, d.month + months, 1);
-    return clampedDate(base.year, base.month, anchorDay ?? d.day);
+    return clampedDate(d.year, d.month + months, anchorDay ?? d.day);
   }
 
   /// Soma dias pelo calendário (sem efeito do horário de verão).
@@ -70,8 +78,9 @@ class YearMonth implements Comparable<YearMonth> {
   const YearMonth._(this.year, this.month);
 
   factory YearMonth(int year, int month) {
-    final d = DateTime(year, month, 1);
-    return YearMonth._(d.year, d.month);
+    if (month >= 1 && month <= 12) return YearMonth._(year, month);
+    final m = (month - 1) % 12;
+    return YearMonth._(year + (month - 1 - m) ~/ 12, m + 1);
   }
 
   factory YearMonth.of(DateTime d) => YearMonth._(d.year, d.month);
@@ -89,7 +98,7 @@ class YearMonth implements Comparable<YearMonth> {
 
   DateTime get firstDay => DateTime(year, month, 1);
   DateTime get lastDay => DateTime(year, month + 1, 0);
-  int get days => lastDay.day;
+  int get days => Dates.daysInMonth(year, month);
 
   bool contains(DateTime d) => d.year == year && d.month == month;
 

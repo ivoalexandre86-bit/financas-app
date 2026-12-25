@@ -82,6 +82,29 @@ String _norm(String s) {
   return b.toString().replaceAll(RegExp(r'\s+'), ' ');
 }
 
+/// O que uma pessoa me deve nas compras divididas de uma fatura que eu já
+/// paguei: uma linha "a receber" por pessoa e fatura no orçamento.
+class InvoiceReceivable {
+  final String id;
+  final String userId;
+  final String userName;
+  final Invoice invoice;
+
+  /// Data do último pagamento da fatura (mês em que a linha aparece).
+  final DateTime date;
+  final List<(SharedExpense, int)> items;
+  const InvoiceReceivable({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.invoice,
+    required this.date,
+    required this.items,
+  });
+
+  int get total => items.fold(0, (a, i) => a + i.$2);
+}
+
 /// Integração das despesas compartilhadas com o orçamento de cada usuário.
 ///
 /// A despesa original fica **uma vez** no orçamento de quem a pagou. Os
@@ -92,6 +115,9 @@ String _norm(String s) {
 ///   vencimento) e `sh_pp_<pagamento>` = cada pagamento feito (concluído).
 /// * quem pagou: `sh_rr_<despesa>_<pessoa>` = reembolso a receber (previsto)
 ///   e `sh_rp_<pagamento>` = reembolso recebido (concluído).
+/// * quem pagou, quando a despesa conta só pela minha parte:
+///   `sh_rf_<cartão>_<fatura>_<pessoa>` = o que ela deve na fatura já paga
+///   (previsto). Tem parte zero: é dinheiro a receber, não receita.
 ///
 /// Acertos não geram lançamentos próprios: eles só quitam partes (viram
 /// pagamentos), evitando contar o mesmo dinheiro duas vezes.
@@ -117,6 +143,104 @@ class SharedBudgetSync {
     }
     return null;
   }
+
+  /// O que falta receber dos outros nas faturas já pagas, por pessoa e
+  /// fatura. [where] limita às despesas que contam só pela minha parte (as
+  /// demais já têm a própria linha `sh_rr_`).
+  static List<InvoiceReceivable> invoiceReceivables({
+    required SharedState state,
+    required FinancialEngine engine,
+    bool Function(SharedExpense e)? where,
+  }) {
+    final me = state.userId;
+    final paidCards = {for (final p in engine.data.invoicePayments) p.cardId};
+    if (me.isEmpty || paidCards.isEmpty) return const [];
+    final bySource = <String, (ShareGroup, SharedExpense)>{};
+    final occ = RegExp(r'^r:(.+):(\d{4}-\d{2}-\d{2})$');
+    for (final g in state.groups) {
+      for (final e in g.expenses) {
+        final key = e.sourceKey;
+        if (e.ownerId != me || e.isDeleted || key == null) continue;
+        if (e.outstanding <= 0 || (where != null && !where(e))) continue;
+        final m = occ.firstMatch(key);
+        if (m == null) {
+          bySource[FinancialEngine.txKey(key)] = (g, e);
+          continue;
+        }
+        final date = Dates.fromIso(m[2]!);
+        final rules = engine.data.recurringRules;
+        for (final id in OwnerReconcile.ruleChain(m[1]!, rules)) {
+          bySource[FinancialEngine.occurrenceKey(id, date)] = (g, e);
+        }
+      }
+    }
+    if (bySource.isEmpty) return const [];
+    final out = <InvoiceReceivable>[];
+    final seen = <String>{};
+    for (final card in engine.data.cards) {
+      if (!paidCards.contains(card.id)) continue;
+      for (final inv in engine.invoicesForCard(card)) {
+        if (!inv.paid.isPositive) continue;
+        final owed = <String, List<(SharedExpense, int)>>{};
+        final names = <String, String>{};
+        for (final t in inv.transactions) {
+          final hit =
+              bySource[FinancialEngine.txKey(t.id)] ??
+              (t.recurringId != null && t.occurrenceDate != null
+                  ? bySource[FinancialEngine.occurrenceKey(
+                      t.recurringId!,
+                      t.occurrenceDate!,
+                    )]
+                  : null);
+          if (hit == null || !seen.add(hit.$2.id)) continue;
+          for (final s in hit.$2.shares) {
+            if (s.userId == me || s.outstanding <= 0) continue;
+            (owed[s.userId] ??= []).add((hit.$2, s.outstanding));
+            names[s.userId] ??= hit.$1.nameOf(s.userId);
+          }
+        }
+        for (final MapEntry(key: user, value: items) in owed.entries) {
+          out.add(
+            InvoiceReceivable(
+              id:
+                  '${FinancialEngine.othersReceivablePrefix}'
+                  '${card.id}_${inv.key}_$user',
+              userId: user,
+              userName: names[user]!,
+              invoice: inv,
+              date: inv.payments
+                  .map((p) => p.date)
+                  .reduce((a, b) => a.isAfter(b) ? a : b),
+              items: items,
+            ),
+          );
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Linhas do orçamento de [list] ([invoiceReceivables]).
+  static List<FinTransaction> receivableLines(
+    List<InvoiceReceivable> list,
+    String accountId,
+  ) => [
+    for (final r in list)
+      FinTransaction(
+        id: r.id,
+        type: TransactionType.income,
+        amount: Money(r.total),
+        description: 'A receber de ${r.userName} – ${r.invoice.title}',
+        categoryId: reimbursementCategoryId,
+        date: r.date,
+        accountId: accountId,
+        notes:
+            'Parte de ${r.userName} em ${r.items.length} '
+            '${r.items.length == 1 ? 'compra dividida' : 'compras divididas'} '
+            'da fatura. Não conta como receita.',
+        status: TransactionStatus.planned,
+      ),
+  ];
 
   static List<FinCategory> missingCategories(List<FinCategory> existing) {
     final ids = existing.map((c) => c.id).toSet();

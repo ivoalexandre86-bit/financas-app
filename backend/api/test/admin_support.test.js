@@ -70,7 +70,10 @@ test('suporte do admin e junção de grupos', { skip: !url && 'TEST_DATABASE_URL
   const condoNew = (await post(g2, outras2.id, 'Condomínio', 54500, '2026-12-03', 'r:new:2026-12-03')).body.id;
   // Luz: nos dois, mas a do antigo já tem pagamento da Eli.
   const luzOld = (await post(g1, outras1.id, 'Celesc', 40200, '2026-12-03', 'r:l1:2026-12-03')).body.id;
-  const luzNew = (await post(g2, outras2.id, 'Celesc', 40200, '2026-12-05', 'r:l2:2026-12-05')).body.id;
+  const luzNew = (await post(g2, outras2.id, 'Celesc', 40200, '2026-12-03', 'r:l2:2026-12-03')).body.id;
+  // Água: mesmo nome e valor em datas diferentes podem ser duas despesas.
+  const aguaOld = (await post(g1, outras1.id, 'Água', 9000, '2026-12-03', 'r:a1:2026-12-03')).body.id;
+  const aguaNew = (await post(g2, outras2.id, 'Água', 9000, '2026-12-05', 'r:a2:2026-12-05')).body.id;
   assert.equal((await call('POST', `/shared/expenses/${luzOld}/payments`, eli.token, {
     amount: 100, date: '2026-12-06', note: 'Pix',
   })).status, 201);
@@ -99,8 +102,8 @@ test('suporte do admin e junção de grupos', { skip: !url && 'TEST_DATABASE_URL
     assert.equal(d.status, 200);
     assert.equal(d.body.transactions.length, 1);
     assert.deepEqual([d.body.transactions[0].a.id, d.body.transactions[0].b.id].sort(), ['t1', 't2']);
-    // Condomínio e Celesc aparecem repetidos entre os grupos.
-    assert.deepEqual(d.body.shared.map((x) => x.description).sort(), ['Celesc', 'Condomínio']);
+    // Água, Condomínio e Celesc aparecem repetidos entre os grupos.
+    assert.deepEqual(d.body.shared.map((x) => x.description).sort(), ['Celesc', 'Condomínio', 'Água']);
     const log = await call('GET', '/admin/access-log', adm.token);
     assert.deepEqual(log.body.log.map((l) => l.action).sort(), ['duplicates', 'overview']);
     assert.equal(log.body.log[0].user, 'Eli');
@@ -111,7 +114,7 @@ test('suporte do admin e junção de grupos', { skip: !url && 'TEST_DATABASE_URL
     assert.equal((await call('POST', `/shared/groups/${g1}/merge`, ivo.token, { into: g1 })).status, 400);
     const r = await call('POST', `/shared/groups/${g1}/merge`, ivo.token, { into: g2 });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { into: g2, moved: 2, merged: 2 });
+    assert.deepEqual(r.body, { into: g2, moved: 3, merged: 2 });
     s = await state(eli);
     const old = s.groups.find((x) => x.id === g1);
     assert.equal(old.archived, true);
@@ -120,8 +123,9 @@ test('suporte do admin e junção de grupos', { skip: !url && 'TEST_DATABASE_URL
     const dst = s.groups.find((x) => x.id === g2);
     const live = dst.expenses.filter((e) => !e.deletedAt);
     const ids = live.map((e) => e.id).sort();
-    // Fica: mercado (movido), condomínio do destino, Celesc paga da origem.
-    assert.deepEqual(ids, [mercado, condoNew, luzOld].sort());
+    // Fica: mercado (movido), condomínio do destino, Celesc paga da origem e
+    // as duas de água (datas diferentes nunca são apagadas).
+    assert.deepEqual(ids, [mercado, condoNew, luzOld, aguaOld, aguaNew].sort());
     assert.equal(live.find((e) => e.id === mercado).categoryId, outras2.id);
     const luz = live.find((e) => e.id === luzOld);
     assert.equal(luz.payments.length, 1);

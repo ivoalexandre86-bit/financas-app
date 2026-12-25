@@ -30,10 +30,10 @@ class BillingCycle {
 
   /// Fatura (mês de fechamento) a que pertence uma compra feita em [purchase].
   static YearMonth invoiceFor(CreditCard card, DateTime purchase) {
-    final d = Dates.dateOnly(purchase);
-    final ym = YearMonth.of(d);
-    final closing = closingDate(card, ym);
-    return d.isBefore(closing) ? ym : ym.next;
+    final ym = YearMonth.of(purchase);
+    // Mesmo dia de [closingDate], sem criar datas.
+    final closing = card.closingDay.clamp(1, ym.days);
+    return purchase.day < closing ? ym : ym.next;
   }
 
   /// Data de abertura do ciclo (dia seguinte ao fechamento anterior… na

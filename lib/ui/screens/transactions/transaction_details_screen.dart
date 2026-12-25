@@ -1,4 +1,6 @@
+import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/engine/other_entries_engine.dart';
+import '../simulations/other_receivables.dart';
 import '../simulations/other_entries.dart';
 import '../simulations/simulations_screen.dart';
 import '../../../core/money.dart';
@@ -53,6 +55,11 @@ class TransactionDetailsScreen extends StatelessWidget {
           .where((x) => x.payments.any((p) => p.incomeTxId == tx.id))
           .firstOrNull;
       if (entry != null) return OtherEntryScreen(entryId: entry.id);
+    }
+    // O que alguém me deve numa fatura já paga: abre a baixa.
+    if (tx.id.startsWith(FinancialEngine.othersReceivablePrefix)) {
+      final r = fc.invoiceReceivables.where((r) => r.id == tx.id);
+      if (r.isNotEmpty) return ReceivablesScreen.of(r);
     }
     // Parte/reembolso de despesa compartilhada: abre a despesa do grupo.
     final shared = watchShared(context);

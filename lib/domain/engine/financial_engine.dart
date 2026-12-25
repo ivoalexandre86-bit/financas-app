@@ -445,6 +445,36 @@ class MonthPendings {
   final PendingTally overdue = PendingTally();
 }
 
+/// Do saldo atual ao projetado para o fim do mês corrente: cada parcela que
+/// separa os dois. [current] + [toReceive] − [toPay] + [othersShare] +
+/// [earlier] é sempre igual a [projected].
+class BalanceBridge {
+  final Money current;
+
+  /// Receitas do mês ainda não recebidas.
+  final Money toReceive;
+
+  /// Despesas e faturas do mês ainda não pagas (valor cheio).
+  final Money toPay;
+
+  /// Parte de outras pessoas nas despesas do mês, menos o que já devolveram:
+  /// sai da conta, mas não conta como despesa do titular.
+  final Money othersShare;
+
+  /// O que vem de meses anteriores (em aberto, partes não devolvidas,
+  /// fechamentos e ajustes) e de cartões ou contas inativos.
+  final Money earlier;
+  final Money projected;
+  const BalanceBridge({
+    required this.current,
+    required this.toReceive,
+    required this.toPay,
+    required this.othersShare,
+    required this.earlier,
+    required this.projected,
+  });
+}
+
 /// Motor central de cálculos financeiros.
 ///
 /// Todas as telas obtêm valores daqui, garantindo as mesmas regras:
@@ -509,6 +539,29 @@ class FinancialEngine {
 
   static String occurrenceKey(String ruleId, DateTime d) =>
       'o:$ruleId|${Dates.toIso(d)}';
+
+  /// Linhas "a receber" dos outros nas faturas que eu paguei: dinheiro que
+  /// volta para a conta, mas não é receita do titular.
+  static const othersReceivablePrefix = 'sh_rf_';
+
+  /// [t] é o que outra pessoa ainda me deve e fica fora dos totais.
+  bool isOthersReceivable(FinTransaction t) =>
+      t.id.startsWith(othersReceivablePrefix) && budgetShareOf(t) != null;
+
+  /// O que falta receber dos outros, por mês, respeitando o [filter].
+  Map<YearMonth, Money> othersReceivable([
+    ProjectionFilter filter = ProjectionFilter.none,
+  ]) {
+    final match = _matcher(filter);
+    final out = <YearMonth, Money>{};
+    for (final t in data.transactions) {
+      if (!isOthersReceivable(t) || !match(t)) continue;
+      if (t.status == TransactionStatus.completed) continue;
+      final m = YearMonth.of(t.date);
+      out[m] = (out[m] ?? Money.zero) + t.amount;
+    }
+    return out;
+  }
 
   /// Parte de [t] que conta no orçamento: (minha parte, total) ou null.
   (int, int)? budgetShareOf(FinTransaction t) {
@@ -1011,9 +1064,12 @@ class FinancialEngine {
           t.status == TransactionStatus.cancelled) {
         continue;
       }
+      // Conta ou cartão inativo: fora daqui como nas pendências e na
+      // projeção, senão o Disponível desconta algo que nenhuma tela mostra.
+      if (_inactivePending(t)) continue;
       if (YearMonth.of(t.date) <= month) total += t.amount;
     }
-    for (final card in data.cards) {
+    for (final card in data.cards.where((c) => c.active)) {
       for (final inv in invoicesForCard(card)) {
         if (YearMonth.of(inv.dueDate) <= month) total += inv.remaining;
       }
@@ -1024,6 +1080,49 @@ class FinancialEngine {
   /// Saldo disponível = saldo atual − compromissos em aberto do mês corrente.
   Money get availableBalance =>
       currentBalance - openCommitmentsUntil(currentMonth);
+
+  /// Explica a diferença entre [currentBalance] e o projetado para o fim do
+  /// mês corrente.
+  BalanceBridge get balanceBridge {
+    final m = currentMonth;
+    final projected = projection(MonthRange(m, m)).columns.first.accumulated;
+    var toReceive = Money.zero, toPay = Money.zero;
+    for (final t in transactionsUntil(m.lastDay)) {
+      if (t.cardId != null || t.isTransfer || YearMonth.of(t.date) != m) {
+        continue;
+      }
+      if (t.status == TransactionStatus.completed ||
+          t.status == TransactionStatus.cancelled ||
+          _inactivePending(t)) {
+        continue;
+      }
+      if (t.type == TransactionType.income) {
+        toReceive += t.amount;
+      } else {
+        toPay += t.amount;
+      }
+    }
+    for (final card in data.cards.where((c) => c.active)) {
+      for (final inv in invoicesForCard(card)) {
+        if (YearMonth.of(inv.dueDate) == m) toPay += inv.remaining;
+      }
+    }
+    // Mesmo mês sem a divisão com outras pessoas: a diferença é a parte delas.
+    final full = budgetShares.isEmpty
+        ? this
+        : FinancialEngine(data, today: today, sharedCardIds: sharedCardIds);
+    final others =
+        computedMonthTotals(ProjectionFilter.none, m).net -
+        full.computedMonthTotals(ProjectionFilter.none, m).net;
+    return BalanceBridge(
+      current: currentBalance,
+      toReceive: toReceive,
+      toPay: toPay,
+      othersShare: others,
+      earlier: projected - currentBalance - toReceive + toPay - others,
+      projected: projected,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Faturas
@@ -1155,7 +1254,7 @@ class FinancialEngine {
           isIncome: t.type == TransactionType.income,
           where: locationLabel(t),
           statusLabel: t.status.label,
-          overdue: t.effectiveDueDate.isBefore(today),
+          overdue: t.effectiveDueDate.isBefore(today) && !isOthersReceivable(t),
           tx: t,
         ),
       );
@@ -1203,8 +1302,11 @@ class FinancialEngine {
       if (tm == month) {
         final isIncome = t.type == TransactionType.income;
         (isIncome ? p.incomes : p.expenses).add(t.amount);
-        if (t.effectiveDueDate.isBefore(today)) p.overdue.add(t.amount);
+        if (t.effectiveDueDate.isBefore(today) && !isOthersReceivable(t)) {
+          p.overdue.add(t.amount);
+        }
       } else if (carryOver &&
+          !isOthersReceivable(t) &&
           tm.compareTo(month) < 0 &&
           t.effectiveDueDate.isBefore(today)) {
         p.overdue.add(t.amount);

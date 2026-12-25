@@ -20,6 +20,17 @@ import 'package:provider/provider.dart';
 
 import 'controller_test.dart' show MemoryRepo;
 
+/// Meses até o vencimento da fatura atual (fecha dia 25, vence dia 5): a
+/// partir do fechamento, a compra de hoje já cai na fatura seguinte.
+int get _monthsAhead => Dates.today().day >= 25 ? 2 : 1;
+
+Future<void> _toCurrentInvoice(WidgetTester tester) async {
+  for (var i = 0; i < _monthsAhead; i++) {
+    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await tester.pump();
+  }
+}
+
 void main() {
   // Cria o controller com duas contas e dois cartões: um vinculado à conta 'a',
   // outro sem conta de pagamento. Devolve as chaves de linha de cada cartão.
@@ -110,7 +121,7 @@ void main() {
       await tester.pump();
       // A tela abre no mês atual; a fatura atual vence no mês seguinte, então
       // avança um mês para exibi-la.
-      await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+      await _toCurrentInvoice(tester);
       await tester.pump();
 
       // Antes da correção, o cartão sem conta sumia e a grade ficava vazia.
@@ -134,7 +145,7 @@ void main() {
     await tester.pumpWidget(app(fc));
     await tester.pump();
     // Avança um mês para a fatura atual (vence no mês seguinte).
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
 
     expect(row(linkedKey), findsNothing);
@@ -153,7 +164,7 @@ void main() {
     await tester.pumpWidget(app(fc));
     await tester.pump();
     // Avança um mês para a fatura atual (vence no mês seguinte).
-    await tester.tap(find.byKey(const ValueKey('invoices-period-next')));
+    await _toCurrentInvoice(tester);
     await tester.pump();
 
     // Conta A paga o 'linked'; o 'free' (sem conta) também aparece sempre.

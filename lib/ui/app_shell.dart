@@ -12,6 +12,7 @@ import 'appearance.dart';
 import 'branding.dart';
 import 'menu_layout.dart';
 import 'theme.dart';
+import 'widgets/page_gate.dart';
 import 'widgets/appearance_picker.dart';
 import 'widgets/update_banner.dart' show applyUpdateOnNavigation;
 import 'help/help_sheet.dart';
@@ -185,38 +186,38 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // Versão nova pendente? Trocar de página é um momento seguro para aplicar.
     applyUpdateOnNavigation();
     setState(() {
-    final alias = _entriesAliases[id];
-    if (alias != null) {
-      EntriesScreen.requested.value = alias;
-      id = 'transactions';
-    }
-    final tab = _entriesTabAliases[id];
-    if (tab != null) {
-      EntriesCenterScreen.requestedTab.value = tab;
-      id = 'transactions';
-    }
-    final registryTab = _registryTabAliases[id];
-    if (registryTab != null) {
-      RegistryCenterScreen.requestedTab.value = registryTab;
-      id = 'categories';
-    }
-    final integrationsTab = _integrationsTabAliases[id];
-    if (integrationsTab != null) {
-      IntegrationsCenterScreen.requestedTab.value = integrationsTab;
-      id = 'open-finance';
-    }
-    final analysisTab = _analysisTabAliases[id];
-    if (analysisTab != null) {
-      AnalysisCenterScreen.requestedTab.value = analysisTab;
-      id = 'dashboards';
-    }
-    final patrimonyTab = _patrimonyTabAliases[id];
-    if (patrimonyTab != null) {
-      PatrimonyCenterScreen.requestedTab.value = patrimonyTab;
-      id = 'networth';
-    }
-    selected = id;
-    _visited.add(id);
+      final alias = _entriesAliases[id];
+      if (alias != null) {
+        EntriesScreen.requested.value = alias;
+        id = 'transactions';
+      }
+      final tab = _entriesTabAliases[id];
+      if (tab != null) {
+        EntriesCenterScreen.requestedTab.value = tab;
+        id = 'transactions';
+      }
+      final registryTab = _registryTabAliases[id];
+      if (registryTab != null) {
+        RegistryCenterScreen.requestedTab.value = registryTab;
+        id = 'categories';
+      }
+      final integrationsTab = _integrationsTabAliases[id];
+      if (integrationsTab != null) {
+        IntegrationsCenterScreen.requestedTab.value = integrationsTab;
+        id = 'open-finance';
+      }
+      final analysisTab = _analysisTabAliases[id];
+      if (analysisTab != null) {
+        AnalysisCenterScreen.requestedTab.value = analysisTab;
+        id = 'dashboards';
+      }
+      final patrimonyTab = _patrimonyTabAliases[id];
+      if (patrimonyTab != null) {
+        PatrimonyCenterScreen.requestedTab.value = patrimonyTab;
+        id = 'networth';
+      }
+      selected = id;
+      _visited.add(id);
     });
   }
 
@@ -268,7 +269,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     _visited.contains(d.id)
                         ? KeyedSubtree(
                             key: ValueKey('page-${d.id}'),
-                            child: d.page,
+                            child: PageGate(
+                              active: d.id == selected,
+                              child: d.page,
+                            ),
                           )
                         : const SizedBox.shrink(),
                 ],
@@ -301,6 +305,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 width: SideMenu.expandedWidth + 40,
                 layout: fc.data.settings.menuLayout,
                 favorites: fc.data.settings.favorites,
+                shortcuts: fc.data.settings.shortcuts,
                 onToggleFavorite: fc.toggleFavorite,
                 onToggle: () => _scaffold.currentState?.closeDrawer(),
               ),
@@ -319,6 +324,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     expanded: expanded ?? true,
                     layout: fc.data.settings.menuLayout,
                     favorites: fc.data.settings.favorites,
+                    shortcuts: fc.data.settings.shortcuts,
                     onToggleFavorite: fc.toggleFavorite,
                     onToggle: () =>
                         setState(() => expanded = !(expanded ?? true)),
@@ -385,6 +391,39 @@ class _QuickAction {
     this.onTap, {
     this.fav = false,
   });
+}
+
+/// Ações que podem ficar na seção "Atalhos", na ordem padrão.
+const menuShortcutActions = <({String id, IconData icon, String label})>[
+  (
+    id: 'menu-hide-values',
+    icon: Icons.visibility_off_outlined,
+    label: 'Ocultar valores',
+  ),
+  (id: 'menu-appearance', icon: Icons.dark_mode_outlined, label: 'Aparência'),
+  (id: 'menu-calculator', icon: Icons.calculate, label: 'Calculadora'),
+  (id: 'menu-lock', icon: Icons.lock_outline, label: 'Bloquear agora'),
+  (
+    id: 'menu-manual',
+    icon: Icons.menu_book_outlined,
+    label: 'Manual do usuário',
+  ),
+  (id: menuLogoutId, icon: Icons.logout, label: 'Sair'),
+];
+
+/// "Sair" pode mudar de lugar, mas não some do menu.
+const menuLogoutId = 'menu-logout';
+
+/// Atalhos do menu a partir do que foi salvo (nulo = padrão): sem repetidos
+/// nem ids desconhecidos, e sempre com "Sair".
+List<String> resolveShortcuts(List<String>? saved) {
+  final actions = [for (final a in menuShortcutActions) a.id];
+  if (saved == null) return actions;
+  return {
+    for (final id in saved)
+      if (actions.contains(id) || menuDest(id) != null) id,
+    menuLogoutId,
+  }.toList();
 }
 
 const menuHome = MenuDest(
@@ -612,7 +651,11 @@ const _searchAliases = <MenuSearchItem>[
   (id: 'open-finance', icon: Icons.hub_outlined, label: 'Open Finance'),
   (id: 'export', icon: Icons.download_outlined, label: 'Exportar relatórios'),
   (id: 'fgts', icon: Icons.work_history_outlined, label: 'FGTS'),
-  (id: 'debts', icon: Icons.request_quote_outlined, label: 'Dívidas e contratos'),
+  (
+    id: 'debts',
+    icon: Icons.request_quote_outlined,
+    label: 'Dívidas e contratos',
+  ),
 ];
 
 /// Minúsculas e sem acentos, para casar a pesquisa ignorando a acentuação.
@@ -695,6 +738,9 @@ class SideMenu extends StatefulWidget {
   /// Telas favoritas (ids), mostradas no topo. Ver [AppSettings.favorites].
   final List<String> favorites;
 
+  /// Seção "Atalhos" escolhida pelo usuário. Ver [AppSettings.shortcuts].
+  final List<String>? shortcuts;
+
   /// Marca/desmarca um destino como favorito. Nulo (ex.: testes que montam só
   /// o menu) esconde as estrelas e a seção de favoritos.
   final void Function(String id)? onToggleFavorite;
@@ -707,6 +753,7 @@ class SideMenu extends StatefulWidget {
     required this.onToggle,
     this.layout,
     this.favorites = const [],
+    this.shortcuts,
     this.onToggleFavorite,
     this.width,
   });
@@ -1073,7 +1120,8 @@ class _SideMenuState extends State<SideMenu> {
                   'menu-lock',
                   Icons.lock_outline,
                   'Bloquear agora',
-                  () => context.findAncestorStateOfType<_AppShellState>()?.lock(),
+                  () =>
+                      context.findAncestorStateOfType<_AppShellState>()?.lock(),
                 ),
               _QuickAction(
                 'menu-manual',
@@ -1113,6 +1161,27 @@ class _SideMenuState extends State<SideMenu> {
                   if (a != null) favWidgets.add(actionEntry(a, inFav: true));
                 }
               }
+            }
+
+            // Atalhos escolhidos em Preferências (ações e telas).
+            final shortcutWidgets = <Widget>[];
+            for (final id in resolveShortcuts(widget.shortcuts)) {
+              final d = menuDest(id);
+              if (d != null) {
+                if (d.adminOnly && !isAdmin) continue;
+                shortcutWidgets.add(
+                  entry(
+                    key: ValueKey('shortcut-$id'),
+                    icon: d.icon,
+                    label: d.label,
+                    active: id == widget.selected,
+                    onTap: () => widget.onSelect(id),
+                  ),
+                );
+                continue;
+              }
+              final a = quickActions.where((q) => q.id == id).firstOrNull;
+              if (a != null) shortcutWidgets.add(actionEntry(a));
             }
 
             return Column(
@@ -1206,7 +1275,7 @@ class _SideMenuState extends State<SideMenu> {
                         dest(menuHome),
                         for (final g in _groups) group(g),
                         // Atalhos (antes fixos no rodapé): rolam com o menu.
-                        if (quickActions.isNotEmpty) ...[
+                        if (shortcutWidgets.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                             child: Divider(height: 1, color: line),
@@ -1224,7 +1293,7 @@ class _SideMenuState extends State<SideMenu> {
                                 ),
                               ),
                             ),
-                          for (final a in quickActions) actionEntry(a),
+                          ...shortcutWidgets,
                           const SizedBox(height: 8),
                         ],
                       ] else ...[

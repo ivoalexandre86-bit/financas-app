@@ -18,11 +18,14 @@ import '../../widgets/plan_upsell.dart';
 import '../../widgets/remembered_filters.dart';
 import '../../widgets/tx_grid.dart';
 import '../transactions/transaction_form_screen.dart';
+import '../simulations/other_receivables.dart';
 import 'drilldown_screen.dart';
 import 'month_adjust_screen.dart';
 import 'month_closing_ui.dart';
 import 'projection_filters_screen.dart';
 import '../../app_shell.dart';
+
+const _othersLabel = 'Outros a receber';
 
 /// Projeção Financeira Mensal: matriz com meses nas colunas e indicadores
 /// nas linhas, primeira coluna fixa e rolagem horizontal.
@@ -168,7 +171,9 @@ class _ProjectionScreenState extends State<ProjectionScreen>
       showCheckmark: false,
       backgroundColor: Colors.transparent,
       selectedColor: accent.withValues(alpha: 0.16),
-      side: BorderSide(color: selected ? accent : context.colors.outlineVariant),
+      side: BorderSide(
+        color: selected ? accent : context.colors.outlineVariant,
+      ),
       shape: const StadiumBorder(),
       labelStyle: context.text.labelLarge?.copyWith(
         color: selected ? accent : context.fin.subtle,
@@ -708,7 +713,9 @@ class _ProjectionScreenState extends State<ProjectionScreen>
             child: Text(
               'Toque no mês para fechar, ajustar ou reabrir o resultado. '
               'Toque em um valor para ver o detalhamento. Compras no cartão contam no mês em que a fatura é paga '
-              '(no vencimento, enquanto não for paga); pagamentos de fatura e transferências não contam como despesa.',
+              '(no vencimento, enquanto não for paga); pagamentos de fatura e transferências não contam como despesa. '
+              '"$_othersLabel" é a parte dos outros nas faturas que você pagou: toque no valor para dar baixa. '
+              'Não entra em Receitas nem no Resultado.',
               style: context.text.bodySmall?.copyWith(
                 color: context.fin.subtle,
               ),
@@ -731,8 +738,17 @@ class _ProjectionScreenState extends State<ProjectionScreen>
     final p = GridPalette.of(context);
     final fin = context.fin;
     final e = context.read<FinanceController>().engine;
+    // Parte dos outros nas faturas que eu paguei: à parte dos totais.
+    final owed = e.othersReceivable(_viewFilter);
     final rows = <_MatrixRow>[
       _MatrixRow('Receitas', DrillRow.income, (c) => c.income, fin.income),
+      if (cols.any((c) => owed.containsKey(c.month)))
+        _MatrixRow(
+          _othersLabel,
+          null,
+          (c) => owed[c.month] ?? Money.zero,
+          fin.income,
+        ),
       _MatrixRow('Despesas', DrillRow.expenses, (c) => c.expenses, fin.expense),
       // Ajuste manual dos meses fechados, à parte das receitas e despesas.
       if (cols.any((c) => !c.adjustment.isZero))
@@ -1141,7 +1157,7 @@ class _ProjectionScreenState extends State<ProjectionScreen>
       color = context.fin.negative;
     } else if (r.label == 'Receitas') {
       color = context.fin.positive;
-    } else if (r.label == 'Transferências') {
+    } else if (r.label == 'Transferências' || r.label == _othersLabel) {
       color = context.fin.subtle;
     } else {
       color = null;
@@ -1169,6 +1185,17 @@ class _ProjectionScreenState extends State<ProjectionScreen>
                 TransactionStatus.planned,
                 TransactionStatus.pending,
               },
+            ),
+          ),
+        );
+      }
+    } else if (r.label == _othersLabel) {
+      if (!v.isZero) {
+        onTap = () => push(
+          context,
+          ReceivablesScreen.of(
+            context.read<FinanceController>().invoiceReceivables.where(
+              (x) => YearMonth.of(x.date) == c.month,
             ),
           ),
         );

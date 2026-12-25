@@ -103,6 +103,29 @@ void main() {
     });
   });
 
+  test('sincronizar sem novidade não regrava a cópia local', () async {
+    final pc = device('pc');
+    await pc.load();
+    await pc.write([account('a', 'Nubank')]);
+    await pc.saveSettings(const AppSettings(favorites: ['home']));
+    await pc.refresh();
+    expect(pc.online, isTrue);
+    expect(pc.lastRefreshChanged, isFalse);
+
+    remote.docs['accounts/b'] = Account(id: 'b', name: 'Inter').toJson();
+    await pc.refresh();
+    expect(pc.lastRefreshChanged, isTrue);
+    expect((await pc.load()).accounts, hasLength(2));
+
+    remote.docs['accounts/b'] = Account(id: 'b', name: 'Itaú').toJson();
+    await pc.refresh();
+    expect(pc.lastRefreshChanged, isTrue);
+    remote.docs.remove('accounts/b');
+    await pc.refresh();
+    expect(pc.lastRefreshChanged, isTrue);
+    expect((await pc.load()).accounts.single.name, 'Nubank');
+  });
+
   test('sem internet: grava localmente e envia quando voltar', () async {
     final pc = device('pc');
     await pc.load();

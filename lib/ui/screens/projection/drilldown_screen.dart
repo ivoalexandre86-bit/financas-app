@@ -17,6 +17,7 @@ import '../../widgets/common.dart';
 import '../../widgets/entry_origin.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
+import '../simulations/other_receivables.dart';
 import '../transactions/transaction_details_screen.dart';
 import 'month_closing_ui.dart';
 import '../transactions/transactions_screen.dart'
@@ -123,6 +124,8 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
     final all = e
         .monthEvents(widget.filter, widget.month)
         .where(_rowMatch)
+        // Parte dos outros a receber: num cartão próprio, fora do total.
+        .where((x) => !e.isOthersReceivable(x.tx))
         .where(
           (x) =>
               widget.rootCategoryId == null ||
@@ -172,6 +175,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       if (sharedOfPurchase(sc, x.tx) case (_, final se)) shared[se.id] = se;
     }
 
+    final owed = widget.row == DrillRow.income && !_isGrid
+        ? e.othersReceivable(widget.filter)[widget.month]
+        : null;
     final summary = [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -225,6 +231,31 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
           ],
         ),
       ),
+      if (owed != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Card(
+            key: const ValueKey('drill-others'),
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: Icon(Icons.groups_outlined, color: context.fin.income),
+              title: Text('Outros a receber: ${owed.format()}'),
+              subtitle: const Text(
+                'Parte dos outros nas faturas que você pagou. Não conta como '
+                'receita. Toque para dar baixa.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => push(
+                context,
+                ReceivablesScreen.of(
+                  fc.invoiceReceivables.where(
+                    (r) => YearMonth.of(r.date) == widget.month,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       if (shared.isNotEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

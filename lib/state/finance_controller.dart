@@ -232,7 +232,7 @@ class FinanceController extends ChangeNotifier {
       try {
         await sync;
         cloudSynced = cloud!.online;
-        if (!_disposed) await _reloadAll();
+        if (!_disposed) await _reloadAfterSync(cloud);
         if (cloudSynced && !_disposed) await _realignOther();
       } catch (_) {
         // Falha na nuvem: segue com a cópia local.
@@ -354,6 +354,18 @@ class FinanceController extends ChangeNotifier {
     if (!_disposed) super.notifyListeners();
   }
 
+  /// Depois de sincronizar: só relê e recalcula tudo quando a nuvem trouxe
+  /// algo diferente (ou virou o dia). Sem mudança, as telas ficam como estão.
+  Future<void> _reloadAfterSync(
+    CloudFinanceRepository cloud, {
+    bool notify = true,
+  }) async {
+    if (cloud.lastRefreshChanged || engine.today != Dates.today()) {
+      return _reloadAll();
+    }
+    if (notify) notifyListeners();
+  }
+
   /// Relê tudo da cópia local (depois de uma sincronização com a nuvem).
   Future<void> _reloadAll() async {
     _set(await repo.load());
@@ -406,8 +418,9 @@ class FinanceController extends ChangeNotifier {
     final cloud = repo;
     if (cloud is! CloudFinanceRepository) return false;
     await cloud.refresh();
+    final wasSynced = cloudSynced;
     if (cloud.online) cloudSynced = true;
-    await _reloadAll();
+    await _reloadAfterSync(cloud, notify: cloudSynced != wasSynced);
     return cloud.online;
   }
 
@@ -505,6 +518,17 @@ class FinanceController extends ChangeNotifier {
   /// parte do orçamento do titular.
   static Map<String, (int, int)> _sharesFor(FinanceData d, SharedState? s) {
     if (s == null) return const {};
+    final parts = _partsFor(d, s);
+    // O que os outros me devem na fatura já paga não é receita minha.
+    final owed = {
+      for (final t in d.transactions)
+        if (t.id.startsWith(FinancialEngine.othersReceivablePrefix))
+          FinancialEngine.txKey(t.id): (0, t.amount.cents),
+    };
+    return owed.isEmpty ? parts : {...parts, ...owed};
+  }
+
+  static Map<String, (int, int)> _partsFor(FinanceData d, SharedState s) {
     if (d.settings.sharedBudgetMode == SharedBudgetMode.mine) {
       return SharedBudgetSync.budgetShares(state: s, rules: d.recurringRules);
     }
@@ -1706,11 +1730,13 @@ class FinanceController extends ChangeNotifier {
     );
     await _commit([WriteOp.put(Coll.invoicePayments, p.id, p.toJson())]);
     await _syncInvoiceItems(inv.card.id, inv.month);
+    await _refreshReceivables();
   }
 
   Future<void> deleteInvoicePayment(InvoicePayment p) async {
     await _commit([WriteOp.delete(Coll.invoicePayments, p.id)]);
     await _syncInvoiceItems(p.cardId, YearMonth.parse(p.invoiceKey));
+    await _refreshReceivables();
   }
 
   /// O status das compras acompanha a fatura: quitada, todas ficam
@@ -1902,9 +1928,23 @@ class FinanceController extends ChangeNotifier {
   Future<void> toggleFavorite(String id) {
     final current = data.settings.favorites;
     final next = current.contains(id)
-        ? [for (final f in current) if (f != id) f]
+        ? [
+            for (final f in current)
+              if (f != id) f,
+          ]
         : [...current, id];
     final s = data.settings.copyWith(favorites: next);
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
+  /// Salva a seção "Atalhos" do menu (nulo = padrão), na hora.
+  Future<void> saveShortcuts(List<String>? ids) {
+    final s = data.settings.copyWith(
+      shortcuts: ids,
+      resetShortcuts: ids == null,
+    );
     data = data.copyWith(settings: s);
     notifyListeners();
     return repo.saveSettings(s);
@@ -3553,13 +3593,16 @@ class FinanceController extends ChangeNotifier {
     final ops = <WriteOp>[];
     final (puts, deletes) = SharedBudgetSync.diff(
       existing: data.transactions,
-      desired: SharedBudgetSync.desired(
-        state: state,
-        categories: data.categories,
-        accountId: account.id,
-        mode: mode,
-        partOnly: _onSharedCard(data),
-      ),
+      desired: [
+        ...SharedBudgetSync.desired(
+          state: state,
+          categories: data.categories,
+          accountId: account.id,
+          mode: mode,
+          partOnly: _onSharedCard(data),
+        ),
+        ...SharedBudgetSync.receivableLines(invoiceReceivables, account.id),
+      ],
       mode: mode,
     );
     if (puts.isEmpty && deletes.isEmpty) {
@@ -3573,6 +3616,28 @@ class FinanceController extends ChangeNotifier {
     await _commit(ops);
     await reconcileGroupCards(state);
     return true;
+  }
+
+  /// O que cada pessoa ainda me deve nas faturas que eu já paguei, quando
+  /// a despesa conta só pela minha parte.
+  List<InvoiceReceivable> get invoiceReceivables {
+    final s = _lastShared;
+    if (s == null) return const [];
+    final onCard = _onSharedCard(data);
+    if (sharedBudgetMode != SharedBudgetMode.mine && onCard == null) {
+      return const [];
+    }
+    return SharedBudgetSync.invoiceReceivables(
+      state: s,
+      engine: engine,
+      where: sharedBudgetMode == SharedBudgetMode.mine ? null : onCard,
+    );
+  }
+
+  /// Pagar ou reabrir uma fatura cria ou tira o "a receber" dos outros.
+  Future<void> _refreshReceivables() async {
+    final s = _lastShared;
+    if (s != null) await applyShared(s);
   }
 
   /// Liga (ou desliga) os itens do banco do cartão do grupo às compras que

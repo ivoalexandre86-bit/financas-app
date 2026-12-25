@@ -461,10 +461,12 @@ function createApp({
 
   /// Todos os documentos do usuário (os excluídos não voltam).
   app.get('/docs', authed, wrap(async (req, res) => {
+    // Dono e escopo resolvidos uma vez só (e não a cada documento).
     const { rows } = await pool.query(
       `select coll, id, data from app_docs
-       where user_id = data_owner($1) and not deleted
-         and doc_visible($1, coll, id, data) order by coll, id`,
+       where user_id = (select data_owner($1)) and not deleted
+         and ((select member_scope($1)) is null
+              or doc_visible($1, coll, id, data)) order by coll, id`,
       [req.user.id],
     );
     res.json({ docs: rows });

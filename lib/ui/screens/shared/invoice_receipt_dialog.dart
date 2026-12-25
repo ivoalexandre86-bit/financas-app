@@ -11,7 +11,8 @@ import '../../widgets/common.dart';
 
 /// Depois de pagar a fatura de um cartão com compras compartilhadas:
 /// pergunta quem já me pagou a parte dele e dá baixa no valor a receber
-/// (um pagamento em cada compra da fatura).
+/// (um pagamento em cada compra da fatura). Quem ainda não pagou fica nas
+/// receitas a receber do orçamento.
 Future<void> offerInvoiceReceipt(
   BuildContext context,
   Invoice inv, {
@@ -30,8 +31,14 @@ Future<void> offerInvoiceReceipt(
     context: context,
     builder: (_) => _ReceiptDialog(sc: sc!, inv: inv, owed: owed, date: when),
   );
-  if (items == null || items.isEmpty || !context.mounted) return;
-  final total = items.fold(0, (a, i) => a + i.$3);
+  if (!context.mounted) return;
+  final all = owed.values.expand((l) => l).fold(0, (a, i) => a + i.$2);
+  final total = (items ?? const []).fold(0, (a, i) => a + i.$3);
+  final open = Money(all - total);
+  if (items == null || items.isEmpty) {
+    showMessage(context, '${open.format()} em receitas a receber');
+    return;
+  }
   await runAction(
     context,
     () => sc!.receiveMany(
@@ -39,7 +46,9 @@ Future<void> offerInvoiceReceipt(
       date: when,
       note: 'Fatura ${inv.card.name} – ${inv.label}',
     ),
-    success: 'Baixa de ${Money(total).format()} no valor a receber',
+    success:
+        'Baixa de ${Money(total).format()} no valor a receber'
+        '${open.isPositive ? ' · ${open.format()} ainda a receber' : ''}',
   );
 }
 
@@ -76,7 +85,7 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
     final total = picked.fold(0, (a, u) => a + _sum(u));
     return AlertDialog(
       key: const ValueKey('invoice-receipt-dialog'),
-      title: const Text('E a parte dos outros?'),
+      title: const Text('Os outros já pagaram a parte deles?'),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -85,8 +94,8 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
           children: [
             Text(
               'A ${widget.inv.title} tem compras divididas no grupo. '
-              'Marque quem já te pagou para dar baixa no valor a receber '
-              '(em ${Dates.format(widget.date)}).',
+              'Deixe marcado quem já te pagou '
+              '(baixa em ${Dates.format(widget.date)}).',
               style: context.text.bodyMedium,
             ),
             const SizedBox(height: 8),
@@ -110,8 +119,8 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
               ),
             const SizedBox(height: 4),
             Text(
-              'Quem ficar desmarcado continua em "A receber" '
-              '(Outras despesas › Compartilhadas).',
+              'Quem ainda não pagou entra nas receitas a receber do '
+              'orçamento, para você dar baixa depois.',
               style: context.text.bodySmall?.copyWith(
                 color: context.fin.subtle,
               ),
@@ -123,7 +132,7 @@ class _ReceiptDialogState extends State<_ReceiptDialog> {
         TextButton(
           key: const ValueKey('invoice-receipt-skip'),
           onPressed: () => Navigator.pop(context),
-          child: const Text('Agora não'),
+          child: const Text('Ainda não pagaram'),
         ),
         FilledButton(
           key: const ValueKey('invoice-receipt-confirm'),
