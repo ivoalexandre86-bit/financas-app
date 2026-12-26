@@ -174,6 +174,9 @@ o que cada pessoa deve, com baixa total ou parcial.
 
 - Senhas com PBKDF2-HMAC-SHA256 + salt aleatório, comparação em tempo
   constante; sessão por token aleatório com expiração.
+- Recuperação de senha por código no e-mail (`backend/api/password_reset.js`):
+  vale 30 minutos e uma vez só, com limite de tentativas, e encerra as outras
+  sessões. Depende de `EMAIL_TRANSPORT` configurado no Render.
 - Banco local separado por usuário; no PostgreSQL, chaves estrangeiras
   compostas `(id, user_id)` e Row Level Security impedem acesso cruzado
   (testado: um usuário não enxerga nem referencia contas de outro).
