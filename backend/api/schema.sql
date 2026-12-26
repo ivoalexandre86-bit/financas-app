@@ -730,3 +730,19 @@ create table if not exists app_clients (
   primary key (user_id, platform)
 );
 create index if not exists app_clients_seen_idx on app_clients (seen_at desc);
+
+-- Recuperação de senha ---------------------------------------------------------
+-- Versão das sessões: aumenta quando a senha é recuperada, e os acessos
+-- emitidos antes deixam de valer.
+alter table users add column if not exists session_version int not null default 0;
+
+-- Último código pedido por conta (só o HMAC) e o controle de abuso.
+create table if not exists password_resets (
+  user_id    uuid primary key references users (id) on delete cascade,
+  code_hash  text,
+  expires_at timestamptz not null,
+  attempts   int not null default 0,
+  sent_at    timestamptz not null default now(),
+  day_start  timestamptz not null default now(),
+  day_count  int not null default 1
+);

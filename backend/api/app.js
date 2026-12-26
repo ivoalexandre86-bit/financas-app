@@ -17,6 +17,7 @@ const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
 const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
+const { mountPasswordReset } = require('./password_reset');
 const { mountSuggestions } = require('./suggestions');
 const { mountAdminSupport } = require('./admin_support');
 const { createVersionWatch } = require('./version_watch');
@@ -159,7 +160,7 @@ function createApp({
     Promise.resolve(fn(req, res)).catch(next);
 
   const sign = (user) =>
-    jwt.sign({ sub: user.id }, jwtSecret, {
+    jwt.sign({ sub: user.id, sv: user.session_version ?? 0 }, jwtSecret, {
       algorithm: 'HS256',
       expiresIn: `${TOKEN_DAYS}d`,
     });
@@ -172,16 +173,19 @@ function createApp({
       const token = h.startsWith('Bearer ') ? h.slice(7) : null;
       const expired = new HttpError(401, 'Sessão expirada. Entre novamente.');
       if (!token) throw expired;
-      let sub;
+      let claims;
       try {
-        sub = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }).sub;
+        claims = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
       } catch {
         throw expired;
       }
       const { rows } = await pool.query('select * from users where id = $1', [
-        sub,
+        claims.sub,
       ]);
       if (!rows.length) throw expired;
+      // Senha recuperada depois deste acesso: precisa entrar de novo.
+      // (Acessos antigos, sem `sv`, valem como versão 0.)
+      if ((claims.sv ?? 0) !== rows[0].session_version) throw expired;
       req.user = await attachAccount(pool, rows[0]);
       // Dispare e esqueça: registra a versão do app sem bloquear a resposta.
       versionWatch.record(
@@ -353,6 +357,15 @@ function createApp({
     const user = await attachAccount(pool, rows[0]);
     res.json({ token: sign(user), user: toUser(user) });
   }));
+
+  mountPasswordReset(app, {
+    pool, wrap, HttpError, jwtSecret, limit, normEmail, checkEmail, checkPassword,
+    transport: email?.transport,
+    startSession: async (row) => {
+      const user = await attachAccount(pool, row);
+      return { token: sign(user), user: toUser(user) };
+    },
+  });
 
   app.get('/me', authed, (req, res) => res.json({ user: toUser(req.user) }));
 

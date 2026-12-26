@@ -74,6 +74,24 @@ class AuthController extends ChangeNotifier {
     String phone = '',
   }) => _run(() => service.register(name, email, password, phone: phone));
 
+  /// Senha nova com o código do e-mail; se der certo, já entra na conta.
+  /// Só na nuvem ([CloudAuthService]).
+  Future<bool> recoverPassword(String email, String code, String password) =>
+      _run(
+        () => (service as CloudAuthService).recoverPassword(
+          email,
+          code,
+          password,
+        ),
+      );
+
+  /// Esquece o último erro (ao trocar de tela).
+  void clearError() {
+    if (error == null) return;
+    error = null;
+    notifyListeners();
+  }
+
   Future<bool> enterDemo() => _run(service.demoUser);
 
   bool get isAdmin => user?.isAdmin ?? false;

@@ -8,6 +8,7 @@ import '../../../state/auth_controller.dart';
 import '../../nav.dart';
 import '../../branding.dart';
 import '../../theme.dart';
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -127,7 +128,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: TextStyle(color: context.colors.error),
                       ),
                     ],
-                    const SizedBox(height: 20),
+                    if (auth.service is CloudAuthService)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          key: const ValueKey('forgot-password'),
+                          onPressed: auth.busy ? null : () => _forgot(auth),
+                          child: const Text('Esqueci minha senha'),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
                     FilledButton(
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(52),
@@ -194,6 +204,12 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _forgot(AuthController auth) async {
+    auth.clearError();
+    await push(context, ForgotPasswordScreen(email: email.text.trim()));
+    if (mounted) auth.clearError();
   }
 
   void _submit(AuthController auth) {
