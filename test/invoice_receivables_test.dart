@@ -5,6 +5,7 @@ import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/domain/models/shared.dart';
 import 'package:financas_app/state/finance_controller.dart';
 import 'package:financas_app/state/shared_controller.dart';
+import 'package:financas_app/ui/screens/projection/drilldown_screen.dart';
 import 'package:financas_app/ui/screens/projection/projection_screen.dart';
 import 'package:financas_app/ui/screens/shared/invoice_receipt_dialog.dart';
 import 'package:financas_app/ui/screens/simulations/other_receivables.dart';
@@ -47,6 +48,17 @@ class _Api extends FakeSharedApi {
                   date: date,
                 ),
               ]),
+    ]);
+  }
+
+  @override
+  Future<void> deletePayment(String id) async {
+    current = _state([
+      for (final e in current.groups.single.expenses)
+        _exp(e.id, e.total, [
+          for (final p in e.payments)
+            if (p.id != id) p,
+        ]),
     ]);
   }
 }
@@ -288,4 +300,95 @@ void main() {
     await tester.pumpAndSettle();
     sc.dispose();
   });
+
+  for (final (name, width) in [('computador', 1400.0), ('celular', 600.0)]) {
+    testWidgets('reembolso por cartão: marca pago e volta na tela ($name)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late FinanceController fc;
+      late SharedController sc;
+      await tester.runAsync(() async {
+        (fc, sc) = await setup();
+        await fc.saveTransaction(
+          FinTransaction(
+            id: 'sal',
+            type: TransactionType.income,
+            amount: const Money(2000),
+            description: 'Salário',
+            date: Dates.today(),
+            accountId: 'acc',
+          ),
+        );
+        await pay(fc);
+      });
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: fc),
+            ChangeNotifierProvider<SharedController>.value(value: sc),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: DrilldownScreen(month: month, row: DrillRow.income),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> settle() async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final account = find.byKey(const ValueKey('drill-group-row-a:acc'));
+      final card = find.byKey(const ValueKey('drill-group-row-r:card'));
+      final status = find.byKey(const ValueKey('drill-refund-card'));
+      Finder inCard(String t) =>
+          find.descendant(of: card, matching: find.text(t));
+      final total = find.text('Total de receitas (sem reembolsos) · 1 itens');
+
+      // Abaixo da conta, mesmo valendo mais, e fora do total.
+      expect(
+        tester.getTopLeft(card).dy,
+        greaterThan(tester.getTopLeft(account).dy),
+      );
+      expect(inCard('Pendente'), findsOneWidget);
+      expect(inCard(const Money(9000).format()), findsOneWidget);
+      expect(total, findsOneWidget);
+
+      await tester.tap(status);
+      await settle();
+      expect(inCard('Pago'), findsOneWidget);
+      expect(inCard(const Money(9000).format()), findsOneWidget);
+      expect(lines(fc), isEmpty);
+      expect(fc.engine.currentBalance.cents, -4000);
+      expect(
+        fc.engine.monthTotals(ProjectionFilter.none, month).income.cents,
+        2000,
+      );
+      expect(total, findsOneWidget);
+
+      // Voltar pede confirmação.
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(inCard('Pago'), findsOneWidget);
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Voltar para pendente'));
+      await settle();
+      expect(inCard('Pendente'), findsOneWidget);
+      expect(lines(fc).single.amount.cents, 9000);
+      expect(fc.engine.currentBalance.cents, -13000);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      sc.dispose();
+    });
+  }
 }

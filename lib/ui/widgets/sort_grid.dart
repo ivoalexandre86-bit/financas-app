@@ -132,6 +132,9 @@ class SortGrid<T> extends StatefulWidget {
 
   /// Critério de desempate da ordenação.
   final int Function(T a, T b) tieBreak;
+
+  /// Linhas que ficam sempre depois das outras, em qualquer ordenação.
+  final bool Function(T row)? pinLast;
   final String initialSort;
   final bool initialAscending;
   final double compactBelow;
@@ -160,6 +163,7 @@ class SortGrid<T> extends StatefulWidget {
     required this.initialSort,
     this.initialAscending = true,
     this.dimmed,
+    this.pinLast,
     this.compactBelow = 760,
     this.noun = ('registro', 'registros'),
     this.toolbar = true,
@@ -257,7 +261,9 @@ class _SortGridState<T> extends State<SortGrid<T>> {
   List<T> _sorted(List<T> rows) {
     final col = widget.columns.where((c) => c.id == sort).firstOrNull;
     final cmp = col?.compare;
+    final last = widget.pinLast;
     return [...rows]..sort((a, b) {
+      if (last != null && last(a) != last(b)) return last(a) ? 1 : -1;
       if (cmp != null) {
         final c = cmp(a, b);
         if (c != 0) return ascending ? c : -c;

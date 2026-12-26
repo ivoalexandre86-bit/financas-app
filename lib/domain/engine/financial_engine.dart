@@ -548,6 +548,15 @@ class FinancialEngine {
   bool isOthersReceivable(FinTransaction t) =>
       t.id.startsWith(othersReceivablePrefix) && budgetShareOf(t) != null;
 
+  /// Ids dos lançamentos gravados que passam pelo [filter].
+  Set<String> matchingIds(ProjectionFilter filter) {
+    final match = _matcher(filter);
+    return {
+      for (final t in data.transactions)
+        if (match(t)) t.id,
+    };
+  }
+
   /// O que falta receber dos outros, por mês, respeitando o [filter].
   Map<YearMonth, Money> othersReceivable([
     ProjectionFilter filter = ProjectionFilter.none,

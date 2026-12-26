@@ -3620,7 +3620,13 @@ class FinanceController extends ChangeNotifier {
 
   /// O que cada pessoa ainda me deve nas faturas que eu já paguei, quando
   /// a despesa conta só pela minha parte.
-  List<InvoiceReceivable> get invoiceReceivables {
+  List<InvoiceReceivable> get invoiceReceivables => _invoiceReceivables();
+
+  /// Como [invoiceReceivables], incluindo o que já foi todo recebido.
+  List<InvoiceReceivable> get invoiceReimbursements =>
+      _invoiceReceivables(settled: true);
+
+  List<InvoiceReceivable> _invoiceReceivables({bool settled = false}) {
     final s = _lastShared;
     if (s == null) return const [];
     final onCard = _onSharedCard(data);
@@ -3631,6 +3637,7 @@ class FinanceController extends ChangeNotifier {
       state: s,
       engine: engine,
       where: sharedBudgetMode == SharedBudgetMode.mine ? null : onCard,
+      settled: settled,
     );
   }
 

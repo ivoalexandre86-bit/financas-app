@@ -4,9 +4,10 @@ import 'package:provider/provider.dart';
 import '../../../core/dates.dart';
 import '../../../core/money.dart';
 import '../../../domain/engine/financial_engine.dart';
+import '../../../domain/engine/shared_engine.dart' show InvoiceReceivable;
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
-import '../../../domain/models/shared.dart' show SharedExpense;
+import '../../../domain/models/shared.dart' show SharePayment, SharedExpense;
 import '../../nav.dart';
 import '../shared/invoice_split.dart' show InvoiceSplitCell, sharedOfPurchase;
 import '../shared/shared_widgets.dart' show watchShared;
@@ -17,7 +18,9 @@ import '../../widgets/common.dart';
 import '../../widgets/entry_origin.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
+import '../cards/invoice_details_screen.dart';
 import '../simulations/other_receivables.dart';
+import '../simulations/other_shared.dart' show sharedControllerOf;
 import '../transactions/transaction_details_screen.dart';
 import 'month_closing_ui.dart';
 import '../transactions/transactions_screen.dart'
@@ -41,6 +44,9 @@ class _Group {
   final Color color;
   final Money sum;
   final int count;
+
+  /// Reembolso de um cartão: linha à parte, fora do total de receitas.
+  final _Reimbursement? refund;
   const _Group({
     required this.key,
     required this.label,
@@ -49,7 +55,25 @@ class _Group {
     required this.color,
     required this.sum,
     required this.count,
+    this.refund,
   });
+}
+
+/// O que os outros devem (ou já pagaram) nas faturas de um cartão que eu
+/// paguei no mês.
+class _Reimbursement {
+  final List<InvoiceReceivable> lines;
+  final List<(SharedExpense, String, int)> open;
+  final List<SharePayment> received;
+  const _Reimbursement(this.lines, this.open, this.received);
+
+  int get openCents => open.fold(0, (a, i) => a + i.$3);
+  int get receivedCents => received.fold(0, (a, p) => a + p.amount);
+  bool get paid => open.isEmpty;
+
+  /// Pendente mostra o que falta; pago, o que entrou.
+  Money get value => Money(paid ? receivedCents : openCents);
+  String get people => {for (final l in lines) l.userName}.join(', ');
 }
 
 /// Detalhamento de um valor da matriz.
@@ -92,6 +116,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
   GridColumnsConfig? _draftColumns;
   GridLayout? _lastLayout;
   final _hScroll = ScrollController();
+
+  /// Cartões com a troca de status em andamento.
+  final _saving = <String>{};
 
   @override
   void dispose() {
@@ -305,7 +332,11 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       );
     }
 
-    final groups = _groups(e, events);
+    final groups = [
+      ..._groups(e, events),
+      if (widget.row == DrillRow.income && !_byCategory && source == null)
+        ..._refunds(fc, e),
+    ];
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ListView(
@@ -356,7 +387,7 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
               ],
             ),
           ),
-          if (events.isEmpty)
+          if (groups.isEmpty)
             empty
           else
             Padding(
@@ -413,6 +444,162 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
     ];
   }
 
+  /// Uma linha por cartão com o reembolso dos outros no mês, seguindo o
+  /// mesmo filtro da tela.
+  List<_Group> _refunds(FinanceController fc, FinancialEngine e) {
+    final ids = e.matchingIds(widget.filter);
+    final byCard = <String, List<InvoiceReceivable>>{};
+    for (final r in fc.invoiceReimbursements) {
+      if (YearMonth.of(r.date) != widget.month) continue;
+      (byCard[r.invoice.card.id] ??= []).add(r);
+    }
+    final out = <_Group>[];
+    for (final lines in byCard.values) {
+      final refund = _Reimbursement(
+        lines,
+        [
+          for (final r in lines)
+            if (ids.contains(r.id))
+              for (final (x, v) in r.items) (x, r.userId, v),
+        ],
+        [
+          for (final r in lines)
+            for (final p in r.received)
+              if (ids.contains('sh_rp_${p.id}')) p,
+        ],
+      );
+      if (refund.open.isEmpty && refund.received.isEmpty) continue;
+      final card = lines.first.invoice.card;
+      out.add(
+        _Group(
+          key: 'r:${card.id}',
+          label: card.name,
+          kind: 'Reembolso',
+          icon: Icons.credit_card,
+          color: Color(card.color),
+          sum: refund.value,
+          count: refund.paid ? refund.received.length : refund.open.length,
+          refund: refund,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Troca o status do reembolso do cartão: pendente → dá baixa em tudo o
+  /// que falta (hoje); pago → desfaz os pagamentos, depois de confirmar.
+  Future<void> _toggleRefund(_Group g) async {
+    final refund = g.refund!;
+    final sc = sharedControllerOf(context, listen: false);
+    if (sc == null) {
+      showMessage(context, 'Compartilhadas indisponíveis.', error: true);
+      return;
+    }
+    // Pagamento que veio de um acerto só se desfaz no próprio acerto.
+    final undo = [
+      for (final p in refund.received)
+        if (p.settlementId == null) p,
+    ];
+    if (refund.paid) {
+      if (undo.isEmpty) {
+        showMessage(
+          context,
+          'Este reembolso veio de um acerto do grupo. Desfaça o acerto para '
+          'voltar a pendente.',
+          error: true,
+        );
+        return;
+      }
+      final value = Money(undo.fold(0, (a, p) => a + p.amount));
+      final ok = await confirmDialog(
+        context,
+        title: 'Voltar para pendente?',
+        message:
+            '${value.format()} recebidos de ${refund.people} (${g.label}) '
+            'saem do saldo da conta e voltam a ficar a receber.'
+            '${undo.length < refund.received.length ? ' O que veio de um acerto do grupo continua pago.' : ''}',
+        confirm: 'Voltar para pendente',
+      );
+      if (!ok || !mounted) return;
+    }
+    if (!_saving.add(g.key)) return;
+    setState(() {});
+    final ok = await runAction(
+      context,
+      () => refund.paid
+          ? sc.deletePayments(undo)
+          : sc.receiveMany(
+              refund.open,
+              date: Dates.today(),
+              note: 'Reembolso ${g.label}',
+            ),
+      success: refund.paid
+          ? '${g.label}: reembolso pendente'
+          : '${g.label}: ${refund.value.format()} marcado como pago',
+    );
+    // Falhou no meio: mostra o que de fato ficou gravado.
+    if (!ok) await sc.refresh();
+    if (mounted) setState(() => _saving.remove(g.key));
+  }
+
+  Widget _refundStatus(BuildContext context, _Group g) {
+    final paid = g.refund!.paid;
+    final color = paid ? context.fin.income : context.fin.warning;
+    final busy = _saving.contains(g.key);
+    return Tooltip(
+      message: paid
+          ? 'Recebido de ${g.refund!.people}. Toque para voltar a pendente'
+          : 'A receber de ${g.refund!.people}. Toque para marcar como pago',
+      child: InkWell(
+        key: ValueKey('drill-refund-${g.key.substring(2)}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: busy ? null : () => _toggleRefund(g),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy)
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Icon(
+                  paid ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 18,
+                  color: color,
+                ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  paid ? 'Pago' : 'Pendente',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodySmall?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openRefund(_Group g) {
+    final refund = g.refund!;
+    final inv = refund.lines.first.invoice;
+    push(
+      context,
+      refund.paid
+          ? InvoiceDetailsScreen(cardId: inv.card.id, month: inv.month)
+          : ReceivablesScreen.of(refund.lines),
+    );
+  }
+
   void _openGroup(_Group g) => push(
     context,
     DrilldownScreen(
@@ -431,7 +618,14 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
     String pct(_Group g) => '${(share(g) * 100).toStringAsFixed(0)}%';
     int text(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
     final colorize = widget.row == DrillRow.net;
-    final count = groups.fold<int>(0, (s, g) => s + g.count);
+    // Reembolsos ficam à parte: não entram no total nem na contagem.
+    final hasRefunds = groups.any((g) => g.refund != null);
+    final count = groups
+        .where((g) => g.refund == null)
+        .fold<int>(0, (s, g) => s + g.count);
+    final footer = hasRefunds
+        ? 'Total de receitas (sem reembolsos) · $count itens'
+        : 'Total · $count itens';
     final bold = context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w700);
     final tab = context.text.bodySmall?.copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -460,7 +654,8 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       rows: groups,
       rowId: (g) => g.key,
       accent: (context, g) => g.color,
-      onOpen: _openGroup,
+      onOpen: (g) => g.refund == null ? _openGroup(g) : _openRefund(g),
+      pinLast: (g) => g.refund != null,
       initialSort: 'value',
       initialAscending: false,
       compactBelow: 640,
@@ -483,16 +678,31 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(child: bar(g)),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${pct(g)} · ${g.count} itens',
-                      style: context.text.labelSmall,
-                    ),
-                  ],
-                ),
+                if (g.refund != null)
+                  Row(
+                    children: [
+                      Flexible(flex: 2, child: _refundStatus(context, g)),
+                      Flexible(
+                        child: Text(
+                          'Reembolso',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.labelSmall,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(child: bar(g)),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${pct(g)} · ${g.count} itens',
+                        style: context.text.labelSmall,
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -501,7 +711,7 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
         ],
       ),
       footerLabel: (context, rows) =>
-          Text('Total · $count itens', style: gridFooterLabelStyle(context)),
+          Text(footer, style: gridFooterLabelStyle(context)),
       compactFooter: (context, rows) =>
           MoneyText(total, colorize: colorize, style: bold),
       columns: [
@@ -543,6 +753,26 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
             cell: (context, g) =>
                 GridCell(child: Text(g.kind, style: context.text.bodySmall)),
           ),
+        if (hasRefunds)
+          SortCol(
+            id: 'status',
+            label: 'Status',
+            width: 130,
+            locked: true,
+            text: (a) => switch (a.refund?.paid) {
+              null => '—',
+              true => 'Pago',
+              false => 'Pendente',
+            },
+            compare: (a, b) =>
+                (a.refund?.paid == true ? 1 : 0) -
+                (b.refund?.paid == true ? 1 : 0),
+            cell: (context, g) => GridCell(
+              child: g.refund == null
+                  ? Text('—', style: context.text.bodySmall)
+                  : _refundStatus(context, g),
+            ),
+          ),
         SortCol(
           id: 'count',
           label: 'Itens',
@@ -560,18 +790,31 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
           minWidth: 120,
           flexible: true,
           compare: (a, b) => share(a).compareTo(share(b)),
-          cell: (context, g) => GridCell(
-            child: Row(
-              children: [
-                Expanded(child: bar(g)),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 36,
-                  child: Text(pct(g), textAlign: TextAlign.right, style: tab),
+          cell: (context, g) => g.refund != null
+              ? GridCell(
+                  child: Text(
+                    'fora do total',
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.fin.subtle,
+                    ),
+                  ),
+                )
+              : GridCell(
+                  child: Row(
+                    children: [
+                      Expanded(child: bar(g)),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 36,
+                        child: Text(
+                          pct(g),
+                          textAlign: TextAlign.right,
+                          style: tab,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
         ),
         SortCol(
           id: 'value',
