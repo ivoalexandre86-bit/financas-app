@@ -5,6 +5,7 @@ import '../../core/legal_links.dart';
 import '../../data/cloud/ai_api.dart';
 import 'coach_tour.dart';
 import 'help_catalog.dart';
+import 'welcome_tour.dart';
 
 /// Tela atual -> tópico de ajuda sugerido primeiro no assistente.
 const Map<String, String> _screenTopic = {
@@ -375,6 +376,15 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            if (t.opensWelcome)
+              FilledButton.icon(
+                icon: const Icon(Icons.play_arrow, size: 18),
+                label: const Text('Ver apresentação'),
+                onPressed: () {
+                  Navigator.of(context).pop(); // fecha o assistente
+                  showWelcomeTour(widget.hostContext);
+                },
+              ),
             if (t.hasTour)
               FilledButton.icon(
                 icon: const Icon(Icons.play_arrow, size: 18),

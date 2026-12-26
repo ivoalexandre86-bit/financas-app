@@ -25,6 +25,7 @@ void main() {
       expect(bestHelpTopic('pagar a fatura do cartão')?.id, 'fatura');
       expect(bestHelpTopic('exportar relatório em pdf')?.id, 'relatorio');
       expect(bestHelpTopic('esconder os valores')?.id, 'ocultar');
+      expect(bestHelpTopic('ver a apresentação de novo')?.id, 'apresentacao');
     });
 
     test('pergunta sem relação não casa com nada', () {
@@ -77,7 +78,7 @@ void main() {
           builder: (ctx) => Scaffold(
             body: Center(
               child: ElevatedButton(
-                onPressed: () => showWelcomeTour(ctx, markSeen: false),
+                onPressed: () => showWelcomeTour(ctx),
                 child: const Text('abrir'),
               ),
             ),

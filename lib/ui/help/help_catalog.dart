@@ -39,6 +39,9 @@ class HelpTopic {
   });
 
   bool get hasTour => tour.isNotEmpty;
+
+  /// Reabre a apresentação do app (o tour de boas-vindas).
+  bool get opensWelcome => id == 'apresentacao';
 }
 
 /// Minúsculas e sem acentos, para casar ignorando acentuação.
@@ -921,6 +924,19 @@ const List<HelpTopic> helpTopics = [
     ],
     related: ['ocultar', 'compartilhar'],
   ),
+  HelpTopic(
+    id: 'apresentacao',
+    title: 'Apresentação inicial',
+    keywords: ['apresentacao', 'tutorial', 'introducao'],
+    intro: 'A mesma apresentação da primeira vez que você entrou no app.',
+    steps: [
+      HelpStep(
+        Icons.waving_hand_outlined,
+        'Toque em "Ver apresentação" para passar pelas telas de novo.',
+      ),
+    ],
+    related: ['lancamento'],
+  ),
 ];
 
 /// Sugestões iniciais mostradas no assistente (as mais procuradas).
@@ -931,6 +947,7 @@ const List<String> helpDefaultSuggestions = [
   'orcamento',
   'whatsapp',
   'ocultar',
+  'apresentacao',
 ];
 
 HelpTopic? helpTopicById(String id) {

@@ -129,8 +129,12 @@ void main() {
     await play(tester);
   }
 
+  // A apresentação inicial abre o tour de boas-vindas, sem cursor (ver
+  // welcome_tour_test.dart).
+  final howTo = helpTopics.where((t) => !t.opensWelcome);
+
   test('todo tópico tem passos detalhados, exemplo e "Mostrar na tela"', () {
-    for (final t in helpTopics) {
+    for (final t in howTo) {
       expect(t.hasTour, isTrue, reason: t.id);
       expect(t.example, isNotNull, reason: t.id);
       expect(t.steps.length, greaterThanOrEqualTo(4), reason: t.id);
@@ -157,7 +161,7 @@ void main() {
     ('computador', Size(1400, 900)),
     ('celular', Size(390, 800)),
   ]) {
-    for (final topic in helpTopics) {
+    for (final topic in howTo) {
       testWidgets('$name: cursor acha os alvos de "${topic.title}"', (
         tester,
       ) async {
