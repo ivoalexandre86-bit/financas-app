@@ -1539,6 +1539,10 @@ class AppSettings {
   /// (id do lançamento, ou `rule:<id>`): não voltam a ser compartilhadas.
   final List<String> sharedAutoSkip;
 
+  /// Usuários (ids) que já viram a apresentação do app. Por pessoa, porque
+  /// quem divide a conta usa as mesmas configurações.
+  final List<String> welcomeSeenBy;
+
   /// Anotações da calculadora (JSON de `CalcNote`), deste usuário.
   final List<Object?>? calculatorNotes;
 
@@ -1577,6 +1581,7 @@ class AppSettings {
     this.sharedGroupCardSince = const {},
     this.dependentShareCards = const {},
     this.sharedAutoSkip = const [],
+    this.welcomeSeenBy = const [],
     this.calculatorNotes,
     this.calculatorHistory,
   });
@@ -1621,6 +1626,7 @@ class AppSettings {
     Map<String, String>? sharedGroupCardSince,
     Map<String, List<String>>? dependentShareCards,
     List<String>? sharedAutoSkip,
+    List<String>? welcomeSeenBy,
     List<Object?>? calculatorNotes,
     List<Object?>? calculatorHistory,
   }) => AppSettings(
@@ -1660,6 +1666,7 @@ class AppSettings {
     sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
     dependentShareCards: dependentShareCards ?? this.dependentShareCards,
     sharedAutoSkip: sharedAutoSkip ?? this.sharedAutoSkip,
+    welcomeSeenBy: welcomeSeenBy ?? this.welcomeSeenBy,
     calculatorNotes: calculatorNotes ?? this.calculatorNotes,
     calculatorHistory: calculatorHistory ?? this.calculatorHistory,
   );
@@ -1700,6 +1707,7 @@ class AppSettings {
     if (dependentShareCards.isNotEmpty)
       'dependentShareCards': dependentShareCards,
     if (sharedAutoSkip.isNotEmpty) 'sharedAutoSkip': sharedAutoSkip,
+    if (welcomeSeenBy.isNotEmpty) 'welcomeSeenBy': welcomeSeenBy,
     if (calculatorNotes?.isNotEmpty ?? false)
       'calculatorNotes': calculatorNotes,
     if (calculatorHistory?.isNotEmpty ?? false)
@@ -1796,6 +1804,12 @@ class AppSettings {
     sharedAutoSkip: j['sharedAutoSkip'] is List
         ? [
             for (final x in j['sharedAutoSkip'] as List)
+              if (x is String) x,
+          ]
+        : const [],
+    welcomeSeenBy: j['welcomeSeenBy'] is List
+        ? [
+            for (final x in j['welcomeSeenBy'] as List)
               if (x is String) x,
           ]
         : const [],

@@ -1923,6 +1923,18 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
+  /// Guarda na conta que [userId] já viu a apresentação do app, para ela não
+  /// voltar em outro aparelho ou navegador.
+  Future<void> markWelcomeSeen(String userId) async {
+    if (data.settings.welcomeSeenBy.contains(userId)) return;
+    final s = data.settings.copyWith(
+      welcomeSeenBy: [...data.settings.welcomeSeenBy, userId],
+    );
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
   /// Marca ou desmarca uma tela como favorita (id de destino do menu).
   /// Favoritos aparecem no topo do menu. Atualiza na hora.
   Future<void> toggleFavorite(String id) {

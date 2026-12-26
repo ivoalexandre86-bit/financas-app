@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../state/auth_controller.dart';
+import '../../state/finance_controller.dart';
 import 'help_content.dart';
 
 const _tourSeenKey = 'welcome_tour_seen_v1';
@@ -27,42 +30,66 @@ Future<void> markTourSeen() async {
   }
 }
 
-/// Mostra o tour de boas-vindas. Ao fechar (concluir ou pular), marca como
-/// visto, a menos que [markSeen] seja false (replay a partir de "Como fazer?").
-Future<void> showWelcomeTour(BuildContext context, {bool markSeen = true}) async {
-  await showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => const _WelcomeTourDialog(),
-  );
-  if (markSeen) await markTourSeen();
-}
+/// Mostra o tour de boas-vindas (na primeira vez ou a pedido, pelo "Como
+/// fazer?").
+Future<void> showWelcomeTour(BuildContext context) => showDialog<void>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => const _WelcomeTourDialog(),
+);
 
-/// Envolve o app e, só na web e só na primeira vez, mostra o tour depois do
-/// primeiro quadro. Em outras plataformas e nos testes fica inerte; o tour
-/// continua disponível pelo botão "Como fazer?".
+/// Envolve o app e, só na web e só na primeira vez de cada pessoa, mostra o
+/// tour. Quem já viu fica guardado no aparelho e na conta
+/// ([AppSettings.welcomeSeenBy]); por isso espera a sincronização antes de
+/// decidir. Em outras plataformas fica inerte; o tour continua disponível
+/// pelo botão "Como fazer?".
 class WelcomeTourGate extends StatefulWidget {
   final Widget child;
-  const WelcomeTourGate({super.key, required this.child});
+
+  /// Liga o tour automático (testes ligam fora da web).
+  final bool enabled;
+  const WelcomeTourGate({
+    super.key,
+    required this.child,
+    this.enabled = kIsWeb,
+  });
 
   @override
   State<WelcomeTourGate> createState() => _WelcomeTourGateState();
 }
 
 class _WelcomeTourGateState extends State<WelcomeTourGate> {
-  bool _checked = false;
+  FinanceController? _finance;
 
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (_checked || !mounted) return;
-      _checked = true;
-      if (await tourSeen()) return;
-      if (!mounted) return;
-      await showWelcomeTour(context);
-    });
+    if (!widget.enabled) return;
+    _finance = context.read<FinanceController>()..addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _finance?.removeListener(_check);
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final fc = _finance;
+    if (fc == null || !mounted || fc.loading || !fc.cloudSynced) return;
+    // Decide uma vez só.
+    fc.removeListener(_check);
+    _finance = null;
+    final userId = context.read<AuthController>().user?.id;
+    final seen =
+        fc.data.settings.welcomeSeenBy.contains(userId) || await tourSeen();
+    // Marca já ao mostrar: fechar a página no meio não faz voltar.
+    await markTourSeen();
+    if (!mounted) return;
+    if (userId != null) await fc.markWelcomeSeen(userId);
+    if (seen || !mounted) return;
+    await showWelcomeTour(context);
   }
 
   @override
@@ -121,7 +148,11 @@ class _WelcomeTourDialogState extends State<_WelcomeTourDialog> {
                         CircleAvatar(
                           radius: 40,
                           backgroundColor: c.primaryContainer,
-                          child: Icon(p.icon, size: 40, color: c.onPrimaryContainer),
+                          child: Icon(
+                            p.icon,
+                            size: 40,
+                            color: c.onPrimaryContainer,
+                          ),
                         ),
                         const SizedBox(height: 24),
                         Text(
