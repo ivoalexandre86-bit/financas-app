@@ -759,6 +759,20 @@ class FinancialEngine {
     return out;
   }
 
+  /// Valor cheio das faturas reconhecidas em [month], por cartão: inclui a
+  /// parte dos outros nas compras compartilhadas, que o orçamento não conta.
+  /// Fatura paga em partes: só a parte que cai no mês.
+  Map<String, Money> invoiceTotalsIn(YearMonth month) {
+    final out = <String, Money>{};
+    for (final (:invoice, :slice) in invoiceSlicesIn(month, month)) {
+      // Mesma regra de [recognizedEvents] para cartão inativo.
+      if (!invoice.card.active && !slice.settled) continue;
+      final id = invoice.card.id;
+      out[id] = (out[id] ?? Money.zero) + slice.amount;
+    }
+    return out;
+  }
+
   /// Lançamento já realizado: concluído, ou compra no cartão cuja fatura já
   /// fechou (parcelas faturadas contam como gasto efetivo).
   bool isRealized(FinTransaction tx) {

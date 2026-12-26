@@ -43,6 +43,9 @@ class _Group {
   final Color color;
   final Money sum;
   final int count;
+
+  /// Valor cheio da fatura do cartão no mês; nulo em contas e categorias.
+  final Money? invoiceTotal;
   const _Group({
     required this.key,
     required this.label,
@@ -51,6 +54,7 @@ class _Group {
     required this.color,
     required this.sum,
     required this.count,
+    this.invoiceTotal,
   });
 }
 
@@ -410,6 +414,9 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       sums[k] = (sums[k] ?? Money.zero) + _value(x);
       counts[k] = (counts[k] ?? 0) + 1;
     }
+    final invoices = _byCategory || widget.row != DrillRow.expenses
+        ? const <String, Money>{}
+        : e.invoiceTotalsIn(widget.month);
     return [
       for (final k in sums.keys)
         if (_byCategory)
@@ -440,6 +447,7 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
               color: Color(color ?? 0xFF6B7280),
               sum: sums[k]!,
               count: counts[k]!,
+              invoiceTotal: isCard ? invoices[id] : null,
             );
           }(),
     ];
@@ -605,6 +613,34 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
             ),
           ),
         ),
+        // Fatura inteira do cartão: no compartilhado, "Valor" é só a parte
+        // do titular.
+        if (groups.any((g) => g.invoiceTotal != null))
+          SortCol(
+            id: 'invoice',
+            label: 'Total da fatura',
+            width: 150,
+            right: true,
+            compare: (a, b) => (a.invoiceTotal?.cents ?? 0).compareTo(
+              b.invoiceTotal?.cents ?? 0,
+            ),
+            cell: (context, g) => GridCell(
+              right: true,
+              child: switch (g.invoiceTotal) {
+                final t? => MoneyText(
+                  t,
+                  // Igual ao valor (nada dividido): apagado.
+                  color: t == g.sum ? context.fin.subtle : null,
+                  style: t == g.sum ? context.text.bodyMedium : bold,
+                ),
+                null => Text('—', style: tab),
+              },
+            ),
+            footer: (context, rows) => MoneyText(
+              rows.map((g) => g.invoiceTotal ?? Money.zero).sum(),
+              style: bold,
+            ),
+          ),
         SortCol(
           id: 'value',
           label: 'Valor',
