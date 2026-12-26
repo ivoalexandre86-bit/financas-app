@@ -179,6 +179,9 @@ function createApp({
       } catch {
         throw expired;
       }
+      // Links de uso único (ex.: confirmar e-mail) são assinados com o mesmo
+      // segredo, mas não dão acesso à conta.
+      if (claims.p) throw expired;
       const { rows } = await pool.query('select * from users where id = $1', [
         claims.sub,
       ]);
