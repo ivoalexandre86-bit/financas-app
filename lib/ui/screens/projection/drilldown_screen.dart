@@ -18,8 +18,10 @@ import '../../widgets/entry_origin.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../simulations/other_receivables.dart';
+import '../simulations/other_shared.dart' show sharedControllerOf;
 import '../transactions/transaction_details_screen.dart';
 import 'month_closing_ui.dart';
+import 'shared_receivables_section.dart';
 import '../transactions/transactions_screen.dart'
     show statusOptionColor, statusOptionLabel;
 
@@ -175,7 +177,14 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
       if (sharedOfPurchase(sc, x.tx) case (_, final se)) shared[se.id] = se;
     }
 
-    final owed = widget.row == DrillRow.income && !_isGrid
+    // Compartilhadas a receber, listadas por cartão abaixo das receitas.
+    final showOwed = widget.row == DrillRow.income && !_isGrid;
+    final owedSc = showOwed ? sharedControllerOf(context) : null;
+    final owedGroups = showOwed
+        ? SharedReceivableGroup.of(fc, owedSc, widget.month, widget.filter)
+        : const <SharedReceivableGroup>[];
+    // Sem as compartilhadas carregadas, fica só o total já gravado.
+    final owed = showOwed && owedGroups.isEmpty
         ? e.othersReceivable(widget.filter)[widget.month]
         : null;
     final summary = [
@@ -356,15 +365,38 @@ class _DrilldownScreenState extends State<DrilldownScreen> {
               ],
             ),
           ),
-          if (events.isEmpty)
-            empty
-          else
+          if (events.isEmpty) ...[
+            if (owedGroups.isEmpty) empty,
+          ] else
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _groupGrid(context, groups, total),
             ),
+          if (showOwed)
+            SharedReceivablesSection(
+              key: const ValueKey('drill-shared'),
+              groups: owedGroups,
+              inTotal: _alreadyInTotal(owedGroups, events),
+              sc: owedSc,
+              accountName: fc.sharedAccount?.name,
+            ),
         ],
       ),
+    );
+  }
+
+  /// Quanto de [groups] já entra como receita prevista ("sh_rr_…") nos
+  /// [events] do mês.
+  static Money _alreadyInTotal(
+    List<SharedReceivableGroup> groups,
+    List<RecognizedEvent> events,
+  ) {
+    final ids = {for (final x in events) x.tx.id};
+    return Money(
+      groups
+          .expand((g) => g.rows)
+          .where((r) => ids.contains('sh_rr_${r.shared!.id}_${r.userId}'))
+          .fold(0, (a, r) => a + r.open),
     );
   }
 

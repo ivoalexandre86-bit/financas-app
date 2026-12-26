@@ -786,6 +786,9 @@ class FinancialEngine {
     return out;
   }
 
+  /// [tx] passa no filtro [f]?
+  bool matches(ProjectionFilter f, FinTransaction tx) => _matcher(f)(tx);
+
   bool Function(FinTransaction) _matcher(ProjectionFilter f) {
     final cats = _expandCategories(f.categoryIds);
     return (tx) {
