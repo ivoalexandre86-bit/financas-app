@@ -176,31 +176,96 @@ const List<HelpTopic> helpTopics = [
     related: ['foto', 'whatsapp', 'fatura'],
   ),
   HelpTopic(
-    id: 'conta-cartao',
-    title: 'Como cadastro uma conta ou cartão?',
+    id: 'conta',
+    title: 'Como cadastro uma conta?',
     keywords: [
       'conta',
       'contas',
-      'cartao',
-      'cartoes',
       'banco',
+      'bancaria',
       'cadastrar conta',
       'criar conta',
-      'novo cartao',
+      'adicionar conta',
       'carteira',
+      'poupanca',
       'saldo inicial',
-      'fechamento',
-      'vencimento',
     ],
-    intro: 'Cadastrar onde seu dinheiro fica e seus cartões de crédito.',
+    intro: 'Cadastrar onde o seu dinheiro fica.',
     steps: [
       HelpStep(
         Icons.account_balance_wallet_outlined,
         'Abra "Contas e cartões" no menu.',
       ),
+      HelpStep(Icons.add, 'Na aba Contas, toque em "Nova conta".'),
       HelpStep(
-        Icons.add,
-        'Na aba Contas, toque em "Nova conta": nome, banco e o saldo que ela tem hoje.',
+        Icons.account_balance_outlined,
+        'Informe o nome, a instituição e o tipo.',
+      ),
+      HelpStep(
+        Icons.payments_outlined,
+        'Em "Saldo inicial", ponha o saldo que ela tem hoje e salve.',
+      ),
+    ],
+    example: 'Conta corrente · Corrente · saldo inicial de R\$ 1.250,00.',
+    tour: [
+      TourStep(
+        goto: 'wallet-manage',
+        targets: [
+          'key:side-menu-wallet-manage',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra "Contas e cartões". No celular, o menu abre no botão ☰.',
+      ),
+      TourStep(
+        goto: 'wallet-manage',
+        targets: ['key:wallet-tab-accounts'],
+        text: 'Aqui ficam as suas contas; na aba ao lado, os cartões.',
+      ),
+      TourStep(
+        goto: 'wallet-manage',
+        targets: ['button:Nova conta', 'fab:'],
+        text: 'Toque em "Nova conta" (o botão + no celular).',
+      ),
+      TourStep(
+        targets: ['label:Nome da conta'],
+        text: 'Dê um nome que você reconheça.',
+        example: 'Conta corrente',
+        type: 'Conta corrente',
+        open: _accountForm,
+      ),
+      TourStep(
+        targets: ['label:Saldo inicial'],
+        text: 'Informe o saldo da conta. O Saldo atual parte dele.',
+        example: 'se o banco mostra R\$ 1.250,00, digite 1.250,00.',
+        type: '1.250,00',
+        open: _accountForm,
+      ),
+      TourStep(
+        goto: 'wallet-manage',
+        text: 'Ao salvar, a conta aparece na lista e o saldo dela entra no Saldo atual. Para corrigir, toque nela.',
+      ),
+    ],
+    related: ['cartao', 'lancamento'],
+  ),
+  HelpTopic(
+    id: 'cartao',
+    title: 'Como cadastro um cartão de crédito?',
+    keywords: [
+      'cartao',
+      'cartoes',
+      'cartao de credito',
+      'cadastrar cartao',
+      'criar cartao',
+      'adicionar cartao',
+      'fechamento',
+      'vencimento',
+    ],
+    intro: 'Cadastrar o cartão, para o app montar as faturas.',
+    steps: [
+      HelpStep(
+        Icons.account_balance_wallet_outlined,
+        'Abra "Contas e cartões" no menu.',
       ),
       HelpStep(
         Icons.credit_card,
@@ -228,27 +293,8 @@ const List<HelpTopic> helpTopics = [
       ),
       TourStep(
         goto: 'wallet-manage',
-        targets: ['key:wallet-tab-accounts'],
-        text: 'Aqui ficam as suas contas; na aba ao lado, os cartões.',
-      ),
-      TourStep(
-        targets: ['label:Nome da conta'],
-        text: 'Em "Nova conta", dê um nome que você reconheça.',
-        example: 'Conta corrente',
-        type: 'Conta corrente',
-        open: _accountForm,
-      ),
-      TourStep(
-        targets: ['label:Saldo inicial'],
-        text: 'Informe o saldo da conta. O Saldo atual parte dele.',
-        example: 'se o banco mostra R\$ 1.250,00, digite 1.250,00.',
-        type: '1.250,00',
-        open: _accountForm,
-      ),
-      TourStep(
-        goto: 'wallet-manage',
         targets: ['key:wallet-tab-cards'],
-        text: 'Agora os cartões: abra a aba Cartões e toque em "Novo cartão".',
+        text: 'Abra a aba Cartões e toque em "Novo cartão".',
       ),
       TourStep(
         targets: ['label:Nome do cartão'],
@@ -284,7 +330,7 @@ const List<HelpTopic> helpTopics = [
         open: _cardForm,
       ),
     ],
-    related: ['fatura', 'lancamento'],
+    related: ['fatura', 'conta'],
   ),
   HelpTopic(
     id: 'fatura',
@@ -355,7 +401,7 @@ const List<HelpTopic> helpTopics = [
         text: 'Confira a data e a conta do pagamento. Se houver compras divididas, o app pergunta se os outros já pagaram a parte deles. Quem ainda não pagou fica em valores a receber.',
       ),
     ],
-    related: ['conta-cartao', 'lancamento'],
+    related: ['cartao', 'lancamento'],
   ),
   HelpTopic(
     id: 'orcamento',

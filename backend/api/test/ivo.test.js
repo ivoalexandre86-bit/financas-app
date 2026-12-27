@@ -12,7 +12,7 @@ const { build, TARGET } = require('../scripts/build-manual');
 
 const url = process.env.TEST_DATABASE_URL;
 const cents = (t) => amountsIn(t).map((a) => a.cents);
-const input = (o) => ({ question: '', snapshot: '', history: [], lessons: [], topics: [], ...o });
+const input = (o) => ({ question: '', snapshot: '', history: [], lessons: [], topics: [], screens: [], ...o });
 const raw = (o) => ({
   status: 'responde', sources: ['dados'], topic: null, calculations: [], answer: 'Ok.', ...o,
 });
@@ -60,6 +60,19 @@ test('resposta precisa de fonte que existe', () => {
   assert.equal(ok.sources[0].anchor, 'projetos');
   assert.equal(ok.topic, 'projeto');
   assert.equal(review(raw({ sources: ['projetos'], topic: 'outro' }), input()).reply.topic, null);
+});
+
+test('mostrar na tela: só tela da lista e botão citado na fonte', () => {
+  const screens = [{ id: 'projects', title: 'Planejamento › Projetos' }];
+  const ask = (o, i = { screens }) =>
+    review(raw({ sources: ['projetos'], screen: 'projects', buttons: [], ...o }), input(i)).reply;
+  const ok = ask({ buttons: ['Investir no projeto', 'Botão mágico', 'Investir no projeto'] });
+  assert.equal(ok.screen, 'projects');
+  assert.deepEqual(ok.buttons, ['Investir no projeto']);
+  assert.equal(ask({ screen: 'inventada', buttons: ['Investir no projeto'] }).screen, null);
+  // App antigo não manda as telas; conceito não tem tela.
+  assert.deepEqual(ask({ buttons: ['Investir no projeto'] }, {}).buttons, []);
+  assert.equal(ask({ sources: ['conceito'] }).screen, null);
 });
 
 test('não sabe ou fora do assunto: o texto da IA não aparece', () => {
@@ -174,10 +187,11 @@ test('dúvida registrada, ensinada e avisada', { skip: !url && 'TEST_DATABASE_UR
 
   // O Ivo passa a receber a resposta ensinada; resposta dada gasta o limite.
   reply = { status: 'responde', answer: 'Ainda não dá.', sources: [], topic: null };
-  r = await call('POST', '/ai/ask', bia.token, { question: 'E a cor?', topics: [{ id: 'a', title: 'A' }, 3] });
+  r = await call('POST', '/ai/ask', bia.token, { question: 'E a cor?', topics: [{ id: 'a', title: 'A' }, 3], screens: [{ id: 's', title: 'S' }] });
   assert.equal(r.body.registered, false);
   assert.deepEqual(asked.at(-1).lessons, [{ question: 'Como mudar a cor do gráfico?', answer: 'Ainda não dá.' }]);
   assert.deepEqual(asked.at(-1).topics, [{ id: 'a', title: 'A' }]);
+  assert.deepEqual(asked.at(-1).screens, [{ id: 's', title: 'S' }]);
   assert.equal(await used(bia), 1);
 
   // Falha da IA não gasta o limite; apagar a resposta desfaz o ensino.

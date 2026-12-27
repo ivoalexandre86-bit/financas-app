@@ -23,6 +23,8 @@ void main() {
       expect(bestHelpTopic('como lanço um gasto?')?.id, 'lancamento');
       expect(bestHelpTopic('quero registrar uma despesa')?.id, 'lancamento');
       expect(bestHelpTopic('pagar a fatura do cartão')?.id, 'fatura');
+      expect(bestHelpTopic('como cadastrar uma conta')?.id, 'conta');
+      expect(bestHelpTopic('cadastrar cartão')?.id, 'cartao');
       expect(bestHelpTopic('exportar relatório em pdf')?.id, 'relatorio');
       expect(bestHelpTopic('esconder os valores')?.id, 'ocultar');
       expect(bestHelpTopic('ver a apresentação de novo')?.id, 'apresentacao');

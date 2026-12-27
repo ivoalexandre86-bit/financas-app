@@ -183,6 +183,13 @@ function plainQuestion(v) {
   return (/^Você é o assistente de AJUDA[\s\S]*«([\s\S]*)»$/.exec(q)?.[1] ?? q).trim();
 }
 
+/** Lista [{ id, title }] mandada pelo app (passos a passo e telas). */
+const titled = (v) =>
+  (Array.isArray(v) ? v : [])
+    .filter((t) => typeof t?.id === 'string' && typeof t?.title === 'string')
+    .slice(0, MAX_TOPICS)
+    .map((t) => ({ id: t.id.slice(0, 60), title: t.title.slice(0, 120) }));
+
 /**
  * Rotas /ai/*. Sem `ai` (sem ANTHROPIC_API_KEY), respondem 503.
  */
@@ -398,7 +405,7 @@ function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
     authed,
     wrap(async (req, res) => {
       needAi();
-      const { question, snapshot, history, topics } = req.body ?? {};
+      const { question, snapshot, history, topics, screens } = req.body ?? {};
       const q = plainQuestion(question).slice(0, 2000);
       if (!q) throw new HttpError(400, 'Escreva uma pergunta.');
       await count(req.user);
@@ -409,10 +416,8 @@ function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
           snapshot: String(snapshot ?? '').slice(0, MAX_SNAPSHOT),
           history: Array.isArray(history) ? history : [],
           lessons: await lessons(pool),
-          topics: (Array.isArray(topics) ? topics : [])
-            .filter((t) => typeof t?.id === 'string' && typeof t?.title === 'string')
-            .slice(0, MAX_TOPICS)
-            .map((t) => ({ id: t.id.slice(0, 60), title: t.title.slice(0, 120) })),
+          topics: titled(topics),
+          screens: titled(screens),
         });
       } catch (e) {
         await uncount(req.user);

@@ -658,6 +658,38 @@ const _searchAliases = <MenuSearchItem>[
   ),
 ];
 
+/// Central (id do menu) onde cada aba de [_searchAliases] fica.
+const _aliasMenu = {
+  'recurring': 'transactions',
+  'installments': 'transactions',
+  'rules': 'categories',
+  'establishments': 'categories',
+  'import': 'open-finance',
+  'export': 'dashboards',
+  'fgts': 'networth',
+  'debts': 'networth',
+};
+
+/// Item do menu que leva à tela [id] (o próprio, se ela não é uma aba).
+String menuIdFor(String id) => _aliasMenu[id] ?? id;
+
+/// Telas que o Ivo pode mostrar: id e caminho no menu, com as abas das
+/// centrais. As de administrador entram só quando [isAdmin].
+Map<String, String> menuPaths({required bool isAdmin}) {
+  final paths = {
+    menuHome.id: menuHome.label,
+    for (final g in menuGroups)
+      for (final d in g.items)
+        if (!d.adminOnly || isAdmin) d.id: '${g.label} › ${d.label}',
+  };
+  return {
+    ...paths,
+    for (final a in _searchAliases)
+      if (_aliasMenu[a.id] case final menu?)
+        a.id: '${paths[menu]} › ${a.label}',
+  };
+}
+
 /// Minúsculas e sem acentos, para casar a pesquisa ignorando a acentuação.
 String _foldText(String s) {
   const from = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
