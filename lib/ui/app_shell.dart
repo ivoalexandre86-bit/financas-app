@@ -86,6 +86,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // Uso do dia (retenção); o servidor conta uma vez por dia.
     Growth.track('active');
+    Growth.screen(selected, start: true);
   }
 
   @override
@@ -185,6 +186,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void select(String id) {
     // Versão nova pendente? Trocar de página é um momento seguro para aplicar.
     applyUpdateOnNavigation();
+    Growth.screen(_entriesAliases.containsKey(id) ? 'transactions' : id);
     setState(() {
       final alias = _entriesAliases[id];
       if (alias != null) {
@@ -374,26 +376,19 @@ class MenuGroup {
   const MenuGroup(this.id, this.icon, this.label, this.items);
 }
 
-/// Atalho do menu que não navega para uma tela: executa uma ação (ocultar
-/// valores, abrir Aparência/Calculadora, bloquear, manual, sair). Ficavam
-/// fixos no rodapé; agora rolam com o menu e os marcáveis podem ir aos
-/// Favoritos. [fav] diz se pode ser favoritado (só os que são "telas").
+/// Item do menu que não navega para uma tela: executa uma ação (ocultar
+/// valores, abrir Aparência/Calculadora, bloquear, manual). Fica na categoria
+/// Atalhos e pode ir aos Favoritos, como as telas.
 class _QuickAction {
   final String id;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool fav;
-  const _QuickAction(
-    this.id,
-    this.icon,
-    this.label,
-    this.onTap, {
-    this.fav = false,
-  });
+  const _QuickAction(this.id, this.icon, this.label, this.onTap);
 }
 
-/// Ações que podem ficar na seção "Atalhos", na ordem padrão.
+/// Ações que podem ficar na categoria "Atalhos", na ordem padrão. "Sair" não
+/// entra: é o único item fixo, no rodapé do menu.
 const menuShortcutActions = <({String id, IconData icon, String label})>[
   (
     id: 'menu-hide-values',
@@ -408,21 +403,16 @@ const menuShortcutActions = <({String id, IconData icon, String label})>[
     icon: Icons.menu_book_outlined,
     label: 'Manual do usuário',
   ),
-  (id: menuLogoutId, icon: Icons.logout, label: 'Sair'),
 ];
 
-/// "Sair" pode mudar de lugar, mas não some do menu.
-const menuLogoutId = 'menu-logout';
-
 /// Atalhos do menu a partir do que foi salvo (nulo = padrão): sem repetidos
-/// nem ids desconhecidos, e sempre com "Sair".
+/// nem ids desconhecidos (como o antigo "Sair", hoje fixo no rodapé).
 List<String> resolveShortcuts(List<String>? saved) {
   final actions = [for (final a in menuShortcutActions) a.id];
   if (saved == null) return actions;
   return {
     for (final id in saved)
       if (actions.contains(id) || menuDest(id) != null) id,
-    menuLogoutId,
   }.toList();
 }
 
@@ -770,7 +760,7 @@ class SideMenu extends StatefulWidget {
   /// Telas favoritas (ids), mostradas no topo. Ver [AppSettings.favorites].
   final List<String> favorites;
 
-  /// Seção "Atalhos" escolhida pelo usuário. Ver [AppSettings.shortcuts].
+  /// Categoria "Atalhos" escolhida pelo usuário. Ver [AppSettings.shortcuts].
   final List<String>? shortcuts;
 
   /// Marca/desmarca um destino como favorito. Nulo (ex.: testes que montam só
@@ -936,11 +926,11 @@ class _SideMenuState extends State<SideMenu> {
 
             // Estrela de favorito num destino. Nula quando não há como favoritar
             // (ex.: testes que montam só o menu) — aí nenhuma estrela aparece.
-            Widget? favStar(String id, {bool inFav = false}) {
+            Widget? favStar(String id, {String place = 'menu'}) {
               if (widget.onToggleFavorite == null) return null;
               final fav = widget.favorites.contains(id);
               return IconButton(
-                key: ValueKey('fav-toggle-${inFav ? 'fav' : 'menu'}-$id'),
+                key: ValueKey('fav-toggle-$place-$id'),
                 tooltip: fav
                     ? 'Remover dos favoritos'
                     : 'Adicionar aos favoritos',
@@ -964,7 +954,7 @@ class _SideMenuState extends State<SideMenu> {
                   child: child,
                   active: d.id == widget.selected,
                   onTap: () => widget.onSelect(d.id),
-                  trailing: favStar(d.id, inFav: inFav),
+                  trailing: favStar(d.id, place: inFav ? 'fav' : 'menu'),
                 );
 
             // Resultado da pesquisa: navega pelo id (destino ou alias de aba) e
@@ -1035,7 +1025,8 @@ class _SideMenuState extends State<SideMenu> {
             // Recolhido: a seção vira um ícone que abre a lista dos itens.
             Future<void> popup(
               BuildContext anchor,
-              List<MenuDest> items,
+              List<({String id, IconData icon, String label})> items,
+              ValueChanged<String> onPick,
             ) async {
               final box = anchor.findRenderObject()! as RenderBox;
               final at = box.localToGlobal(Offset(box.size.width, 0));
@@ -1064,26 +1055,30 @@ class _SideMenuState extends State<SideMenu> {
                     ),
                 ],
               );
-              if (id != null) widget.onSelect(id);
+              if (id != null) onPick(id);
             }
 
-            Widget group(MenuGroup g) {
-              final items = [
-                for (final d in g.items)
-                  if (!d.adminOnly || isAdmin) d,
-              ];
+            // Categoria que abre e fecha; recolhido, abre a lista de [items].
+            Widget section({
+              required String id,
+              required IconData icon,
+              required String label,
+              required List<({String id, IconData icon, String label})> items,
+              required ValueChanged<String> onPick,
+              required List<Widget> children,
+            }) {
               // Seção vazia (tudo movido para outras) não aparece.
               if (items.isEmpty) return const SizedBox.shrink();
               final hasSelected = items.any((d) => d.id == widget.selected);
-              final open = _open.contains(g.id);
+              final open = _open.contains(id);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Builder(
                     builder: (anchor) => entry(
-                      key: ValueKey('side-menu-group-${g.id}'),
-                      icon: g.icon,
-                      label: g.label,
+                      key: ValueKey('side-menu-group-$id'),
+                      icon: icon,
+                      label: label,
                       header: true,
                       active: !wide && hasSelected,
                       trailing: Icon(
@@ -1093,18 +1088,35 @@ class _SideMenuState extends State<SideMenu> {
                       ),
                       onTap: () {
                         if (!wide) {
-                          popup(anchor, items);
+                          popup(anchor, items, onPick);
                         } else {
                           setState(
-                            () => open ? _open.remove(g.id) : _open.add(g.id),
+                            () => open ? _open.remove(id) : _open.add(id),
                           );
                         }
                       },
                     ),
                   ),
-                  if (wide && open)
-                    for (final d in items) dest(d, child: true),
+                  if (wide && open) ...children,
                 ],
+              );
+            }
+
+            Widget group(MenuGroup g) {
+              final items = [
+                for (final d in g.items)
+                  if (!d.adminOnly || isAdmin) d,
+              ];
+              return section(
+                id: g.id,
+                icon: g.icon,
+                label: g.label,
+                items: [
+                  for (final d in items)
+                    (id: d.id, icon: d.icon, label: d.label),
+                ],
+                onPick: widget.onSelect,
+                children: [for (final d in items) dest(d, child: true)],
               );
             }
 
@@ -1116,9 +1128,7 @@ class _SideMenuState extends State<SideMenu> {
                 ? menuSearchResults(_query, isAdmin: isAdmin)
                 : const <MenuSearchItem>[];
 
-            // Atalhos antes fixos no rodapé — agora rolam com o menu; os que
-            // são "telas" (Aparência, Calculadora, Manual) podem ir aos
-            // Favoritos. Ocultar valores, Bloquear e Sair seguem como ações.
+            // Ações da categoria Atalhos; todas podem ir aos Favoritos.
             final quickActions = <_QuickAction>[
               if (fc != null)
                 _QuickAction(
@@ -1137,7 +1147,6 @@ class _SideMenuState extends State<SideMenu> {
                       : Icons.light_mode_outlined,
                   'Aparência',
                   () => showAppearanceSheet(context),
-                  fav: true,
                 ),
               if (fc != null)
                 _QuickAction(
@@ -1145,7 +1154,6 @@ class _SideMenuState extends State<SideMenu> {
                   Icons.calculate,
                   'Calculadora',
                   () => showCalculatorDialog(context),
-                  fav: true,
                 ),
               if (fc?.hasPin ?? false)
                 _QuickAction(
@@ -1160,13 +1168,6 @@ class _SideMenuState extends State<SideMenu> {
                 Icons.menu_book_outlined,
                 'Manual do usuário',
                 () => LegalLinks.open(LegalLinks.manual),
-                fav: true,
-              ),
-              _QuickAction(
-                'menu-logout',
-                Icons.logout,
-                'Sair',
-                () => context.read<AuthController>().logout(),
               ),
             ];
 
@@ -1174,8 +1175,9 @@ class _SideMenuState extends State<SideMenu> {
               key: ValueKey(inFav ? 'fav-${a.id}' : a.id),
               icon: a.icon,
               label: a.label,
+              child: !inFav,
               onTap: a.onTap,
-              trailing: a.fav ? favStar(a.id, inFav: inFav) : null,
+              trailing: favStar(a.id, place: inFav ? 'fav' : 'menu'),
             );
 
             // Favoritos resolvidos (destinos e atalhos), na ordem marcada;
@@ -1195,25 +1197,36 @@ class _SideMenuState extends State<SideMenu> {
               }
             }
 
-            // Atalhos escolhidos em Preferências (ações e telas).
-            final shortcutWidgets = <Widget>[];
+            // Categoria Atalhos: ações e telas escolhidas em Preferências.
+            final shortcutItems =
+                <({String id, IconData icon, String label})>[];
+            final shortcutTiles = <Widget>[];
             for (final id in resolveShortcuts(widget.shortcuts)) {
               final d = menuDest(id);
               if (d != null) {
                 if (d.adminOnly && !isAdmin) continue;
-                shortcutWidgets.add(
+                shortcutItems.add((id: id, icon: d.icon, label: d.label));
+                shortcutTiles.add(
                   entry(
                     key: ValueKey('shortcut-$id'),
                     icon: d.icon,
                     label: d.label,
+                    child: true,
                     active: id == widget.selected,
                     onTap: () => widget.onSelect(id),
+                    trailing: favStar(id, place: 'shortcut'),
                   ),
                 );
                 continue;
               }
               final a = quickActions.where((q) => q.id == id).firstOrNull;
-              if (a != null) shortcutWidgets.add(actionEntry(a));
+              if (a == null) continue;
+              shortcutItems.add((id: id, icon: a.icon, label: a.label));
+              shortcutTiles.add(actionEntry(a));
+            }
+            void pickShortcut(String id) {
+              final a = quickActions.where((q) => q.id == id).firstOrNull;
+              a == null ? widget.onSelect(id) : a.onTap();
             }
 
             return Column(
@@ -1306,28 +1319,15 @@ class _SideMenuState extends State<SideMenu> {
                         ],
                         dest(menuHome),
                         for (final g in _groups) group(g),
-                        // Atalhos (antes fixos no rodapé): rolam com o menu.
-                        if (shortcutWidgets.isNotEmpty) ...[
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                            child: Divider(height: 1, color: line),
-                          ),
-                          if (wide)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(22, 8, 16, 4),
-                              child: Text(
-                                'ATALHOS',
-                                style: TextStyle(
-                                  color: fg.withValues(alpha: 0.6),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                          ...shortcutWidgets,
-                          const SizedBox(height: 8),
-                        ],
+                        section(
+                          id: 'shortcuts',
+                          icon: Icons.bolt_outlined,
+                          label: 'Atalhos',
+                          items: shortcutItems,
+                          onPick: pickShortcut,
+                          children: shortcutTiles,
+                        ),
+                        const SizedBox(height: 8),
                       ] else ...[
                         for (final it in results) searchTile(it),
                         if (results.isEmpty)
@@ -1342,6 +1342,17 @@ class _SideMenuState extends State<SideMenu> {
                           ),
                       ],
                     ],
+                  ),
+                ),
+                // Único item fixo: o resto do menu rola.
+                Divider(height: 1, color: line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: entry(
+                    key: const ValueKey('menu-logout'),
+                    icon: Icons.logout,
+                    label: 'Sair',
+                    onTap: () => context.read<AuthController>().logout(),
                   ),
                 ),
               ],

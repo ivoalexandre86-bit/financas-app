@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/growth.dart';
 import '../../app_shell.dart' show ShellMenuButton;
 import '../dashboards/dashboards_screen.dart';
 import '../export/export_screen.dart';
@@ -35,6 +36,7 @@ class _AnalysisCenterScreenState extends State<AnalysisCenterScreen>
         );
     AnalysisCenterScreen.requestedTab.value = null;
     _tabs = TabController(length: 2, vsync: this, initialIndex: initial);
+    Growth.screenTabs(_tabs, const ['dashboards', 'export']);
     AnalysisCenterScreen.requestedTab.addListener(_takeTab);
   }
 

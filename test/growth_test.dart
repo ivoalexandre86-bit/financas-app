@@ -1,4 +1,5 @@
 import 'package:financas_app/data/auth_service.dart';
+import 'package:financas_app/data/cloud/api_client.dart';
 import 'package:financas_app/data/growth.dart';
 import 'package:financas_app/ui/screens/admin/business_screen.dart';
 import 'package:financas_app/ui/screens/referral/referral_screen.dart';
@@ -6,6 +7,8 @@ import 'package:financas_app/ui/screens/subscription/subscription_screen.dart';
 import 'package:financas_app/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -77,6 +80,71 @@ class _FakeBusiness implements BusinessApi {
         },
       ],
       'referrals': {'pending': 1, 'rewarded': 0, 'rejected': 0},
+    };
+  }
+
+  final usageCalls = <(int, bool)>[];
+  bool usageFails = false;
+  @override
+  Future<Map<String, Object?>> usage(int days, {bool admins = false}) async {
+    usageCalls.add((days, admins));
+    if (usageFails) throw Exception('sem a rota');
+    Map<String, Object?> user(
+      String name,
+      String level,
+      int score, {
+      int opens = 0,
+      List<Map<String, Object?>> top = const [],
+    }) => {
+      'id': name,
+      'name': name,
+      'email': '${name.toLowerCase()}@x.com',
+      'activeDays': opens == 0 ? 0 : 6,
+      'lastSeen': opens == 0 ? null : '2026-12-26',
+      'opens': opens,
+      'screens': top.length,
+      'entries': 0,
+      'entryDays': 0,
+      'doubts': 0,
+      'topScreens': top,
+      'ease': {
+        'score': score,
+        'level': level,
+        'frequency': 40,
+        'tasks': 13,
+        'help': 20,
+      },
+    };
+    return {
+      'measuredSince': '2026-12-20',
+      'totals': {
+        'users': 2,
+        'activeUsers': 1,
+        'opens': 12,
+        'easy': 1,
+        'needHelp': 0,
+      },
+      'previous': {'activeUsers': 3, 'opens': null},
+      'screens': [
+        {'screen': 'invoices', 'opens': 9, 'users': 1, 'last': '2026-12-26'},
+        {'screen': 'recurring', 'opens': 3, 'users': 1, 'last': '2026-12-25'},
+      ],
+      'daily': [
+        {'day': '2026-12-25', 'users': 0, 'opens': 0},
+        {'day': '2026-12-26', 'users': 1, 'opens': 12},
+      ],
+      'users': [
+        user(
+          'Ana',
+          'facilidade',
+          73,
+          opens: 12,
+          top: [
+            {'screen': 'invoices', 'opens': 9},
+          ],
+        ),
+        user('Bia', 'sem_uso', 0),
+      ],
     };
   }
 
@@ -197,5 +265,90 @@ void main() {
     await tester.tap(find.text('90 dias'));
     await tester.pumpAndSettle();
     expect(api.calls, 3);
+    expect(api.usageCalls.last, (90, false));
+    await tester.tap(find.byKey(const ValueKey('business-admins')));
+    await tester.pumpAndSettle();
+    expect(api.usageCalls.last, (90, true));
+  });
+
+  testWidgets('Painel do negócio: telas mais usadas e facilidade', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1600, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_wrap(BusinessScreen(api: _FakeBusiness())));
+    await tester.pumpAndSettle();
+    // Nome do menu, inclusive o das abas das centrais; e as não abertas.
+    Finder inBar(String id, String text) => find.descendant(
+      of: find.byKey(ValueKey('screen-$id')),
+      matching: find.textContaining(text),
+    );
+    expect(inBar('invoices', 'Faturas'), findsOneWidget);
+    expect(inBar('invoices', '9'), findsOneWidget);
+    expect(inBar('recurring', 'Recorrências'), findsOneWidget);
+    final unused = tester.widget<Text>(find.textContaining('Sem nenhum'));
+    expect(unused.data, contains('Orçamentos'));
+    expect(unused.data, isNot(contains('Faturas')));
+    expect(unused.data, isNot(contains('Usuários')));
+
+    // Variação só onde há período anterior medido.
+    expect(find.text('-2 ante o período anterior'), findsOneWidget);
+    expect(find.textContaining('período anterior'), findsOneWidget);
+
+    expect(find.text('Com facilidade'), findsNWidgets(2));
+    expect(find.text('Sem uso'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('business-users-row-Ana')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nota 73'), findsOneWidget);
+    expect(find.text('13 de 40'), findsOneWidget);
+  });
+
+  testWidgets('Painel do negócio: celular, e sem o uso das telas', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _FakeBusiness();
+    await tester.pumpWidget(_wrap(BusinessScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Usuários ativos'), findsOneWidget);
+
+    // Servidor sem a rota nova: o resto do painel continua.
+    api.usageFails = true;
+    await tester.tap(find.byTooltip('Atualizar'));
+    await tester.pumpAndSettle();
+    expect(find.text('MRR'), findsOneWidget);
+    expect(find.text('Usuários ativos'), findsNothing);
+    expect(
+      find.textContaining('Não foi possível carregar o uso'),
+      findsOneWidget,
+    );
+  });
+
+  test('conta a tela aberta uma vez, só com login', () async {
+    final sent = <String>[];
+    final api = ApiClient(
+      'https://x',
+      client: MockClient((r) async {
+        sent.add('${r.url.path} ${r.body}');
+        return http.Response('', 204);
+      }),
+    );
+    Growth.attach(api);
+    Growth.screen('home', start: true);
+    expect(sent, isEmpty);
+    api.token = 't';
+    Growth.screen('home', start: true);
+    Growth.screen('invoices');
+    Growth.screen('invoices');
+    Growth.screen('home');
+    await pumpEventQueue();
+    expect(sent, [
+      for (final s in ['home', 'invoices', 'home'])
+        '/usage/screen {"screen":"$s"}',
+    ]);
   });
 }

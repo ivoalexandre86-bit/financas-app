@@ -389,6 +389,9 @@ class FinCategory {
   final String? parentId;
   final String icon; // chave do ícone (ver ui/widgets/category_icons.dart)
   final int color;
+
+  /// Criada pelo administrador para todos os usuários (só ele altera).
+  final bool global;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -399,6 +402,7 @@ class FinCategory {
     this.parentId,
     this.icon = 'other',
     this.color = 0xFF6B7280,
+    this.global = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -410,6 +414,7 @@ class FinCategory {
     Object? parentId = _unset,
     String? icon,
     int? color,
+    bool? global,
   }) => FinCategory(
     id: id,
     name: name ?? this.name,
@@ -417,6 +422,7 @@ class FinCategory {
     parentId: identical(parentId, _unset) ? this.parentId : parentId as String?,
     icon: icon ?? this.icon,
     color: color ?? this.color,
+    global: global ?? this.global,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -428,6 +434,7 @@ class FinCategory {
     'parentId': parentId,
     'icon': icon,
     'color': color,
+    if (global) 'global': true,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -443,6 +450,7 @@ class FinCategory {
     parentId: j['parentId'] as String?,
     icon: (j['icon'] as String?) ?? 'other',
     color: (j['color'] as int?) ?? 0xFF6B7280,
+    global: j['global'] == true,
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
   );
@@ -1527,7 +1535,7 @@ class AppSettings {
   /// marcadas, mostradas no topo do menu para acesso rápido. Vazio = nenhuma.
   final List<String> favorites;
 
-  /// Seção "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
+  /// Categoria "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
   /// telas, na ordem. Nulo = padrão.
   final List<String>? shortcuts;
 

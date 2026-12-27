@@ -57,17 +57,15 @@ void main() {
   });
 
   group('Atalhos do menu', () {
-    test('modelo: nulo = padrão; salva e lê; Sair nunca some', () {
+    test('modelo: nulo = padrão; salva e lê; Sair antigo é ignorado', () {
       expect(const AppSettings().toJson().containsKey('shortcuts'), isFalse);
       const s = AppSettings(shortcuts: ['invoices']);
       expect(AppSettings.fromJson(s.toJson()).shortcuts, ['invoices']);
       expect(s.copyWith(resetShortcuts: true).shortcuts, isNull);
       expect(resolveShortcuts(null).first, 'menu-hide-values');
-      expect(resolveShortcuts(['invoices', 'x', 'invoices']), [
-        'invoices',
-        menuLogoutId,
-      ]);
-      expect(resolveShortcuts([menuLogoutId, 'home']), [menuLogoutId, 'home']);
+      expect(resolveShortcuts(null), isNot(contains('menu-logout')));
+      expect(resolveShortcuts(['invoices', 'x', 'invoices']), ['invoices']);
+      expect(resolveShortcuts(['menu-logout', 'home']), ['home']);
     });
 
     Future<FinanceController> pump(WidgetTester tester, Widget home) async {
@@ -109,16 +107,9 @@ void main() {
         'menu-lock',
         'invoices',
         'menu-manual',
-        menuLogoutId,
       ]);
-      expect(
-        tester
-            .widget<IconButton>(
-              find.byKey(const ValueKey('shortcut-remove-$menuLogoutId')),
-            )
-            .onPressed,
-        isNull,
-      );
+      // Sair não é atalho: fica fixo no rodapé do menu.
+      expect(find.text('Sair'), findsNothing);
       await tap('shortcuts-reset');
       expect(fc.data.settings.shortcuts, isNull);
       expect(tester.takeException(), isNull);
@@ -128,6 +119,8 @@ void main() {
       tester,
     ) async {
       final fc = await pump(tester, const AppShell());
+      await tester.tap(find.byKey(const ValueKey('side-menu-group-shortcuts')));
+      await tester.pump();
       expect(find.byKey(const ValueKey('menu-calculator')), findsOneWidget);
       await tester.runAsync(() => fc.saveShortcuts(['invoices']));
       await tester.pump();

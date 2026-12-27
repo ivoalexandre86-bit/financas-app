@@ -105,29 +105,58 @@ void main() {
       expect(icon.icon, Icons.star);
     });
 
-    testWidgets('atalhos (antes no rodapé) rolam na lista, em ATALHOS', (
+    Future<void> openShortcuts(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('side-menu-group-shortcuts')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Atalhos abre e fecha como as outras categorias', (
       tester,
     ) async {
       await pumpMenu(tester);
-      expect(find.text('ATALHOS'), findsOneWidget);
-      // Itens que não dependem do FinanceController (ausente aqui).
-      expect(find.byKey(const ValueKey('menu-manual')), findsOneWidget);
-      expect(find.text('Manual do usuário'), findsOneWidget);
-      expect(find.text('Sair'), findsOneWidget);
+      final manual = find.byKey(const ValueKey('menu-manual'));
+      expect(manual, findsNothing);
+      await openShortcuts(tester);
+      expect(manual, findsOneWidget);
+      await openShortcuts(tester);
+      expect(manual, findsNothing);
     });
 
-    testWidgets('atalho "tela" (Manual) tem estrela e chama o toggle', (
+    testWidgets('só Sair fica fixo; Atalhos rola com o menu', (tester) async {
+      await pumpMenu(tester);
+      await openShortcuts(tester);
+      final list = find.byType(ListView);
+      Finder inList(String key) =>
+          find.descendant(of: list, matching: find.byKey(ValueKey(key)));
+      expect(inList('side-menu-group-shortcuts'), findsOneWidget);
+      expect(inList('menu-manual'), findsOneWidget);
+      expect(inList('menu-logout'), findsNothing);
+      // Tela baixa: a lista rola e o Sair não sai do lugar.
+      tester.view.physicalSize = const Size(1000, 420);
+      await tester.pumpAndSettle();
+      final logout = find.byKey(const ValueKey('menu-logout'));
+      final before = tester.getRect(logout);
+      expect(before.bottom, lessThanOrEqualTo(420));
+      await tester.drag(list, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(logout), before);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('menu-manual'))).bottom,
+        lessThanOrEqualTo(before.top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('item de Atalhos tem estrela e chama o toggle; Sair não', (
       tester,
     ) async {
       final toggled = await pumpMenu(tester);
-      final star = find.byKey(
-        const ValueKey('fav-toggle-menu-menu-manual'),
+      await openShortcuts(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('fav-toggle-menu-menu-manual')),
       );
-      expect(star, findsOneWidget);
-      await tester.tap(star);
       await tester.pumpAndSettle();
       expect(toggled, ['menu-manual']);
-      // "Sair" é ação, não favoritável: sem estrela.
       expect(
         find.byKey(const ValueKey('fav-toggle-menu-menu-logout')),
         findsNothing,
@@ -184,6 +213,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(fc.data.settings.favorites, isEmpty);
       expect(find.text('FAVORITOS'), findsNothing);
+
+      // Ocultar valores também vai aos Favoritos e funciona de lá.
+      await tester.tap(find.byKey(const ValueKey('side-menu-group-shortcuts')));
+      await tester.pumpAndSettle();
+      final star = find.byKey(
+        const ValueKey('fav-toggle-menu-menu-hide-values'),
+      );
+      await tester.ensureVisible(star);
+      await tester.pumpAndSettle();
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      expect(fc.data.settings.favorites, ['menu-hide-values']);
+      final fav = find.byKey(
+        const ValueKey('fav-menu-hide-values'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(fav);
+      await tester.pumpAndSettle();
+      await tester.tap(fav);
+      await tester.pumpAndSettle();
+      expect(fc.data.settings.hideValues, isTrue);
+      await tester.runAsync(() => fc.setHideValues(false));
     });
   });
 }

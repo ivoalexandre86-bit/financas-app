@@ -516,6 +516,29 @@ class BalanceBridge {
   });
 }
 
+/// Conta de onde pode sair o dinheiro para cobrir outra.
+class CoverSource {
+  final Account account;
+  final Money balance;
+
+  /// Saldo menos o que está reservado em projetos.
+  final Money free;
+  const CoverSource(this.account, this.balance, this.free);
+}
+
+/// Conta no negativo e as contas que podem cobri-la (a melhor primeiro).
+class NegativeCover {
+  final Account account;
+
+  /// Quanto falta para zerar (positivo).
+  final Money missing;
+  final List<CoverSource> sources;
+  const NegativeCover(this.account, this.missing, this.sources);
+
+  /// O que falta, até o saldo livre da origem.
+  Money suggested(CoverSource s) => s.free < missing ? s.free : missing;
+}
+
 /// Motor central de cálculos financeiros.
 ///
 /// Todas as telas obtêm valores daqui, garantindo as mesmas regras:
@@ -1111,6 +1134,40 @@ class FinancialEngine {
       .where((a) => a.active)
       .map((a) => accountBalance(a.id))
       .sum();
+
+  /// Contas ativas no negativo que outra conta ativa pode cobrir. Só usa o
+  /// saldo livre (sem o reservado em projetos) e nunca tira de investimentos
+  /// nem da conta do casal. Origens: primeiro as que cobrem tudo, poupança
+  /// por último, maior saldo antes.
+  List<NegativeCover> negativeCovers() {
+    final active = data.accounts.where((a) => a.active).toList();
+    final balances = {for (final a in active) a.id: accountBalance(a.id)};
+    final sources = [
+      for (final a in active)
+        if (a.type != AccountType.investment && !a.joint)
+          CoverSource(
+            a,
+            balances[a.id]!,
+            balances[a.id]! - reservedInAccount(a.id),
+          ),
+    ].where((s) => s.free.isPositive).toList();
+    if (sources.isEmpty) return const [];
+    return [
+      for (final a in active)
+        if (a.type != AccountType.investment && balances[a.id]!.isNegative)
+          NegativeCover(
+            a,
+            -balances[a.id]!,
+            [...sources]..sort((x, y) {
+              int rank(CoverSource s) =>
+                  (s.free >= -balances[a.id]! ? 0 : 2) +
+                  (s.account.type == AccountType.savings ? 1 : 0);
+              final r = rank(x).compareTo(rank(y));
+              return r != 0 ? r : y.free.compareTo(x.free);
+            }),
+          ),
+    ];
+  }
 
   /// Compromissos em aberto até o fim de [month]: despesas de conta não
   /// concluídas + saldo devedor das faturas que vencem até lá.
