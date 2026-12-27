@@ -21,6 +21,7 @@ const { mountEmail } = require('./email/routes');
 const { mountPasswordReset } = require('./password_reset');
 const { mountSuggestions } = require('./suggestions');
 const { mountAdminSupport } = require('./admin_support');
+const { mountCategories, syncAround, syncAllCategories } = require('./categories');
 const { createVersionWatch } = require('./version_watch');
 const {
   parsePhone, phoneFields, syncFromWhatsApp, backfillFromWhatsApp, requestConfirmation, PhoneError,
@@ -481,7 +482,10 @@ function createApp({
   app.get('/docs', authed, wrap(async (req, res) => {
     // Dono e escopo resolvidos uma vez só (e não a cada documento).
     const { rows } = await pool.query(
-      `select coll, id, data from app_docs
+      `select coll, id,
+              case when coll = 'categories' and source = 'global'
+                   then data || '{"global": true}'::jsonb else data end as data
+         from app_docs
        where user_id = (select data_owner($1)) and not deleted
          and ((select member_scope($1)) is null
               or doc_visible($1, coll, id, data)) order by coll, id`,
@@ -508,14 +512,22 @@ function createApp({
       // Acesso limitado (conta compartilhada): o que está fora dos cartões e
       // contas liberados é ignorado, sem erro (o app não fica travado).
       const r = await pool.query(
-        `insert into app_docs (user_id, coll, id, data, deleted, updated_at)
-         select data_owner($1), t.coll, t.id, t.data, t.deleted, now()
+        `insert into app_docs (user_id, coll, id, data, deleted, updated_at, created_by)
+         select data_owner($1), t.coll, t.id,
+                case when t.coll = 'categories' then t.data - 'global' else t.data end,
+                t.deleted, now(), $1
          from unnest($2::text[], $3::text[], $4::jsonb[], $5::bool[])
            as t(coll, id, data, deleted)
          where doc_writable($1, t.coll, t.id, t.data)
          on conflict (user_id, coll, id) do update
            set data = excluded.data, deleted = excluded.deleted,
-               updated_at = now()
+               updated_at = now(),
+               -- Categoria copiada que a pessoa mudou passa a ser dela.
+               source = case
+                 when excluded.deleted
+                   or excluded.data - '{createdAt,updatedAt}'::text[]
+                      = app_docs.data - '{createdAt,updatedAt}'::text[]
+                 then app_docs.source end
            where doc_visible($1, app_docs.coll, app_docs.id, app_docs.data)`,
         [
           req.user.id,
@@ -526,6 +538,7 @@ function createApp({
         ],
       );
       saved = r.rowCount;
+      if (docs.some((d) => d.coll === 'categories')) await syncAround(pool, req.user);
     }
     res.json({ saved, skipped: docs.length - saved });
   }));
@@ -541,6 +554,7 @@ function createApp({
 
   mountAccount(app, { pool, authed, wrap, HttpError });
   const shared = mountShared(app, { pool, authed, wrap, HttpError, accessOf });
+  mountCategories(app, { pool, admin, wrap, HttpError });
   mountJointAccounts(app, { pool, authed, wrap, HttpError });
   mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, jwtSecret, pluggy });
   mountAi(app, { pool, authed, wrap, HttpError, ai });
@@ -612,6 +626,7 @@ async function migrate(pool) {
   await pool.query(sql);
   // Contas antigas já ligadas ao bot ganham o telefone de contato.
   await backfillFromWhatsApp(pool);
+  await syncAllCategories(pool);
 }
 
 module.exports = { createApp, migrate };

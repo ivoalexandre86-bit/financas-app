@@ -10,6 +10,7 @@ import 'data/cloud/ai_api.dart';
 import 'data/cloud/api_client.dart';
 import 'data/cloud/cloud_auth_service.dart';
 import 'data/cloud/cloud_finance_repository.dart';
+import 'data/cloud/global_category_api.dart';
 import 'data/cloud/pluggy_open_finance.dart';
 import 'data/cloud/shared_api.dart';
 import 'data/finance_repository.dart';
@@ -86,6 +87,9 @@ class FinancasApp extends StatelessWidget {
                 // guarda as credenciais da Pluggy); senão, sandbox.
                 openFinance: cloud
                     ? PluggyOpenFinanceProvider(service.api)
+                    : null,
+                globalCategories: cloud && user.isAdmin
+                    ? HttpGlobalCategoryApi(service.api)
                     : null,
               )..load();
             },

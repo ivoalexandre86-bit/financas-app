@@ -52,3 +52,9 @@ List<FinCategory> defaultCategories() {
     c('cat_other_expense', 'Outras despesas', exp, 'other', 0xFF64748B),
   ];
 }
+
+final _customId = RegExp(r'^cat_[0-9a-z]{16,}$');
+
+/// Categoria padrão ou criada pelo sistema (id fixo, igual em todas as
+/// contas), e não por um usuário (id de `newId`).
+bool isDefaultCategory(String id) => !_customId.hasMatch(id);
