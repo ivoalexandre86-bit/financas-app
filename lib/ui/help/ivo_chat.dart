@@ -4,7 +4,10 @@ import 'package:provider/provider.dart';
 import '../../core/legal_links.dart';
 import '../../data/ai_snapshot.dart';
 import '../../data/cloud/ai_api.dart';
+import '../../state/auth_controller.dart';
 import '../../state/finance_controller.dart';
+import '../app_shell.dart' show menuIdFor, menuPaths;
+import '../widgets/common.dart' show isPhone;
 import 'coach_tour.dart';
 import 'help_catalog.dart';
 import 'welcome_tour.dart';
@@ -13,7 +16,7 @@ import 'welcome_tour.dart';
 const Map<String, String> _screenTopic = {
   'transactions': 'lancamento',
   'invoices': 'fatura',
-  'wallet-manage': 'conta-cartao',
+  'wallet-manage': 'conta',
   'budgets': 'orcamento',
   'goals': 'meta',
   'projects': 'projeto',
@@ -40,6 +43,9 @@ class _Entry {
   final HelpTopic? topic;
   final IvoAnswer? answer;
 
+  /// Passo a passo pronto que mostra na tela o que a [answer] explica.
+  final HelpTopic? guide;
+
   /// Falha (rede, limite do mês): não vai no histórico da conversa.
   final bool failed;
   const _Entry(
@@ -47,6 +53,7 @@ class _Entry {
     this.mine = false,
     this.topic,
     this.answer,
+    this.guide,
     this.failed = false,
   });
 }
@@ -180,8 +187,9 @@ class IvoChatState extends State<IvoChat> {
             : buildAiSnapshot(fc.engine, budgets: fc.budgets, goals: fc.goals),
         history,
         topics: {for (final t in helpTopics) t.id: t.title},
+        screens: _screens,
       );
-      reply = _Entry(a.text, answer: a);
+      reply = _Entry(a.text, answer: a, guide: _guideFor(q, a));
     } catch (e) {
       final t = bestHelpTopic(q);
       reply = t != null
@@ -192,6 +200,47 @@ class IvoChatState extends State<IvoChat> {
     _busy = false;
     _add(reply);
   }
+
+  Map<String, String> get _screens =>
+      menuPaths(isAdmin: _read<AuthController>()?.isAdmin ?? false);
+
+  /// Passo a passo pronto para a resposta: o que a IA indicou ou, se ela
+  /// respondeu pelo manual sem indicar, o que casa com certeza com a pergunta.
+  HelpTopic? _guideFor(String q, IvoAnswer a) {
+    if (a.topicId case final id?) return helpTopicById(id);
+    final how = a.status == IvoStatus.responde && a.sources.isNotEmpty;
+    return how ? bestHelpTopic(q) : null;
+  }
+
+  /// Passo a passo montado da resposta: o menu, os botões e o resumo. Botão
+  /// que não está à mostra aparece só no texto.
+  List<TourStep> _tourOf(IvoAnswer a) {
+    final id = a.screenId;
+    final path = id == null ? null : _screens[id];
+    if (path == null) return const [];
+    return [
+      TourStep(
+        goto: id,
+        targets: [
+          'key:side-menu-${menuIdFor(id!)}',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra $path. No celular, o menu abre no botão ☰.',
+      ),
+      for (final b in a.buttons)
+        TourStep(
+          goto: id,
+          targets: ['button:$b', 'tip:$b', if (_isPlus(b)) 'fab:'],
+          text: 'Toque em "$b"${_isPlus(b) ? ' (o botão +)' : ''}.',
+        ),
+      TourStep(goto: id, text: a.text),
+    ];
+  }
+
+  /// No celular, o botão "Novo..." da tela mostra só o +.
+  bool _isPlus(String button) =>
+      isPhone(context) && RegExp(r'^Nov[ao]\b').hasMatch(button);
 
   _Entry _offline(String q) {
     final t = bestHelpTopic(q);
@@ -226,12 +275,12 @@ class IvoChatState extends State<IvoChat> {
     action(host);
   }
 
-  void _showOnScreen(HelpTopic t) => _leave(
+  void _showOnScreen(List<TourStep> tour, [String? title]) => _leave(
     (host) => runCoachTour(
       host,
-      t.tour,
+      tour,
       onNavigate: widget.onNavigate!,
-      subtitle: t.title,
+      subtitle: title,
     ),
   );
 
@@ -377,8 +426,12 @@ class IvoChatState extends State<IvoChat> {
 
   Widget _bubble(_Entry e) {
     final a = e.answer;
-    final topic = a?.topicId == null ? null : helpTopicById(a!.topicId!);
-    final canShow = topic != null && topic.hasTour && widget.onNavigate != null;
+    final guide = e.guide;
+    final tour = guide != null && guide.hasTour
+        ? guide.tour
+        : a == null
+        ? const <TourStep>[]
+        : _tourOf(a);
     return Align(
       alignment: e.mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -399,12 +452,12 @@ class IvoChatState extends State<IvoChat> {
                 color: e.mine ? _c.onPrimaryContainer : null,
               ),
             ),
-            if (canShow) ...[
+            if (tour.isNotEmpty && widget.onNavigate != null) ...[
               const SizedBox(height: 10),
               FilledButton.icon(
                 icon: const Icon(Icons.play_arrow, size: 18),
                 label: const Text('Mostrar na tela'),
-                onPressed: () => _showOnScreen(topic),
+                onPressed: () => _showOnScreen(tour, guide?.title),
               ),
             ],
             for (final (title, anchor)
@@ -488,7 +541,7 @@ class IvoChatState extends State<IvoChat> {
                 FilledButton.icon(
                   icon: const Icon(Icons.play_arrow, size: 18),
                   label: const Text('Mostrar na tela'),
-                  onPressed: () => _showOnScreen(t),
+                  onPressed: () => _showOnScreen(t.tour, t.title),
                 ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.menu_book_outlined, size: 18),

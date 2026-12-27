@@ -146,11 +146,18 @@ class IvoAnswer {
 
   /// Passo a passo do catálogo que mostra na tela, se houver.
   final String? topicId;
+
+  /// Sem passo a passo pronto: tela do app onde começa e os botões dela, na
+  /// ordem, para mostrar na tela.
+  final String? screenId;
+  final List<String> buttons;
   const IvoAnswer(
     this.text, {
     this.status = IvoStatus.responde,
     this.sources = const [],
     this.topicId,
+    this.screenId,
+    this.buttons = const [],
   });
 
   factory IvoAnswer.fromJson(Map<String, Object?> j) => IvoAnswer(
@@ -165,6 +172,8 @@ class IvoAnswer {
         if (s is Map) ('${s['title']}', '${s['anchor']}'),
     ],
     topicId: j['topic'] as String?,
+    screenId: j['screen'] as String?,
+    buttons: [for (final b in (j['buttons'] as List?) ?? const []) '$b'],
   );
 }
 
@@ -196,12 +205,13 @@ abstract class AiService {
   Future<(Uint8List, String)> receiptFile(String id);
 
   /// Pergunta ao Ivo. [topics] são os passos a passo do app (id e título)
-  /// que ele pode indicar.
+  /// que ele pode indicar; [screens], as telas (id e caminho no menu).
   Future<IvoAnswer> ask(
     String question,
     String snapshot,
     List<AiTurn> history, {
     Map<String, String> topics = const {},
+    Map<String, String> screens = const {},
   });
 
   /// Dúvidas respondidas que a pessoa ainda não viu.
@@ -299,6 +309,7 @@ class HttpAiService implements AiService {
     String snapshot,
     List<AiTurn> history, {
     Map<String, String> topics = const {},
+    Map<String, String> screens = const {},
   }) async {
     final r = await api.post('ai/ask', {
       'question': question,
@@ -306,6 +317,9 @@ class HttpAiService implements AiService {
       'history': [for (final t in history) t.toJson()],
       'topics': [
         for (final t in topics.entries) {'id': t.key, 'title': t.value},
+      ],
+      'screens': [
+        for (final s in screens.entries) {'id': s.key, 'title': s.value},
       ],
     }, _slow);
     return IvoAnswer.fromJson(Map<String, Object?>.from(r));

@@ -28,9 +28,11 @@ class FakeAi implements AiService {
     String snap,
     List<AiTurn> history, {
     Map<String, String> topics = const {},
+    Map<String, String> screens = const {},
   }) async {
     question = q;
     this.topics = topics;
+    this.screens = screens;
     snapshot = snap;
     historyLength = history.length;
     if (error != null) throw error!;
@@ -40,6 +42,7 @@ class FakeAi implements AiService {
   IvoAnswer answer = const IvoAnswer('Seu mês está no azul.');
   Object? error;
   Map<String, String> topics = const {};
+  Map<String, String> screens = const {};
   List<IvoDoubt> doubts = [];
   final seen = <String>[];
 
@@ -177,6 +180,8 @@ void main() {
     await tester.pump();
     expect(ai.historyLength, 2);
     expect(ai.topics['projeto'], isNotNull);
+    expect(ai.screens['debts'], 'Patrimônio › Patrimônio › Dívidas e contratos');
+    expect(ai.screens['users'], isNull, reason: 'só de administrador');
   });
 
   Future<void> askIvo(WidgetTester tester, String q) async {
@@ -193,11 +198,15 @@ void main() {
         {'title': 'Projetos', 'anchor': 'projetos'},
       ],
       'topic': 'projeto',
+      'screen': 'projects',
+      'buttons': ['Novo projeto'],
     });
     expect(a.status, IvoStatus.naoSei);
     expect(a.text, 'Toque em Salvar.');
     expect(a.sources, [('Projetos', 'projetos')]);
     expect(a.topicId, 'projeto');
+    expect(a.screenId, 'projects');
+    expect(a.buttons, ['Novo projeto']);
     // Servidor ainda na versão anterior: só o texto.
     expect(
       IvoAnswer.fromJson(const {'answer': 'Oi'}).status,

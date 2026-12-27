@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:financas_app/core/dates.dart';
 import 'package:financas_app/core/money.dart';
 import 'package:financas_app/data/auth_service.dart';
+import 'package:financas_app/data/cloud/ai_api.dart';
 import 'package:financas_app/domain/models/entities.dart';
 import 'package:financas_app/state/auth_controller.dart';
 import 'package:financas_app/state/finance_controller.dart';
@@ -17,6 +18,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import 'ai_test.dart' show FakeAi;
 import 'controller_test.dart' show MemoryRepo;
 
 /// Telas que dependem do servidor: sem ele, os botões não aparecem.
@@ -46,7 +48,11 @@ void main() {
     }
   });
 
-  Future<FinanceController> pumpShell(WidgetTester tester, Size size) async {
+  Future<FinanceController> pumpShell(
+    WidgetTester tester,
+    Size size, [
+    AiService? ai,
+  ]) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -84,6 +90,7 @@ void main() {
             create: (_) => AuthController(LocalAuthService()),
           ),
           ChangeNotifierProvider.value(value: fc),
+          Provider<AiService?>.value(value: ai),
         ],
         child: MaterialApp(theme: AppTheme.light(), home: const AppShell()),
       ),
@@ -202,6 +209,50 @@ void main() {
         expect(identical(fc.data, before), isTrue, reason: 'nada é salvo');
       });
     }
+  }
+
+  for (final (name, size) in const [
+    ('computador', Size(1400, 900)),
+    ('celular', Size(390, 800)),
+  ]) {
+    testWidgets('$name: mostra na tela a resposta sem passo a passo pronto', (
+      tester,
+    ) async {
+      const answer = 'Abra Dívidas e contratos e toque em Novo contrato.';
+      final ai = FakeAi()
+        ..answer = const IvoAnswer(
+          answer,
+          sources: [('Dívidas', 'dividas')],
+          screenId: 'debts',
+          buttons: ['Novo contrato', 'Botão que não está à mostra'],
+        );
+      await pumpShell(tester, size, ai);
+      await tester.tap(find.byKey(const ValueKey('help-button')));
+      await play(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Escreva sua dúvida…'),
+        'Como cadastro uma dívida?',
+      );
+      await tester.tap(find.byKey(const ValueKey('assistant-ask')));
+      await play(tester);
+      await tester.tap(find.text('Mostrar na tela'));
+      await play(tester);
+      final cursor = find.byKey(const ValueKey('coach-cursor'));
+      final next = find.byKey(const ValueKey('coach-next'));
+      for (final (text, pointed) in [
+        ('No menu, abra Patrimônio › Patrimônio › Dívidas e contratos', true),
+        ('Toque em "Novo contrato"', true),
+        ('Toque em "Botão que não está à mostra"', false),
+        (answer, false),
+      ]) {
+        expect(find.textContaining(text), findsOneWidget);
+        expect(cursor, pointed ? findsOneWidget : findsNothing, reason: text);
+        expect(tester.takeException(), isNull);
+        await tester.tap(next);
+        await play(tester);
+      }
+      expect(next, findsNothing);
+    });
   }
 
   testWidgets('voltar e sair no meio fecham o formulário de demonstração', (
