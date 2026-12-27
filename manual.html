@@ -356,7 +356,7 @@
   </ol>
   <ul>
     <li><strong>Conta compartilhada do casal:</strong> em <strong>Nova conta</strong>, ligue <strong>Conta compartilhada do casal</strong> e digite o <strong>e-mail do(a) parceiro(a)</strong> (a pessoa precisa ter cadastro no app com esse e-mail). Ao salvar, a conta é criada e o convite já vai: a pessoa vê <strong>Convite: conta do casal …</strong> ao abrir o app e toca em <strong>Aceitar</strong>. A partir daí a conta aparece no <strong>orçamento dos dois</strong>, com o mesmo saldo: o que cada um lança nela (despesa, receita, baixa, pagamento de fatura ou transferência da sua conta para a do casal) o outro vê, com “Lançado por …”. Cada um continua com o próprio orçamento. Todo lançamento em conta pergunta <strong>Debitar de</strong> (ou <strong>Creditar em</strong>): <strong>Minha conta</strong> ou <strong>Conta do casal</strong>. Em Contas, o saldo total mostra à parte <strong>Minhas contas</strong> e <strong>Conta do casal</strong>; ao editar a conta do casal você convida, remove o(a) parceiro(a) ou sai da conta. Por enquanto, na conta do casal não dá para lançar recorrência nem parcelas, nem lançar pelo WhatsApp.</li>
-    <li><strong>Ajustar saldo:</strong> se o saldo do app não bate com o banco, toque em <strong>Ajustar saldo</strong> no card Saldo atual do Início (e escolha a conta), ou toque na conta e em <strong>Ajustar saldo</strong>. Informe o saldo real e toque em <strong>Ajustar</strong>: o app lança a diferença como “Ajuste de saldo” (receita ou despesa, na data de hoje), e o novo saldo já entra no <strong>Patrimônio</strong>. Para desfazer, exclua esse lançamento.</li>
+    <li><strong>Ajustar saldo:</strong> se o saldo do app não bate com o banco, toque em <strong>Ajustar saldo</strong> no card Saldo atual do Início (e escolha a conta), ou toque na conta e em <strong>Ajustar saldo</strong>. Informe o saldo real e toque em <strong>Ajustar</strong>: o app lança a diferença como “Ajuste de saldo” (receita ou despesa, na data de hoje). Para desfazer, exclua esse lançamento.</li>
     <li><strong>Dependentes da conta:</strong> na mesma tela, quadro <strong>Dependentes</strong> (veja <a href="#dependentes">Dependentes</a>).</li>
     <li><strong>Transferir entre contas:</strong> na conta, use <strong>Transferir</strong>, ou lance uma transação do tipo <strong>Transf.</strong></li>
     <li><strong>Não usa mais a conta?</strong> Edite e desligue <strong>Conta ativa</strong>. Contas com lançamentos não podem ser excluídas; contas inativas não somam no saldo.</li>
@@ -614,7 +614,7 @@
     <li>Na Projeção, toque em <strong>Ajustar mês a mês</strong>. Abre uma grade igual à da Projeção, com os meses nas colunas: receitas, despesas e resultado calculados, e a linha <strong>Ajuste (digite)</strong>.</li>
     <li>Na linha <strong>Ajuste</strong>, digite quanto somar ao resultado de cada mês. Use <strong>-</strong> para tirar (ex.: <code>-500</code>). Dá para fazer conta, como <code>-120*3</code>.</li>
     <li>As linhas <strong>Resultado ajustado</strong> e <strong>Saldo acumulado</strong> mudam enquanto você digita. Use as setas para ver outros meses.</li>
-    <li>Toque em <strong>Salvar</strong>. Cada mês ajustado fica fechado com o novo resultado. Os ajustes de meses até o atual também entram no <strong>Patrimônio</strong>, na linha “Ajustes de resultado (meses fechados)”.</li>
+    <li>Toque em <strong>Salvar</strong>. Cada mês ajustado fica fechado com o novo resultado.</li>
   </ol>
   <ul>
     <li><strong>Tirar o ajuste de um mês:</strong> apague o valor (ou digite 0) e salve. O mês volta ao cálculo automático.</li>
@@ -644,6 +644,23 @@
   </ul>
   <p>O projeto mostra quanto já foi pago, quanto está reservado, o <strong>total dedicado</strong>, quanto falta para o orçamento e, se houver data final, quanto dedicar por mês. Ao pagar algo com dinheiro já reservado, deixe ligado <strong>Usar o que já está reservado</strong>: o valor passa de reservado para pago, sem contar duas vezes. Para desistir de uma reserva, toque em <strong>Liberar</strong>.</p>
   <p>Em <span class="path">Finanças › Contas e cartões › Contas</span>, cada conta mostra quanto do saldo está reservado em projetos e, nos detalhes, quanto está livre. Para comprar no cartão, parcelar ou repetir todo mês, use o link do lançamento completo no fim da tela. A conta do casal ainda não pode ser usada em projetos.</p>
+
+  <h3 id="patrimonio">Patrimônio: o que entra e como lançar um investimento</h3>
+  <p><span class="path">Patrimônio › Patrimônio</span> mostra <strong>investimentos + bens + FGTS − dívidas</strong>. Saldo em conta corrente, conta digital, poupança e dinheiro, faturas do cartão, parcelas a vencer e ajustes de resultado <strong>não entram</strong>: são o dinheiro do dia a dia e continuam no Início, em Contas e em Faturas. A única conta que entra é a do tipo <strong>Investimentos</strong> (a da corretora, por exemplo). As dívidas somam as cadastradas ali e o saldo devedor dos contratos ativos da aba <strong>Dívidas</strong>; não cadastre a mesma dívida nos dois lugares.</p>
+  <p><strong>Lançar um investimento:</strong></p>
+  <ol>
+    <li>Abra <span class="path">Patrimônio › Patrimônio</span> e toque em <strong>Lançar investimento</strong>.</li>
+    <li>Escreva o <strong>nome</strong> (ex.: Tesouro Selic, CDB, Ações). Se já tem investimentos, escolha um deles em <strong>Onde você investiu?</strong> ou <strong>+ Novo investimento</strong>.</li>
+    <li>Informe <strong>quanto investiu</strong> e a <strong>data</strong> (hoje ou uma que já passou).</li>
+    <li>Em <strong>De onde veio o dinheiro?</strong>, escolha <strong>Saiu de uma conta</strong> e a conta: o valor sai do saldo e entra no investimento. Se o dinheiro já estava aplicado, escolha <strong>Já estava investido</strong>: só o patrimônio muda.</li>
+    <li>Toque em <strong>Salvar investimento</strong>.</li>
+  </ol>
+  <ul>
+    <li><strong>Investir mais:</strong> toque no investimento e em <strong>Investir mais</strong>, ou use de novo o <strong>Lançar investimento</strong>.</li>
+    <li><strong>Rendeu ou caiu:</strong> toque no investimento e em <strong>Atualizar valor</strong>, com o valor que aparece no banco ou na corretora. O histórico guarda os valores anteriores.</li>
+    <li><strong>Em Movimentações:</strong> o que saiu da conta aparece como despesa na categoria <strong>Investimentos</strong>. Se você mudar o valor, a data ou excluir esse lançamento, o investimento acompanha. Para uma conta do tipo Investimentos, o app lança uma <strong>transferência</strong>, que não é despesa.</li>
+    <li><strong>Outros bens:</strong> imóvel, carro e o que você deve entram por <strong>Adicionar bem</strong> e <strong>Adicionar dívida</strong>, na mesma tela.</li>
+  </ul>
 
   <h3 id="calculadora">Calculadora e anotações</h3>
   <p>Uma calculadora comum com um bloco de anotações para planejar compras, dividir contas ou guardar cálculos. Abra por <span class="path">Análises › Calculadora e anotações</span> ou, de qualquer tela, pelo botão <strong>Calculadora</strong> no rodapé do menu lateral (abre por cima da tela em que você está; feche no X).</p>
