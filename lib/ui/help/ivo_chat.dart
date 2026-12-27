@@ -201,8 +201,10 @@ class IvoChatState extends State<IvoChat> {
     _add(reply);
   }
 
-  Map<String, String> get _screens =>
-      menuPaths(isAdmin: _read<AuthController>()?.isAdmin ?? false);
+  Map<String, String> get _screens => menuPaths(
+    isAdmin: _read<AuthController>()?.isAdmin ?? false,
+    adminScreens: _read<AuthController>()?.user?.adminScreens ?? const {},
+  );
 
   /// Passo a passo pronto para a resposta: o que a IA indicou ou, se ela
   /// respondeu pelo manual sem indicar, o que casa com certeza com a pergunta.

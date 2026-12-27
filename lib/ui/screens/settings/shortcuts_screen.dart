@@ -22,16 +22,16 @@ class ShortcutsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final isAdmin = context.watch<AuthController>().user?.isAdmin ?? false;
+    final user = context.watch<AuthController>().user;
     final all = resolveShortcuts(fc.data.settings.shortcuts);
-    bool allowed(String id) => isAdmin || !(menuDest(id)?.adminOnly ?? false);
+    bool allowed(String id) => screenVisibleTo(user, id);
     final ids = [
       for (final id in all)
         if (allowed(id)) id,
     ];
     void save(List<String> next) => fc.saveShortcuts([
       ...next,
-      // Telas de administrador salvas antes não se perdem.
+      // Telas só do administrador salvas antes não se perdem.
       for (final id in all)
         if (!allowed(id)) id,
     ]);

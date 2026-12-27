@@ -286,6 +286,16 @@ const Map<String, HelpGuide> helpGuides = {
       HelpStep(Icons.insights_outlined, 'Role a tela para ver funil, retenção, resultado mês a mês e por canal.'),
     ],
   ),
+  'screen-access': HelpGuide(
+    title: 'Telas dos usuários',
+    intro: 'Escolha quais telas os usuários veem. As desligadas ficam só para os administradores.',
+    steps: [
+      HelpStep(Icons.toggle_on_outlined, 'Desligue uma tela para deixá-la só para os administradores. Salva na hora.'),
+      HelpStep(Icons.visibility_off_outlined, 'Ela some do menu, da pesquisa, dos favoritos, dos atalhos e das indicações do Ivo para os demais usuários.'),
+      HelpStep(Icons.storage_outlined, 'Os dados já lançados não são apagados: ligue de novo e tudo volta como estava.'),
+      HelpStep(Icons.restart_alt, 'Toque em "Liberar todas" para voltar ao padrão.'),
+    ],
+  ),
   'suggestions-admin': HelpGuide(
     title: 'Sugestões recebidas',
     intro: 'Veja as sugestões que os usuários enviaram e responda a cada uma.',

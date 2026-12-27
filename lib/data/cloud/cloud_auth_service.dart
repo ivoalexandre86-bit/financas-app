@@ -57,6 +57,9 @@ class CloudAuthService implements AuthService {
       pendingInvites: (u['pendingInvites'] as num?)?.toInt() ?? 0,
       phone: (u['phone'] as String?) ?? '',
       phoneVerified: u['phoneVerified'] == true,
+      adminScreens: {
+        if (u['adminScreens'] case final List l) ...l.whereType<String>(),
+      },
     );
   }
 

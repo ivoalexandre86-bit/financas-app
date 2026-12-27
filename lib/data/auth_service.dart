@@ -35,6 +35,9 @@ class AppUser {
 
   /// Telefone confirmado pelo WhatsApp (hoje: é o número ligado ao bot).
   final bool phoneVerified;
+
+  /// Telas que o administrador deixou só para ele (ids do menu).
+  final Set<String> adminScreens;
   const AppUser({
     required this.id,
     required this.name,
@@ -47,6 +50,7 @@ class AppUser {
     this.pendingInvites = 0,
     this.phone = '',
     this.phoneVerified = false,
+    this.adminScreens = const {},
   });
 
   bool get hasPhone => phone.isNotEmpty;
