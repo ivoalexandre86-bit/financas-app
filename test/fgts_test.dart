@@ -132,7 +132,7 @@ void main() {
       final nw = fc.netWorthEngine.compute(fc.assets);
       expect(nw.fgts, const Money(2000000));
       expect(nw.assets, Money.zero);
-      expect(nw.total, nw.accounts + const Money(2000000));
+      expect(nw.total, const Money(2000000));
 
       final e = fc.engine;
       final range = MonthRange.starting(e.currentMonth, 12);

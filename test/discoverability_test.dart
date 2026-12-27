@@ -103,14 +103,13 @@ void main() {
     expect(find.text('Bia'), findsOneWidget);
   });
 
-  test('ajustes de saldo e de resultado refletem no patrimônio', () async {
+  test('ajustes de saldo e de resultado não mexem no patrimônio', () async {
     final fc = FinanceController(MemoryRepo());
     await fc.load();
     await fc.saveAccount(
       Account(id: 'a1', name: 'Nubank', initialBalance: const Money(10000)),
     );
-    final before = fc.netWorthEngine.compute(const []).total;
-    expect(before, const Money(10000));
+    expect(fc.netWorthEngine.compute(const []).total, Money.zero);
 
     // Ajustar saldo (lança a diferença na conta).
     await fc.saveTransaction(
@@ -123,18 +122,16 @@ void main() {
         accountId: 'a1',
       ),
     );
-    expect(fc.netWorthEngine.compute(const []).total, const Money(15000));
+    expect(fc.netWorthEngine.compute(const []).total, Money.zero);
 
-    // Ajuste do resultado de um mês passado entra; de um mês futuro, não.
     final now = YearMonth.now();
     await fc.saveMonthAdjustments({
       now.add(-1): const Money(-2000),
       now.add(2): const Money(9999),
     });
     final nw = fc.netWorthEngine.compute(const []);
-    expect(nw.resultAdjustments, const Money(-2000));
-    expect(nw.total, const Money(13000));
+    expect(nw.total, Money.zero);
     final hist = fc.netWorthEngine.history(const [], maxMonths: 3);
-    expect(hist.last.value, const Money(13000));
+    expect(hist.last.value, Money.zero);
   });
 }

@@ -6,21 +6,20 @@ import '../../../core/ids.dart';
 import '../../../core/money.dart';
 import '../../../domain/engine/networth_engine.dart';
 import '../../../domain/models/asset.dart';
+import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
-import '../../widgets/plan_upsell.dart';
 import '../../widgets/remembered_filters.dart';
 import '../../widgets/sort_grid.dart';
 import '../../widgets/tx_grid.dart';
 import '../../widgets/view_mode.dart';
+import '../accounts/accounts_screen.dart' show AccountDetailsScreen;
 import '../fgts/fgts_screen.dart';
 import '../../app_shell.dart';
-
-/// Bens e dívidas que o plano Grátis permite.
-const gratisAssetLimit = 2;
+import 'investment_entry_screen.dart';
 
 IconData assetIcon(AssetKind k) => switch (k) {
   AssetKind.realEstate => Icons.home_outlined,
@@ -72,7 +71,7 @@ class FgtsNetWorthCard extends StatelessWidget {
   }
 }
 
-/// Patrimônio líquido: contas + bens − dívidas − cartões − parcelas.
+/// Patrimônio líquido: investimentos + bens + FGTS − dívidas.
 class NetWorthScreen extends StatefulWidget {
   /// Embutida como aba da Central de Patrimônio: sem AppBar própria; o seletor
   /// de visão (cards/grade) vai para um cabeçalho inline.
@@ -97,17 +96,7 @@ class _NetWorthScreenState extends State<NetWorthScreen>
       view = FilterJson.enumOrNull(ViewMode.values, saved['view']) ?? view;
 
   void _new(BuildContext context, {bool liability = false}) {
-    final fc = context.read<FinanceController>();
-    if (isGratisPlan(context, listen: false) &&
-        fc.assets.where((a) => !a.isFgts).length >= gratisAssetLimit) {
-      showPlanUpsell(
-        context,
-        feature:
-            'No plano Grátis você pode registrar $gratisAssetLimit bens ou '
-            'dívidas. Assine o Básico para acompanhar todo o seu patrimônio.',
-      );
-      return;
-    }
+    if (!canAddAsset(context)) return;
     push(context, AssetFormScreen(liability: liability));
   }
 
@@ -117,7 +106,11 @@ class _NetWorthScreenState extends State<NetWorthScreen>
     final nwe = fc.netWorthEngine;
     final nw = nwe.compute(fc.assets);
     final points = nwe.history(fc.assets);
-    final goods = fc.assets.where((a) => !a.isLiability && !a.isFgts).toList();
+    final investments = fc.assets.where((a) => a.isInvestment).toList();
+    final accounts = fc.investmentAccounts;
+    final goods = fc.assets
+        .where((a) => !a.isLiability && !a.isFgts && !a.isInvestment)
+        .toList();
     final debts = fc.assets.where((a) => a.isLiability).toList();
     final viewToggle = ViewModeToggle(
       keyPrefix: 'networth',
@@ -133,11 +126,11 @@ class _NetWorthScreenState extends State<NetWorthScreen>
               actions: [viewToggle],
             ),
       floatingActionButton: FloatingActionButton.extended(
-        isExtended: !isPhone(context),
+        key: const ValueKey('networth-invest'),
         heroTag: 'fab-asset',
-        onPressed: () => _new(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Novo bem'),
+        onPressed: () => openInvestmentEntry(context),
+        icon: const Icon(Icons.trending_up),
+        label: const Text('Lançar investimento'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -145,10 +138,7 @@ class _NetWorthScreenState extends State<NetWorthScreen>
           if (widget.embedded)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: viewToggle,
-              ),
+              child: Align(alignment: Alignment.centerRight, child: viewToggle),
             ),
           NetWorthSummary(netWorth: nw),
           const SizedBox(height: 12),
@@ -160,9 +150,9 @@ class _NetWorthScreenState extends State<NetWorthScreen>
                 SizedBox(height: 160, child: NetWorthChart(points: points)),
                 const SizedBox(height: 8),
                 Text(
-                  'Meses anteriores: saldo das contas + bens − dívidas pelo '
-                  'histórico de valores, mais os ajustes de resultado dos '
-                  'meses fechados. O mês atual inclui cartões e parcelas.',
+                  'Investimentos + bens + FGTS − dívidas no fim de cada mês, '
+                  'pelo histórico de valores. Saldo em conta corrente e '
+                  'faturas do cartão não entram.',
                   style: context.text.bodySmall?.copyWith(
                     color: context.fin.subtle,
                   ),
@@ -173,43 +163,51 @@ class _NetWorthScreenState extends State<NetWorthScreen>
           const SizedBox(height: 12),
           FgtsNetWorthCard(fgts: fc.fgts),
           const SizedBox(height: 12),
-          if (goods.isEmpty && debts.isEmpty)
-            SectionCard(
-              title: 'Bens e dívidas',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Registre imóveis, veículos e investimentos, e também '
-                    'financiamentos e empréstimos que não estão no app.',
-                    style: context.text.bodyMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: () => _new(context),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Adicionar bem'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => _new(context, liability: true),
-                        icon: const Icon(Icons.remove),
-                        label: const Text('Adicionar dívida'),
-                      ),
-                    ],
-                  ),
-                ],
+          if (view == ViewMode.grid && fc.assets.any((a) => !a.isFgts)) ...[
+            AssetsGrid(assets: [...investments, ...goods, ...debts]),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _new(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Adicionar bem'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _new(context, liability: true),
+                  icon: const Icon(Icons.remove),
+                  label: const Text('Adicionar dívida'),
+                ),
+              ],
+            ),
+            if (accounts.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _Group(
+                title: 'Contas de investimento',
+                items: const [],
+                accounts: accounts,
+                onAdd: () => openInvestmentEntry(context),
+                addLabel: 'Lançar investimento',
               ),
-            )
-          else if (view == ViewMode.grid)
-            AssetsGrid(assets: [...goods, ...debts])
-          else ...[
+            ],
+          ] else ...[
+            _Group(
+              title: 'Investimentos',
+              items: investments,
+              accounts: accounts,
+              empty:
+                  'Tesouro, CDB, ações, fundos, previdência. Diga onde '
+                  'investiu, quanto e de qual conta saiu.',
+              onAdd: () => openInvestmentEntry(context),
+              addLabel: 'Lançar investimento',
+            ),
+            const SizedBox(height: 12),
             _Group(
               title: 'Bens',
               items: goods,
+              empty: 'Imóveis, veículos e outros bens de valor.',
               onAdd: () => _new(context),
               addLabel: 'Adicionar bem',
             ),
@@ -217,8 +215,21 @@ class _NetWorthScreenState extends State<NetWorthScreen>
             _Group(
               title: 'Dívidas',
               items: debts,
+              empty: nwe.contracts.isPositive
+                  ? null
+                  : 'O que você deve e ainda não cadastrou na aba Dívidas.',
               onAdd: () => _new(context, liability: true),
               addLabel: 'Adicionar dívida',
+              extra: nwe.contracts.isPositive
+                  ? ListTile(
+                      key: const ValueKey('networth-contracts'),
+                      leading: const Icon(Icons.request_quote_outlined),
+                      title: const Text('Contratos da aba Dívidas'),
+                      subtitle: const Text('Saldo devedor somado'),
+                      trailing: MoneyText(-nwe.contracts, colorize: true),
+                    )
+                  : null,
+              extraTotal: nwe.contracts,
             ),
           ],
         ],
@@ -270,34 +281,10 @@ class NetWorthSummary extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          line('accounts', 'Saldo das contas ativas', nw.accounts),
+          line('investments', 'Investimentos', nw.investments),
           line('assets', 'Bens', nw.assets),
           if (!nw.fgts.isZero) line('fgts', 'FGTS', nw.fgts),
-          line(
-            'liabilities',
-            'Dívidas registradas',
-            nw.liabilities,
-            minus: true,
-          ),
-          line(
-            'invoices',
-            'Faturas de cartão em aberto',
-            nw.cardInvoices,
-            minus: true,
-          ),
-          line(
-            'installments',
-            'Parcelas a vencer',
-            nw.installments,
-            minus: true,
-          ),
-          if (!nw.resultAdjustments.isZero)
-            line(
-              'adjustments',
-              'Ajustes de resultado (meses fechados)',
-              nw.resultAdjustments.abs(),
-              minus: nw.resultAdjustments.isNegative,
-            ),
+          line('liabilities', 'Dívidas', nw.liabilities, minus: true),
           const Divider(),
           Row(
             children: [
@@ -418,16 +405,31 @@ class _Group extends StatelessWidget {
   final List<Asset> items;
   final VoidCallback onAdd;
   final String addLabel;
+
+  /// Contas do tipo Investimentos, listadas junto.
+  final List<Account> accounts;
+
+  /// Texto quando não há nada na lista.
+  final String? empty;
+  final Widget? extra;
+  final Money extraTotal;
   const _Group({
     required this.title,
     required this.items,
+    this.accounts = const [],
+    this.empty,
+    this.extra,
+    this.extraTotal = Money.zero,
     required this.onAdd,
     required this.addLabel,
   });
 
   @override
   Widget build(BuildContext context) {
-    final total = items.fold(Money.zero, (a, x) => a + x.value);
+    final engine = context.watch<FinanceController>().engine;
+    final total =
+        items.fold(extraTotal, (a, x) => a + x.value) +
+        accounts.map((a) => engine.accountBalance(a.id)).sum();
     return SectionCard(
       title: title,
       trailing: MoneyText(
@@ -438,6 +440,37 @@ class _Group extends StatelessWidget {
       child: Column(
         children: [
           for (final a in items) AssetTile(asset: a),
+          for (final a in accounts)
+            ListTile(
+              key: ValueKey('networth-account-${a.id}'),
+              leading: CircleAvatar(
+                backgroundColor: context.fin.positive.withValues(alpha: 0.12),
+                child: Icon(
+                  Icons.account_balance_outlined,
+                  color: context.fin.positive,
+                  size: 20,
+                ),
+              ),
+              title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: const Text('Conta de investimentos · saldo atual'),
+              trailing: MoneyText(
+                engine.accountBalance(a.id),
+                colorize: true,
+                style: context.text.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () => push(context, AccountDetailsScreen(accountId: a.id)),
+            ),
+          ?extra,
+          if (empty != null && items.isEmpty && accounts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(empty!, style: context.text.bodyMedium),
+              ),
+            ),
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
@@ -636,8 +669,17 @@ class AssetDetailsScreen extends StatelessWidget {
             onPressed: () async {
               if (!await confirmDialog(
                 context,
-                title: 'Excluir ${a.isLiability ? 'dívida' : 'bem'}?',
-                message: 'O item e o histórico de valores serão apagados.',
+                title:
+                    'Excluir ${a.isLiability
+                        ? 'dívida'
+                        : a.isInvestment
+                        ? 'investimento'
+                        : 'bem'}?',
+                message: a.moves.isEmpty
+                    ? 'O item e o histórico de valores serão apagados.'
+                    : 'O item e o histórico de valores serão apagados. Os '
+                          'lançamentos que saíram da conta continuam em '
+                          'Movimentações.',
               )) {
                 return;
               }
@@ -651,9 +693,11 @@ class AssetDetailsScreen extends StatelessWidget {
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
         heroTag: 'fab-asset-value',
-        onPressed: () => _valueDialog(context, a),
-        icon: const Icon(Icons.update),
-        label: const Text('Atualizar valor'),
+        onPressed: () => a.isInvestment
+            ? openInvestmentEntry(context, target: a)
+            : _valueDialog(context, a),
+        icon: Icon(a.isInvestment ? Icons.add : Icons.update),
+        label: Text(a.isInvestment ? 'Investir mais' : 'Atualizar valor'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -679,6 +723,23 @@ class AssetDetailsScreen extends StatelessWidget {
                 if (a.notes.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(a.notes, style: context.text.bodyMedium),
+                ],
+                if (a.isInvestment) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    key: const ValueKey('investment-update-value'),
+                    onPressed: () => _valueDialog(context, a),
+                    icon: const Icon(Icons.update),
+                    label: const Text('Atualizar valor'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Rendeu ou caiu? Atualize com o valor que aparece no '
+                    'banco ou na corretora.',
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.fin.subtle,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -801,7 +862,11 @@ class _AssetFormScreenState extends State<AssetFormScreen> {
         title: Text(
           isNew
               ? (liability ? 'Nova dívida' : 'Novo bem')
-              : (liability ? 'Editar dívida' : 'Editar bem'),
+              : liability
+              ? 'Editar dívida'
+              : kind == AssetKind.investment
+              ? 'Editar investimento'
+              : 'Editar bem',
         ),
       ),
       body: Form(
@@ -837,7 +902,7 @@ class _AssetFormScreenState extends State<AssetFormScreen> {
                 labelText: 'Nome',
                 hintText: liability
                     ? 'Ex.: Financiamento do apartamento'
-                    : 'Ex.: Apartamento, Carro, Tesouro Direto',
+                    : 'Ex.: Apartamento, Carro',
               ),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
