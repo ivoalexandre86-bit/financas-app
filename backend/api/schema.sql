@@ -757,3 +757,17 @@ create table if not exists password_resets (
   day_start  timestamptz not null default now(),
   day_count  int not null default 1
 );
+
+-- Uso das telas ----------------------------------------------------------------
+-- Quantas vezes cada pessoa abriu cada tela no dia (painel do negócio, ver
+-- usage.js). Só a contagem: nenhum valor, descrição ou conteúdo. Vale por 13
+-- meses e some junto com a conta.
+create table if not exists screen_usage (
+  user_id uuid not null references users (id) on delete cascade,
+  day     date not null,
+  screen  text not null,
+  opens   int not null default 0,
+  primary key (user_id, day, screen)
+);
+create index if not exists screen_usage_day_idx on screen_usage (day);
+delete from screen_usage where day < current_date - interval '13 months';

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/growth.dart';
 import '../../app_shell.dart' show ShellMenuButton;
 import '../../nav.dart';
 import '../../widgets/common.dart';
 import '../../widgets/entry_origin.dart';
 import '../../widgets/header_actions.dart';
-import '../installments/installments_screen.dart'
-    show InstallmentsScreen;
+import '../installments/installments_screen.dart' show InstallmentsScreen;
 import '../recurring/recurring_screen.dart' show RecurringScreen;
 import '../recurring/recurring_form_screen.dart';
 import 'entries_screen.dart' show EntriesScreen;
@@ -35,11 +35,8 @@ class _EntriesCenterScreenState extends State<EntriesCenterScreen>
   late final TabController _tabs = TabController(
     length: 3,
     vsync: this,
-    initialIndex:
-        (EntriesCenterScreen.requestedTab.value ?? widget.initialTab).clamp(
-          0,
-          2,
-        ),
+    initialIndex: (EntriesCenterScreen.requestedTab.value ?? widget.initialTab)
+        .clamp(0, 2),
   );
 
   final _originRequest = ValueNotifier<Set<EntryOrigin>?>(null);
@@ -57,6 +54,11 @@ class _EntriesCenterScreenState extends State<EntriesCenterScreen>
     _tabs.addListener(() {
       if (!_tabs.indexIsChanging) setState(() {});
     });
+    Growth.screenTabs(_tabs, const [
+      'transactions',
+      'recurring',
+      'installments',
+    ]);
     EntriesCenterScreen.requestedTab.value = null;
     _takeOriginRequest();
     EntriesCenterScreen.requestedTab.addListener(_takeTab);
@@ -113,7 +115,10 @@ class _EntriesCenterScreenState extends State<EntriesCenterScreen>
               key: ValueKey('entries-tab-movimentacoes'),
               text: 'Movimentações',
             ),
-            Tab(key: ValueKey('entries-tab-recorrencias'), text: 'Recorrências'),
+            Tab(
+              key: ValueKey('entries-tab-recorrencias'),
+              text: 'Recorrências',
+            ),
             Tab(
               key: ValueKey('entries-tab-parcelamentos'),
               text: 'Parcelamentos',

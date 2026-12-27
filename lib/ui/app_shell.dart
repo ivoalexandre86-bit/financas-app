@@ -86,6 +86,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // Uso do dia (retenção); o servidor conta uma vez por dia.
     Growth.track('active');
+    Growth.screen(selected, start: true);
   }
 
   @override
@@ -185,6 +186,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void select(String id) {
     // Versão nova pendente? Trocar de página é um momento seguro para aplicar.
     applyUpdateOnNavigation();
+    Growth.screen(_entriesAliases.containsKey(id) ? 'transactions' : id);
     setState(() {
       final alias = _entriesAliases[id];
       if (alias != null) {

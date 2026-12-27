@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show TabController;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cloud/api_client.dart';
@@ -95,6 +96,30 @@ abstract final class Growth {
   static void track(String name, [Map<String, Object?> props = const {}]) {
     if (_api?.token == null) return;
     unawaited(_post(name, props));
+  }
+
+  static String? _lastScreen;
+
+  /// Conta a abertura de uma tela do menu (painel do negócio). Vai só o id
+  /// da tela, sem valores nem conteúdo. Repetir a tela que já está aberta não
+  /// conta; [start] marca a entrada no app e conta sempre.
+  static void screen(String id, {bool start = false}) {
+    if (!start && id == _lastScreen) return;
+    _lastScreen = id;
+    final api = _api;
+    if (api?.token == null) return;
+    unawaited(
+      api!
+          .post('usage/screen', {'screen': id}, const Duration(seconds: 10))
+          .then<void>((_) {}, onError: (_) {}),
+    );
+  }
+
+  /// Conta também as abas de uma central: [ids] traz o id de cada aba.
+  static void screenTabs(TabController tabs, List<String> ids) {
+    tabs.addListener(() {
+      if (!tabs.indexIsChanging) screen(ids[tabs.index]);
+    });
   }
 
   static Future<bool> _post(
