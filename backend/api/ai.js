@@ -2,19 +2,23 @@
 // preencher o lançamento e o assistente que responde perguntas sobre as
 // finanças do usuário.
 //
-// O assistente recebe um retrato das finanças já calculado pelo app (o
-// mesmo motor das telas, na visão de caixa) e só responde com base nele.
+// O assistente (Ivo, ver ivo.js) recebe um retrato das finanças já calculado
+// pelo app (o mesmo motor das telas, na visão de caixa) e o manual, e só
+// responde com base neles. O que ele não sabe vira uma dúvida para o
+// administrador (ver suggestions.js).
 
 const Anthropic = require('@anthropic-ai/sdk');
 const { buildContext, normalizeDraft } = require('./whatsapp/ledger');
 const { findAccessKey } = require('./whatsapp/establishments');
 const { accessOf } = require('./billing');
+const { createIvo } = require('./ivo');
+const { logDoubt, lessons, answeredDoubts, markDoubtsSeen } = require('./suggestions');
 
 /** Usos da IA por mês por usuário (administradores não têm limite). */
 const MONTHLY_LIMIT = 300;
 const FREE_MONTHLY_LIMIT = 10;
 const MAX_SNAPSHOT = 20_000;
-const MAX_HISTORY = 8;
+const MAX_TOPICS = 60;
 const ASSISTANT_MODEL = 'claude-haiku-5-5';
 const AUDIO_TYPES = /^audio\/(webm|ogg|mp4|mpeg|mp3|m4a|aac|wav|x-m4a|x-wav)(;.*)?$/;
 /** Comprovante guardado: foto já reduzida pelo app (máx. 3 MB). */
@@ -26,12 +30,6 @@ const MEDIA_TYPES = new Set([
   'image/webp',
   'application/pdf',
 ]);
-
-const ASSISTANT_SYSTEM = `Você é o assistente financeiro do app Finanças, de finanças pessoais, e conversa em português do Brasil.
-
-Responda apenas com base no retrato das finanças do usuário que vem na mensagem (valores em reais, visão de caixa: compras no cartão contam no mês de pagamento da fatura). Se a informação não estiver no retrato, diga que não tem esse dado e sugira onde ver no app (Transações, Faturas, Projeção, Orçamentos, Metas).
-
-Seja direto e curto: no máximo uns 200 palavras, em parágrafos curtos ou listas, valores no formato R$ 1.234,56. Pode fazer contas, comparar meses, apontar gastos que cresceram e sugerir cortes ou metas realistas. Não invente lançamentos, não dê recomendação de investimento específico (produto, ação, fundo) e não fale de assuntos fora das finanças do usuário.`;
 
 const CONTRACT_MODEL = 'claude-sonnet-5-5';
 
@@ -141,46 +139,7 @@ function normalizeContract(raw) {
 function createAi({ apiKey, model = ASSISTANT_MODEL, extract, transcribe, log = console.log }) {
   const client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 });
 
-  async function ask({ question, snapshot, history = [] }) {
-    const messages = [];
-    for (const h of history.slice(-MAX_HISTORY)) {
-      messages.push({
-        role: h.role === 'assistant' ? 'assistant' : 'user',
-        content: String(h.text ?? '').slice(0, 4000) || '...',
-      });
-    }
-    // A conversa começa sempre pelo usuário e alterna os papéis.
-    while (messages.length && messages[0].role !== 'user') messages.shift();
-    const merged = [];
-    for (const m of messages) {
-      const last = merged[merged.length - 1];
-      if (last && last.role === m.role) last.content += `\n\n${m.content}`;
-      else merged.push({ ...m });
-    }
-    const content =
-      `Retrato das finanças do usuário:\n${snapshot}\n\nPergunta:\n${question}`;
-    if (merged.length && merged[merged.length - 1].role === 'user') {
-      merged.push({ role: 'assistant', content: 'Certo.' });
-    }
-    merged.push({ role: 'user', content });
-    const res = await client.messages.create({
-      model,
-      max_tokens: 4000,
-      system: ASSISTANT_SYSTEM,
-      messages: merged,
-    });
-    log(
-      `Assistente IA: ${res.model ?? model} in=${res.usage?.input_tokens ?? 0} ` +
-        `out=${res.usage?.output_tokens ?? 0}`,
-    );
-    if (res.stop_reason === 'refusal') return null;
-    const cut = res.stop_reason === 'max_tokens' ? '\n\n(Resposta cortada por ser longa. Peça um resumo.)' : '';
-    return res.content
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-      .trim() + cut;
-  }
+  const ask = createIvo({ client, model, log });
 
   async function readContract({ media, text }) {
     const content = [];
@@ -216,6 +175,15 @@ function createAi({ apiKey, model = ASSISTANT_MODEL, extract, transcribe, log = 
 }
 
 /**
+ * A pergunta como a pessoa escreveu. Versões antigas do app mandam a dúvida
+ * de uso dentro de um texto de instruções, entre « e ».
+ */
+function plainQuestion(v) {
+  const q = String(v ?? '').trim();
+  return (/^Você é o assistente de AJUDA[\s\S]*«([\s\S]*)»$/.exec(q)?.[1] ?? q).trim();
+}
+
+/**
  * Rotas /ai/*. Sem `ai` (sem ANTHROPIC_API_KEY), respondem 503.
  */
 function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
@@ -239,6 +207,16 @@ function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
         `Você usou os ${limit} pedidos à IA deste mês. O limite volta no dia 1º.`,
       );
     }
+  }
+
+  /** Devolve o uso quando o Ivo não soube responder. */
+  async function uncount(user) {
+    if (user.is_admin) return;
+    await pool.query(
+      `update ai_usage set calls = greatest(calls - 1, 0)
+        where user_id = $1 and month = $2`,
+      [user.id, new Date().toISOString().slice(0, 7)],
+    );
   }
 
   app.get(
@@ -413,24 +391,65 @@ function mountAi(app, { pool, authed, wrap, HttpError, ai }) {
     }),
   );
 
+  // Pergunta ao Ivo. `status`: responde, nao_sei (a dúvida é registrada
+  // para o administrador; `registered`) ou fora_do_assunto.
   app.post(
     '/ai/ask',
     authed,
     wrap(async (req, res) => {
       needAi();
-      const { question, snapshot, history } = req.body ?? {};
-      const q = String(question ?? '').trim();
+      const { question, snapshot, history, topics } = req.body ?? {};
+      const q = plainQuestion(question).slice(0, 2000);
       if (!q) throw new HttpError(400, 'Escreva uma pergunta.');
       await count(req.user);
-      const answer = await ai.ask({
-        question: q.slice(0, 2000),
-        snapshot: String(snapshot ?? '').slice(0, MAX_SNAPSHOT),
-        history: Array.isArray(history) ? history : [],
+      let reply;
+      try {
+        reply = await ai.ask({
+          question: q,
+          snapshot: String(snapshot ?? '').slice(0, MAX_SNAPSHOT),
+          history: Array.isArray(history) ? history : [],
+          lessons: await lessons(pool),
+          topics: (Array.isArray(topics) ? topics : [])
+            .filter((t) => typeof t?.id === 'string' && typeof t?.title === 'string')
+            .slice(0, MAX_TOPICS)
+            .map((t) => ({ id: t.id.slice(0, 60), title: t.title.slice(0, 120) })),
+        });
+      } catch (e) {
+        await uncount(req.user);
+        throw e;
+      }
+      let registered = false;
+      if (reply.status === 'nao_sei') {
+        await uncount(req.user);
+        registered = await logDoubt(pool, req.user.id, q);
+      }
+      res.json({
+        ...reply,
+        registered,
+        answer: registered
+          ? `${reply.answer} Registrei a sua dúvida para a gente analisar. Quando houver resposta, eu aviso aqui.`
+          : reply.answer,
       });
-      if (!answer) throw new HttpError(422, 'Não consegui responder essa pergunta.');
-      res.json({ answer });
+    }),
+  );
+
+  // Dúvidas da pessoa que o administrador respondeu e ela ainda não viu.
+  app.get(
+    '/ai/doubts',
+    authed,
+    wrap(async (req, res) => {
+      res.json({ doubts: await answeredDoubts(pool, req.user.id) });
+    }),
+  );
+
+  app.post(
+    '/ai/doubts/seen',
+    authed,
+    wrap(async (req, res) => {
+      await markDoubtsSeen(pool, req.user.id, req.body?.ids);
+      res.json({ ok: true });
     }),
   );
 }
 
-module.exports = { createAi, mountAi, ASSISTANT_MODEL, normalizeContract, CONTRACT_SCHEMA };
+module.exports = { createAi, mountAi, plainQuestion, ASSISTANT_MODEL, normalizeContract, CONTRACT_SCHEMA };
