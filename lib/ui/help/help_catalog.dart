@@ -988,7 +988,7 @@ const List<HelpTopic> helpTopics = [
     ],
     intro: 'Ocultar os valores para não mostrarem na tela.',
     steps: [
-      HelpStep(Icons.menu, 'No menu, desça até "Atalhos".'),
+      HelpStep(Icons.menu, 'No menu, abra a categoria "Atalhos".'),
       HelpStep(
         Icons.visibility_off_outlined,
         'Toque em "Ocultar valores". Saldos e valores viram R\$ ••••.',
@@ -1006,10 +1006,11 @@ const List<HelpTopic> helpTopics = [
         goto: 'home',
         targets: [
           'key:menu-hide-values',
+          'key:side-menu-group-shortcuts',
           'key:shell-menu-button',
           'anchor:menu',
         ],
-        text: 'No menu, em "Atalhos", toque em "Ocultar valores". No celular, o menu abre no botão ☰.',
+        text: 'No menu, abra "Atalhos" e toque em "Ocultar valores". No celular, o menu abre no botão ☰.',
         example: 'R\$ 1.250,00 vira R\$ ••••.',
       ),
       TourStep(

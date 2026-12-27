@@ -2101,7 +2101,7 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
-  /// Salva a seção "Atalhos" do menu (nulo = padrão), na hora.
+  /// Salva a categoria "Atalhos" do menu (nulo = padrão), na hora.
   Future<void> saveShortcuts(List<String>? ids) {
     final s = data.settings.copyWith(
       shortcuts: ids,

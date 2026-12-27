@@ -83,6 +83,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('App bloqueado'), findsNothing);
     // Bloquear de novo pelo menu.
+    await tester.tap(find.byKey(const ValueKey('side-menu-group-shortcuts')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('menu-lock')));
     await tester.pump();
     expect(find.text('App bloqueado'), findsOneWidget);
@@ -91,6 +93,8 @@ void main() {
   testWidgets('menu oculta e mostra os valores', (tester) async {
     final fc = await pumpShell(tester);
     expect(find.text('App bloqueado'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('side-menu-group-shortcuts')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('menu-hide-values')));
     await tester.pump(const Duration(milliseconds: 500));
     expect(fc.data.settings.hideValues, isTrue);

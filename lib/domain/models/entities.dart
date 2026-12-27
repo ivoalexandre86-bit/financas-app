@@ -1527,7 +1527,7 @@ class AppSettings {
   /// marcadas, mostradas no topo do menu para acesso rápido. Vazio = nenhuma.
   final List<String> favorites;
 
-  /// Seção "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
+  /// Categoria "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
   /// telas, na ordem. Nulo = padrão.
   final List<String>? shortcuts;
 

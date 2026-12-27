@@ -90,7 +90,7 @@ class SettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.bolt_outlined),
             title: const Text('Atalhos do menu'),
             subtitle: const Text(
-              'Escolha o que aparece em Atalhos, no fim do menu, e a ordem.',
+              'Escolha o que aparece na categoria Atalhos do menu e a ordem.',
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(
