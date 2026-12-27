@@ -154,7 +154,7 @@ class FinanceController extends ChangeNotifier {
   List<DebtScenario> debtScenarios = [];
 
   /// Patrimônio líquido, sempre sobre o [engine] atual.
-  NetWorthEngine get netWorthEngine => NetWorthEngine(engine);
+  NetWorthEngine get netWorthEngine => NetWorthEngine(engine, debts: debts);
 
   /// Cálculos de orçamentos e metas, sempre sobre o [engine] atual.
   BudgetEngine get budgetEngine => _budgetEngine?.engine == engine
@@ -562,13 +562,58 @@ class FinanceController extends ChangeNotifier {
   Map<String, (int, int)> _budgetShares = const {};
 
   Future<void> _commit(List<WriteOp> ops) async {
-    if (!_touchesJoint(ops)) {
-      await repo.write(ops);
-      _set(await repo.load());
-      notifyListeners();
-      return;
+    final before = assets;
+    ops = [...ops, ..._syncAssetMoves(ops)];
+    try {
+      if (!_touchesJoint(ops)) {
+        await repo.write(ops);
+        _set(await repo.load());
+        notifyListeners();
+        return;
+      }
+      await _commitJoint(ops);
+    } catch (_) {
+      assets = before;
+      rethrow;
     }
-    await _commitJoint(ops);
+  }
+
+  /// Lançamentos de aporte alterados ou excluídos em [ops]: ajusta o valor do
+  /// investimento e devolve o que gravar.
+  List<WriteOp> _syncAssetMoves(List<WriteOp> ops) {
+    final changed = <String, Asset>{};
+    for (final op in ops) {
+      if (op.coll != Coll.transactions) continue;
+      final a = assets
+          .where((a) => a.moves.any((m) => m.txId == op.id))
+          .firstOrNull;
+      if (a == null) continue;
+      final cur = changed[a.id] ?? a;
+      final j = op.json;
+      final Asset next;
+      if (j == null) {
+        next = cur.withoutMove(op.id);
+      } else {
+        final t = FinTransaction.fromJson(j);
+        final counts =
+            t.type == TransactionType.expense &&
+            t.status == TransactionStatus.completed;
+        next = cur.withMove(
+          AssetMove(
+            txId: t.id,
+            date: Dates.dateOnly(t.date),
+            amount: counts ? t.amount : Money.zero,
+          ),
+        );
+      }
+      if (!identical(next, cur)) changed[a.id] = next;
+    }
+    if (changed.isEmpty) return const [];
+    assets = [for (final a in assets) changed[a.id] ?? a];
+    return [
+      for (final a in changed.values)
+        WriteOp.put(Coll.assets, a.id, a.toJson()),
+    ];
   }
 
   // ---------------------------------------------------------------------------
@@ -954,9 +999,14 @@ class FinanceController extends ChangeNotifier {
         ],
       ),
     );
+    final assetsBefore = assets;
+    final moved = _syncAssetMoves([_putTx(tx)]);
     notifyListeners();
     try {
-      await repo.write([_putTx(tx)]);
+      await repo.write([_putTx(tx), ...moved]);
+    } catch (_) {
+      assets = assetsBefore;
+      rethrow;
     } finally {
       _set(await repo.load());
       notifyListeners();
@@ -2556,6 +2606,122 @@ class FinanceController extends ChangeNotifier {
     notifyListeners();
     await repo.write([WriteOp.put(Coll.assets, next.id, next.toJson())]);
   }
+
+  /// Contas ativas do tipo Investimentos: o saldo delas é patrimônio.
+  List<Account> get investmentAccounts =>
+      activeAccounts.where((a) => a.type == AccountType.investment).toList();
+
+  /// Contas de onde um investimento pode sair. A do casal fica de fora: o
+  /// servidor dela não guarda o vínculo com o investimento.
+  List<Account> get investmentSources => projectAccounts;
+
+  /// Lança um investimento de [amount] em [target] (novo ou já cadastrado).
+  /// Com [accountId], o dinheiro sai da conta como despesa em Investimentos;
+  /// sem, só o valor do investimento aumenta (dinheiro que já estava lá).
+  Future<void> addInvestment(
+    Asset target, {
+    required Money amount,
+    required DateTime date,
+    String? accountId,
+  }) async {
+    if (target.name.trim().isEmpty) throw ArgumentError('Informe um nome');
+    _checkInvestment(amount, date);
+    final current = assets.where((a) => a.id == target.id).firstOrNull;
+    // Bem antigo sem histórico: guarda o valor de antes do aporte.
+    final base = current == null
+        ? target.copyWith(value: Money.zero, history: const [])
+        : current.history.isEmpty
+        ? current.withValue(current.value, date)
+        : current;
+    final ops = <WriteOp>[];
+    final Asset next;
+    if (accountId == null) {
+      next = base.shifted(amount, date);
+    } else {
+      if (JointOverlay.isAccount(accountId)) {
+        throw ArgumentError(
+          'A conta do casal ainda não guarda o investimento do lançamento',
+        );
+      }
+      final category = _investmentCategory();
+      final tx = FinTransaction(
+        id: newId('tx_'),
+        type: TransactionType.expense,
+        amount: amount,
+        description: 'Investimento · ${base.name}',
+        categoryId: category.id,
+        date: date,
+        accountId: accountId,
+      );
+      final err = validateTransaction(tx);
+      if (err != null) throw ArgumentError(err);
+      if (!data.categories.any((c) => c.id == category.id)) {
+        ops.add(WriteOp.put(Coll.categories, category.id, category.toJson()));
+      }
+      ops.add(_putTx(tx));
+      next = base.withMove(
+        AssetMove(txId: tx.id, date: Dates.dateOnly(date), amount: amount),
+      );
+    }
+    ops.add(WriteOp.put(Coll.assets, next.id, next.toJson()));
+    final before = assets;
+    assets = [...assets.where((x) => x.id != next.id), next]
+      ..sort(_byAssetName);
+    try {
+      await _commit(ops);
+    } catch (_) {
+      assets = before;
+      rethrow;
+    }
+  }
+
+  /// Investimento numa conta do tipo Investimentos: é uma transferência entre
+  /// contas, não uma despesa.
+  Future<void> transferToInvestment(
+    Account target, {
+    required Money amount,
+    required DateTime date,
+    required String accountId,
+  }) async {
+    _checkInvestment(amount, date);
+    await saveTransaction(
+      FinTransaction(
+        id: newId('tx_'),
+        type: TransactionType.transfer,
+        amount: amount,
+        description: 'Investimento · ${target.name}',
+        date: date,
+        accountId: accountId,
+        destinationAccountId: target.id,
+      ),
+    );
+  }
+
+  void _checkInvestment(Money amount, DateTime date) {
+    if (!amount.isPositive) {
+      throw ArgumentError('O valor deve ser maior que zero');
+    }
+    if (date.isAfter(today)) {
+      throw ArgumentError('A data do investimento não pode ser futura');
+    }
+  }
+
+  /// Categoria de despesa "Investimentos" (a do usuário, se já existir).
+  FinCategory _investmentCategory() =>
+      data.categories
+          .where(
+            (c) =>
+                c.kind == CategoryKind.expense &&
+                c.name.trim().toLowerCase().startsWith('investimento'),
+          )
+          .firstOrNull ??
+      FinCategory(
+        id: 'cat_investing',
+        name: 'Investimentos',
+        kind: CategoryKind.expense,
+        icon: 'investment',
+        color: 0xFF7C3AED,
+      );
 
   // ---------------------------------------------------------------------------
   // Cenários de planejamento

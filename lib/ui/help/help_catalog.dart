@@ -522,6 +522,57 @@ const List<HelpTopic> helpTopics = [
     related: ['meta', 'orcamento'],
   ),
   HelpTopic(
+    id: 'investimento',
+    title: 'Como lanço um investimento?',
+    keywords: [
+      'investimento',
+      'investimentos',
+      'lancar investimento',
+      'registrar investimento',
+      'aplicacao',
+      'aporte',
+      'tesouro direto',
+      'cdb',
+      'atualizar valor do investimento',
+    ],
+    intro: 'Registrar quanto você investiu e ver isso no patrimônio.',
+    steps: [
+      HelpStep(Icons.savings_outlined, 'Abra "Patrimônio" no menu.'),
+      HelpStep(Icons.trending_up, 'Toque em "Lançar investimento".'),
+      HelpStep(
+        Icons.edit_outlined,
+        'Dê um nome (ou escolha um que já existe), o valor e a data.',
+      ),
+      HelpStep(
+        Icons.account_balance_outlined,
+        'Escolha "Saiu de uma conta" para descontar do saldo, ou "Já estava investido" para só registrar.',
+      ),
+      HelpStep(Icons.check, 'Toque em "Salvar investimento".'),
+      HelpStep(
+        Icons.update,
+        'Quando render ou cair, toque no investimento e em "Atualizar valor".',
+      ),
+    ],
+    example: 'R\$ 500,00 no Tesouro Selic saindo da conta: o saldo cai R\$ 500,00 e Investimentos sobe R\$ 500,00.',
+    tour: [
+      TourStep(
+        goto: 'networth',
+        targets: [
+          'key:side-menu-networth',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra "Patrimônio". No celular, o menu abre no botão ☰.',
+      ),
+      TourStep(
+        goto: 'networth',
+        targets: ['key:networth-invest', 'fab:'],
+        text: 'Toque em "Lançar investimento". Informe onde investiu, quanto e se o dinheiro saiu de uma conta.',
+      ),
+    ],
+    related: ['projeto', 'meta'],
+  ),
+  HelpTopic(
     id: 'meta',
     title: 'Como crio uma meta?',
     keywords: [

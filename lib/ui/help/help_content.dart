@@ -81,11 +81,13 @@ const Map<String, HelpGuide> helpGuides = {
   ),
   'networth': HelpGuide(
     title: 'Patrimônio',
-    intro: 'A soma do que você tem e do que deve.',
+    intro: 'Seus investimentos, bens e FGTS, menos as dívidas. Saldo em conta corrente e faturas do cartão não entram.',
     steps: [
       HelpStep(Icons.tab, 'Troque de aba: Patrimônio, FGTS e Dívidas e contratos.'),
-      HelpStep(Icons.add, 'Cadastre bens (imóvel, carro, investimentos) e dívidas para ver o patrimônio líquido.'),
-      HelpStep(Icons.trending_up, 'Acompanhe a evolução ao longo do tempo.'),
+      HelpStep(Icons.trending_up, 'Toque em "Lançar investimento" e diga onde investiu, quanto e se o dinheiro saiu de uma conta.'),
+      HelpStep(Icons.update, 'Rendeu ou caiu? Toque no investimento e em "Atualizar valor".'),
+      HelpStep(Icons.add, 'Use "Adicionar bem" (imóvel, carro) e "Adicionar dívida" para completar.'),
+      HelpStep(Icons.bar_chart, 'Acompanhe a evolução ao longo do tempo.'),
     ],
   ),
   'projection': HelpGuide(

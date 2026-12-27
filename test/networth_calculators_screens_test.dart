@@ -47,20 +47,24 @@ void main() {
   ) async {
     await setup(tester, const NetWorthScreen());
     expect(find.text('Patrimônio líquido'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('networth-line-accounts')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('networth-line-invoices')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('networth-line-installments')),
-      findsOneWidget,
-    );
+    for (final (line, shown) in [
+      ('investments', true),
+      ('assets', true),
+      ('liabilities', true),
+      ('accounts', false),
+      ('invoices', false),
+      ('installments', false),
+      ('adjustments', false),
+    ]) {
+      expect(
+        find.byKey(ValueKey('networth-line-$line')),
+        shown ? findsOneWidget : findsNothing,
+        reason: line,
+      );
+    }
     expect(find.text('Adicionar dívida'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Adicionar bem'));
     await tester.tap(find.text('Adicionar bem'));
     await tester.pumpAndSettle();
     expect(find.text('Novo bem'), findsWidgets);
@@ -76,7 +80,7 @@ void main() {
     expect(fc.assets.single.name, 'Carro');
     expect(fc.assets.single.value, const Money(5000000));
     expect(find.text('Carro'), findsOneWidget);
-    expect(fc.netWorthEngine.compute(fc.assets).total, const Money(5100000));
+    expect(fc.netWorthEngine.compute(fc.assets).total, const Money(5000000));
 
     await tester.runAsync(
       () => fc.saveAsset(
