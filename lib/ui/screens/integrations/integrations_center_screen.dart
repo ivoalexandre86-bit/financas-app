@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/growth.dart';
 import '../../app_shell.dart' show ShellMenuButton;
 import '../import/expense_import_screen.dart';
 import '../open_finance/open_finance_screen.dart';
@@ -34,6 +35,7 @@ class _IntegrationsCenterScreenState extends State<IntegrationsCenterScreen>
             .clamp(0, 1);
     IntegrationsCenterScreen.requestedTab.value = null;
     _tabs = TabController(length: 2, vsync: this, initialIndex: initial);
+    Growth.screenTabs(_tabs, const ['open-finance', 'import']);
     IntegrationsCenterScreen.requestedTab.addListener(_takeTab);
   }
 
@@ -60,7 +62,10 @@ class _IntegrationsCenterScreenState extends State<IntegrationsCenterScreen>
         bottom: TabBar(
           controller: _tabs,
           tabs: const [
-            Tab(key: ValueKey('integrations-tab-open-finance'), text: 'Open Finance'),
+            Tab(
+              key: ValueKey('integrations-tab-open-finance'),
+              text: 'Open Finance',
+            ),
             Tab(key: ValueKey('integrations-tab-import'), text: 'Importar'),
           ],
         ),

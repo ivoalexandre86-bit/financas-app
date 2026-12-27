@@ -275,13 +275,14 @@ const Map<String, HelpGuide> helpGuides = {
   ),
   'business': HelpGuide(
     title: 'Painel do negócio',
-    intro: 'Acompanhe num só lugar como anda o negócio: quanto entra por mês, quantas pessoas assinam e o resultado da divulgação.',
+    intro: 'Acompanhe num só lugar como anda o negócio: receita, assinantes, quais telas são mais usadas e quais usuários têm mais facilidade.',
     steps: [
-      HelpStep(Icons.query_stats, 'Comece pelos cartões do topo: MRR, assinantes, ticket médio, CAC e cancelamentos.'),
-      HelpStep(Icons.filter_alt_outlined, 'Escolha 7, 30 ou 90 dias ao lado de "Funil" para ver a jornada do cadastro à assinatura.'),
-      HelpStep(Icons.campaign_outlined, 'Toque em "Investimento" para registrar gastos de divulgação (mês, canal e valor).'),
-      HelpStep(Icons.insights_outlined, 'Role a tela para ver receita e CAC por canal, resumo mês a mês, retenção e indicações.'),
-      HelpStep(Icons.refresh, 'Toque no ícone de atualizar, no topo, para recarregar os números mais recentes.'),
+      HelpStep(Icons.date_range_outlined, 'Escolha 7, 30 ou 90 dias no topo. Ligue "Incluir uso dos administradores" para contar também o seu uso.'),
+      HelpStep(Icons.query_stats, 'Comece pelos indicadores: MRR, assinantes, usuários ativos, acessos às telas e quem usa com facilidade.'),
+      HelpStep(Icons.touch_app_outlined, 'Em "Telas mais usadas", veja quantas vezes cada tela foi aberta e por quantas pessoas, e as que ninguém abriu.'),
+      HelpStep(Icons.sentiment_satisfied_alt_outlined, 'Em "Usuários", a nota de 0 a 100 mostra quem usa com mais facilidade. Toque numa pessoa para ver de onde vem a nota.'),
+      HelpStep(Icons.campaign_outlined, 'Toque em "Investimento", num mês ou num canal para registrar gastos de divulgação.'),
+      HelpStep(Icons.insights_outlined, 'Role a tela para ver funil, retenção, resultado mês a mês e por canal.'),
     ],
   ),
   'suggestions-admin': HelpGuide(

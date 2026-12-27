@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/growth.dart';
 import '../../app_shell.dart' show ShellMenuButton;
 import '../debts/debts_screen.dart';
 import '../fgts/fgts_screen.dart';
@@ -37,6 +38,7 @@ class _PatrimonyCenterScreenState extends State<PatrimonyCenterScreen>
         );
     PatrimonyCenterScreen.requestedTab.value = null;
     _tabs = TabController(length: 3, vsync: this, initialIndex: initial);
+    Growth.screenTabs(_tabs, const ['networth', 'fgts', 'debts']);
     PatrimonyCenterScreen.requestedTab.addListener(_takeTab);
   }
 

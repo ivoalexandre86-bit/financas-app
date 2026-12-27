@@ -15,6 +15,7 @@ const { mountJointAccounts } = require('./shared/accounts');
 const { mountAi } = require('./ai');
 const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
+const { mountUsage } = require('./usage');
 const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
 const { mountPasswordReset } = require('./password_reset');
@@ -220,6 +221,7 @@ function createApp({
     HttpError,
     prices,
   });
+  mountUsage(app, { pool, authed, admin, wrap, HttpError });
 
   const billing = mountBilling(app, {
     pool,

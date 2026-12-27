@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/growth.dart';
 import '../../app_shell.dart' show ShellMenuButton;
 import '../categories/categories_screen.dart';
 import '../receipts/establishments_screen.dart';
@@ -36,6 +37,7 @@ class _RegistryCenterScreenState extends State<RegistryCenterScreen>
         );
     RegistryCenterScreen.requestedTab.value = null;
     _tabs = TabController(length: 3, vsync: this, initialIndex: initial);
+    Growth.screenTabs(_tabs, const ['categories', 'rules', 'establishments']);
     RegistryCenterScreen.requestedTab.addListener(_takeTab);
   }
 
