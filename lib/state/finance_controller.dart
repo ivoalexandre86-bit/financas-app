@@ -1803,7 +1803,8 @@ class FinanceController extends ChangeNotifier {
         (t) => t.accountId == id || t.destinationAccountId == id,
       ) ||
       data.recurringRules.any((r) => r.accountId == id) ||
-      data.invoicePayments.any((p) => p.accountId == id);
+      data.invoicePayments.any((p) => p.accountId == id) ||
+      data.projects.any((p) => p.reserves.any((r) => r.accountId == id));
 
   /// Contas com histórico não podem ser excluídas (apenas desativadas), para
   /// preservar a integridade dos saldos.
@@ -1881,6 +1882,105 @@ class FinanceController extends ChangeNotifier {
 
   Future<void> saveProject(Project p) =>
       _commit([WriteOp.put(Coll.projects, p.id, p.toJson())]);
+
+  /// Contas que podem receber lançamentos de projeto. A do casal fica de
+  /// fora: o servidor dela não guarda o vínculo com o projeto.
+  List<Account> get projectAccounts =>
+      activeAccounts.where((a) => !JointOverlay.isAccount(a.id)).toList();
+
+  Project _project(String id) =>
+      data.projectById[id] ?? (throw StateError('Projeto não encontrado'));
+
+  /// Tira o dinheiro da conta para o projeto: despesa ([t] do tipo despesa)
+  /// ou transferência para outra conta minha. [fromReserve] é a parte paga
+  /// com o que já estava reservado na mesma conta.
+  Future<void> investInProject(
+    String projectId,
+    FinTransaction t, {
+    Money fromReserve = Money.zero,
+  }) async {
+    final p = _project(projectId);
+    final tx = t.copyWith(projectId: projectId);
+    final err = validateTransaction(tx);
+    if (err != null) throw ArgumentError(err);
+    if (JointOverlay.isAccount(tx.accountId) ||
+        JointOverlay.isAccount(tx.destinationAccountId)) {
+      throw ArgumentError(
+        'A conta do casal ainda não guarda o projeto do lançamento',
+      );
+    }
+    if (fromReserve.isPositive) {
+      if (tx.type != TransactionType.expense) {
+        throw ArgumentError('Só um gasto pode usar a reserva');
+      }
+      if (fromReserve > tx.amount ||
+          fromReserve > availableReserve(p, tx.accountId)) {
+        throw ArgumentError('O valor passa do que está reservado nesta conta');
+      }
+    }
+    await _commit([
+      _putTx(tx),
+      if (fromReserve.isPositive)
+        _putReserve(
+          p,
+          ProjectReserve(
+            id: newId('pr_'),
+            date: tx.date,
+            amount: -fromReserve,
+            accountId: tx.accountId!,
+            txId: tx.id,
+          ),
+        ),
+    ]);
+  }
+
+  /// Reserva do projeto na conta que ainda dá para usar ou liberar.
+  Money availableReserve(Project p, String? accountId) =>
+      engine.projectReserves(p, includePlanned: true)[accountId] ?? Money.zero;
+
+  /// Separa [amount] para o projeto sem tirar da conta; negativo libera.
+  Future<void> reserveForProject(
+    String projectId, {
+    required Money amount,
+    required String accountId,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final p = _project(projectId);
+    if (amount.isZero) throw ArgumentError('O valor deve ser maior que zero');
+    if (date.isAfter(today)) {
+      throw ArgumentError('A reserva não pode ter data futura');
+    }
+    if (amount.isNegative && -amount > availableReserve(p, accountId)) {
+      throw ArgumentError('O valor passa do que está reservado nesta conta');
+    }
+    await _commit([
+      _putReserve(
+        p,
+        ProjectReserve(
+          id: newId('pr_'),
+          date: date,
+          amount: amount,
+          accountId: accountId,
+          note: note,
+        ),
+      ),
+    ]);
+  }
+
+  WriteOp _putReserve(Project p, ProjectReserve r) => WriteOp.put(
+    Coll.projects,
+    p.id,
+    p.copyWith(reserves: [...p.reserves, r]).toJson(),
+  );
+
+  /// Exclui um movimento da reserva (corrige um registro errado).
+  Future<void> deleteProjectReserve(String projectId, String reserveId) {
+    final p = _project(projectId);
+    return saveProject(
+      p.copyWith(reserves: p.reserves.where((r) => r.id != reserveId).toList()),
+    );
+  }
 
   /// Exclui o projeto e desvincula os lançamentos (que são preservados).
   Future<void> deleteProject(Project p) => _commit([

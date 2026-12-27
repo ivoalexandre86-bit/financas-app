@@ -429,6 +429,53 @@ const List<HelpTopic> helpTopics = [
     related: ['meta', 'projecao'],
   ),
   HelpTopic(
+    id: 'projeto',
+    title: 'Como invisto em um projeto?',
+    keywords: [
+      'projeto',
+      'projetos',
+      'investir no projeto',
+      'reservar para o projeto',
+      'dinheiro reservado',
+      'liberar reserva',
+    ],
+    intro: 'Lançar dinheiro em um projeto, saindo da conta ou só reservado.',
+    steps: [
+      HelpStep(
+        Icons.flag_outlined,
+        'Abra "Projetos" no menu e toque no projeto.',
+      ),
+      HelpStep(Icons.add, 'Toque em "Investir no projeto".'),
+      HelpStep(
+        Icons.payments_outlined,
+        'Escolha "Tirar da conta", "Só reservar" ou "Transferir para outra conta minha".',
+      ),
+      HelpStep(Icons.check, 'Informe o valor, a data e a conta, e confirme.'),
+      HelpStep(
+        Icons.savings_outlined,
+        'Ao gastar depois, deixe ligado "Usar o que já está reservado".',
+      ),
+    ],
+    example: 'Reforma de R\$ 10.000,00: R\$ 2.000,00 pagos e R\$ 3.000,00 reservados somam R\$ 5.000,00 dedicados; faltam R\$ 5.000,00.',
+    tour: [
+      TourStep(
+        goto: 'projects',
+        targets: [
+          'key:side-menu-projects',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra "Projetos". No celular, o menu abre no botão ☰.',
+      ),
+      TourStep(
+        goto: 'projects',
+        targets: ['text:Novo projeto', 'fab:'],
+        text: 'Se ainda não tem o projeto, toque em "Novo projeto" (o botão + no celular). Depois, abra o projeto e toque em "Investir no projeto".',
+      ),
+    ],
+    related: ['meta', 'orcamento'],
+  ),
+  HelpTopic(
     id: 'meta',
     title: 'Como crio uma meta?',
     keywords: [

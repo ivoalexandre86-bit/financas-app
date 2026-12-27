@@ -14,6 +14,7 @@ const Map<String, String> _screenTopic = {
   'wallet-manage': 'conta-cartao',
   'budgets': 'orcamento',
   'goals': 'meta',
+  'projects': 'projeto',
   'projection': 'projecao',
   'dashboards': 'relatorio',
   'whatsapp': 'whatsapp',

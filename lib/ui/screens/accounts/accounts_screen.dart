@@ -217,6 +217,9 @@ class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
                                 ),
                               if (a.joint) 'Conta do casal',
                               if (!a.active) 'Inativa',
+                              if (fc.engine.reservedInAccount(a.id) case final r
+                                  when r.isPositive)
+                                '${r.format()} reservados em projetos',
                             ].join(' · '),
                           ),
                           trailing: MoneyText(
@@ -495,6 +498,14 @@ class AccountDetailsScreen extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
+                  if (e.reservedInAccount(a.id) case final r
+                      when r.isPositive) ...[
+                    InfoRow('Reservado em projetos', MoneyText(r)),
+                    InfoRow(
+                      'Livre',
+                      MoneyText(e.accountBalance(a.id) - r, colorize: true),
+                    ),
+                  ],
                   InfoRow('Saldo inicial', MoneyText(a.initialBalance)),
                   InfoRow.text('Tipo', a.type.label),
                   if (a.institution.isNotEmpty || a.institutionCode.isNotEmpty)

@@ -217,11 +217,13 @@ const Map<String, HelpGuide> helpGuides = {
   ),
   'projects': HelpGuide(
     title: 'Projetos',
-    intro: 'Crie projetos e metas, como uma viagem ou uma reforma, para planejar um orçamento e acompanhar quanto já gastou em cada um.',
+    intro: 'Crie projetos e metas, como uma viagem ou uma reforma, para planejar um orçamento, investir aos poucos e acompanhar quanto já dedicou a cada um.',
     steps: [
       HelpStep(Icons.add, 'Toque em "Novo projeto" para criar com nome, orçamento e datas de início e fim.'),
-      HelpStep(Icons.touch_app, 'Toque num projeto para abrir os detalhes e ver os gastos lançados nele.'),
-      HelpStep(Icons.donut_large, 'Acompanhe no cartão a barra de progresso: gasto, orçamento e quanto ainda resta.'),
+      HelpStep(Icons.touch_app, 'Toque num projeto para abrir os detalhes e ver o que já foi pago, reservado e o que falta.'),
+      HelpStep(Icons.savings_outlined, 'Dentro dele, toque em "Investir no projeto" e escolha: tirar da conta, só reservar ou transferir para outra conta sua.'),
+      HelpStep(Icons.lock_open_outlined, 'Dinheiro reservado continua no saldo da conta. Ao gastar, use a reserva; se mudar de ideia, toque em "Liberar".'),
+      HelpStep(Icons.donut_large, 'Acompanhe no cartão a barra de progresso: dedicado, orçamento e quanto ainda falta.'),
       HelpStep(Icons.inventory_2_outlined, 'Use o ícone de arquivados no topo para mostrar ou ocultar projetos encerrados.'),
     ],
   ),
