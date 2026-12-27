@@ -35,6 +35,11 @@ create table if not exists app_docs (
   updated_at timestamptz not null default now(),
   primary key (user_id, coll, id)
 );
+-- Quem criou o registro (na conta compartilhada, pode não ser o dono).
+alter table app_docs add column if not exists created_by uuid;
+-- Origem de uma categoria copiada: 'global' (o administrador criou para
+-- todos) ou o id da pessoa com quem divide a conta do casal. Nulo = própria.
+alter table app_docs add column if not exists source text;
 
 -- Open Finance (Pluggy): conexões (items) que cada usuário registrou. O
 -- servidor só devolve dados de items do próprio usuário.
@@ -557,6 +562,11 @@ create or replace function doc_writable(u uuid, c text, i text, d jsonb) returns
 language sql stable as $$
   select case
     when member_scope(u) is null then true
+    -- Categorias: cria novas e altera só as que a própria pessoa criou.
+    when c = 'categories' then d is not null and not exists (
+      select 1 from app_docs x
+       where x.user_id = data_owner(u) and x.coll = c and x.id = i
+         and x.created_by is distinct from u)
     when c not in ('transactions', 'recurringTransactions', 'installmentGroups', 'invoicePayments') then false
     when d is null then true
     else doc_visible(u, c, i, d)
@@ -757,3 +767,118 @@ create table if not exists password_resets (
   day_start  timestamptz not null default now(),
   day_count  int not null default 1
 );
+
+-- Categorias por usuário ---------------------------------------------------------
+-- Cada usuário tem as próprias categorias (app_docs). Duas exceções, sempre
+-- como cópia nos dados de quem recebe, para que nunca sumam de um lançamento:
+--   * as que o administrador cria para todos (global_categories);
+--   * as criadas por quem divide a conta do casal (share_accounts).
+create table if not exists global_categories (
+  id         text primary key,
+  data       jsonb not null,
+  created_by uuid references users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Só os campos conhecidos, com o tipo certo (a cópia vai para o aplicativo de
+-- outra pessoa). Nulo = categoria inválida.
+create or replace function clean_category(cid text, d jsonb) returns jsonb
+language sql immutable as $$
+  select case when jsonb_typeof(d->'name') = 'string' and trim(d->>'name') <> '' then
+    jsonb_build_object(
+      'id', cid,
+      'name', left(trim(d->>'name'), 200),
+      'kind', case when d->>'kind' = 'income' then 'income' else 'expense' end,
+      'parentId', case when jsonb_typeof(d->'parentId') = 'string' then d->'parentId' end,
+      'icon', case when jsonb_typeof(d->'icon') = 'string' then d->>'icon' else 'other' end,
+      'color', case when jsonb_typeof(d->'color') = 'number' and d->>'color' ~ '^[0-9]{1,10}$'
+                    then d->'color' else to_jsonb(4285231744) end)
+  end
+$$;
+
+-- Põe a categoria cid nos dados de dst, como cópia de src. Não duplica (mesmo
+-- nome, tipo e categoria principal), não mexe no que é de dst nem no que dst
+-- excluiu; a cópia que já existe acompanha a original.
+create or replace function put_category(dst uuid, cid text, raw jsonb, parent_name text, src text)
+returns void language plpgsql as $$
+declare
+  d jsonb := clean_category(cid, raw);
+  pid text;
+begin
+  if d is null then return; end if;
+  pid := d->>'parentId';
+  if pid is not null and not exists (
+    select 1 from app_docs where user_id = dst and coll = 'categories' and id = pid
+       and not deleted and data->>'parentId' is null) then
+    select id into pid from app_docs
+     where user_id = dst and coll = 'categories' and not deleted
+       and data->>'parentId' is null
+       and coalesce(data->>'kind', 'expense') = d->>'kind'
+       and lower(trim(data->>'name')) = lower(trim(parent_name))
+     order by id limit 1;
+  end if;
+  d := jsonb_set(d, '{parentId}', coalesce(to_jsonb(pid), 'null'::jsonb));
+
+  if exists (select 1 from app_docs where user_id = dst and coll = 'categories' and id = cid) then
+    update app_docs set data = data || d, updated_at = now()
+     where user_id = dst and coll = 'categories' and id = cid
+       and source = src and not deleted and data || d <> data;
+    return;
+  end if;
+  if exists (
+    select 1 from app_docs where user_id = dst and coll = 'categories' and not deleted
+       and coalesce(data->>'kind', 'expense') = d->>'kind'
+       and data->>'parentId' is not distinct from pid
+       and lower(trim(data->>'name')) = lower(d->>'name')) then
+    return;
+  end if;
+  insert into app_docs (user_id, coll, id, data, source)
+  values (dst, 'categories', cid,
+          d || jsonb_build_object('createdAt', now(), 'updatedAt', now()), src)
+  on conflict (user_id, coll, id) do nothing;
+end
+$$;
+
+-- Atualiza em dst as categorias de todos e as de quem divide a conta do casal
+-- com dst. Conta sem nenhuma categoria ainda não abriu o aplicativo: espera as
+-- categorias padrão serem criadas por ele.
+create or replace function sync_categories(dst uuid) returns void
+language plpgsql as $$
+declare
+  r record;
+begin
+  perform pg_advisory_xact_lock(hashtext('categories'));
+  if not exists (select 1 from app_docs
+                  where user_id = dst and coll = 'categories' and not deleted) then
+    return;
+  end if;
+  for r in
+    select g.id, g.data, coalesce(p.data->>'name', o.data->>'name') as parent_name
+      from global_categories g
+      left join global_categories p on p.id = g.data->>'parentId'
+      left join app_docs o on o.user_id = g.created_by and o.coll = 'categories'
+                          and o.id = g.data->>'parentId' and not o.deleted
+     order by (g.data->>'parentId') is not null, g.id
+  loop
+    perform put_category(dst, r.id, r.data, r.parent_name, 'global');
+  end loop;
+  -- Só as que a pessoa criou (id gerado pelo app), não as padrão.
+  for r in
+    select d.id, d.data, d.user_id::text as src, p.data->>'name' as parent_name
+      from app_docs d
+      left join app_docs p on p.user_id = d.user_id and p.coll = 'categories'
+                          and p.id = d.data->>'parentId' and not p.deleted
+     where d.coll = 'categories' and not d.deleted and d.source is null
+       and d.id ~ '^cat_[0-9a-z]{16,}$'
+       and d.user_id in (
+         select b.user_id from share_account_members a
+           join share_account_members b
+             on b.account_id = a.account_id and b.user_id <> a.user_id
+          where a.user_id = dst and a.status = 'active' and b.status = 'active')
+     order by (d.data->>'parentId') is not null, d.id
+  loop
+    perform put_category(dst, r.id, r.data, r.parent_name, r.src);
+  end loop;
+end
+$$;

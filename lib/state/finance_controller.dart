@@ -9,6 +9,7 @@ import '../core/dates.dart';
 import '../core/ids.dart';
 import '../core/money.dart';
 import '../data/cloud/cloud_finance_repository.dart';
+import '../data/cloud/global_category_api.dart';
 import '../data/default_categories.dart';
 import '../data/default_dashboards.dart' as seed;
 import '../data/finance_repository.dart';
@@ -82,11 +83,16 @@ class FinanceController extends ChangeNotifier {
   /// Sincroniza o Open Finance sozinho ao abrir e periodicamente.
   final bool autoSyncOnLoad;
 
+  /// Categorias de todos os usuários: só para o administrador com a conta na
+  /// nuvem (nulo para os demais, que apenas as usam).
+  final GlobalCategoryApi? globalCategories;
+
   FinanceController(
     this.repo, {
     this.isDemo = false,
     OpenFinanceProvider? openFinance,
     this.autoSyncOnLoad = true,
+    this.globalCategories,
   }) : openFinance = openFinance ?? SandboxOpenFinanceProvider();
 
   FinanceData data = FinanceData();
@@ -1896,12 +1902,41 @@ class FinanceController extends ChangeNotifier {
     return _commit([WriteOp.delete(Coll.cards, c.id)]);
   }
 
-  Future<void> saveCategory(FinCategory c) =>
-      _commit([WriteOp.put(Coll.categories, c.id, c.toJson())]);
+  /// Com [FinCategory.global], vale para todos os usuários (administrador).
+  Future<void> saveCategory(FinCategory c) async {
+    final wasGlobal = data.categoryById[c.id]?.global ?? false;
+    if (c.global) {
+      final parent = data.categoryById[c.parentId];
+      if (parent != null && !canHoldGlobal(parent)) {
+        throw ArgumentError(
+          'A categoria principal também precisa estar disponível para todos',
+        );
+      }
+      await _globalApi.publish(c);
+    } else if (wasGlobal) {
+      await _globalApi.unpublish(c.id);
+    }
+    await _commit([WriteOp.put(Coll.categories, c.id, c.toJson())]);
+  }
+
+  /// Todos os usuários têm esta categoria: é padrão ou foi liberada para
+  /// todos. Só ela pode ter subcategoria para todos.
+  static bool canHoldGlobal(FinCategory c) =>
+      c.global || isDefaultCategory(c.id);
+
+  /// O usuário pode alterar ou excluir a categoria?
+  bool canEditCategory(FinCategory c) => !c.global || globalCategories != null;
+
+  GlobalCategoryApi get _globalApi =>
+      globalCategories ??
+      (throw StateError(
+        'Esta categoria é de todos os usuários: só o administrador altera',
+      ));
 
   /// Exclui a categoria; subcategorias e lançamentos passam para a categoria
   /// pai (ou ficam sem categoria).
   Future<void> deleteCategory(FinCategory c) async {
+    if (c.global) await _globalApi.unpublish(c.id);
     final gone = budgets.where((b) => b.categoryId == c.id).toList();
     if (gone.isNotEmpty) {
       budgets.removeWhere((b) => b.categoryId == c.id);

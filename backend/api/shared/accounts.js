@@ -6,6 +6,8 @@
 // compartilhadas (share_groups): aqui são só a conta, os participantes (dono
 // e, no máximo, um parceiro ou parceira) e os lançamentos.
 
+const { syncPeople } = require('../categories');
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_CENTS = 1e12;
@@ -329,6 +331,14 @@ function mountJointAccounts(app, { pool, authed, wrap, HttpError }) {
         );
         if (!rowCount) throw notFound();
       });
+      if (status === 'active') {
+        // Cada um passa a ver as categorias que o outro criou.
+        const { rows } = await pool.query(
+          `select user_id from share_account_members where account_id = $1 and status = 'active'`,
+          [id],
+        );
+        await syncPeople(pool, rows.map((r) => r.user_id));
+      }
       res.status(204).end();
     }));
   }

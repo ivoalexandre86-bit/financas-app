@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/ids.dart';
+import '../../../data/default_categories.dart';
 import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../theme.dart';
@@ -50,6 +51,13 @@ class _CategoriesScreenState extends State<CategoriesScreen>
     FinCategory? category,
     String? parentId,
   }) async {
+    if (category != null && !fc.canEditCategory(category)) {
+      showMessage(
+        context,
+        '“${category.name}” é de todos os usuários: só o administrador altera',
+      );
+      return;
+    }
     final c = await showModalBottomSheet<FinCategory>(
       context: context,
       isScrollControlled: true,
@@ -74,7 +82,11 @@ class _CategoriesScreenState extends State<CategoriesScreen>
     final ok = await confirmDialog(
       context,
       title: 'Excluir “${c.name}”?',
-      message: c.parentId == null
+      message: c.global
+          ? 'Ela deixa de aparecer para todos os usuários. Quem já usou '
+                'continua com ela; nos seus lançamentos, passa para a '
+                'categoria principal (ou fica sem categoria).'
+          : c.parentId == null
           ? 'Subcategorias passam a ser categorias principais e os lançamentos ficam sem categoria.'
           : 'Os lançamentos passam para a categoria principal.',
       confirm: 'Excluir',
@@ -123,29 +135,35 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           : '$n ${n == 1 ? 'lançamento' : 'lançamentos'}';
     }
 
+    // A de todos os usuários só o administrador altera.
+    Widget actions(FinCategory c, String what, double size) =>
+        fc.canEditCategory(c)
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Editar$what',
+                icon: Icon(Icons.edit_outlined, size: size),
+                onPressed: () => _edit(fc, category: c),
+              ),
+              IconButton(
+                tooltip: 'Excluir$what',
+                icon: Icon(Icons.delete_outline, size: size),
+                onPressed: () => _delete(fc, c),
+              ),
+            ],
+          )
+        : const SizedBox.shrink();
+
     Widget subTile(FinCategory s) => ListTile(
       key: ValueKey('cat-${s.id}'),
       dense: true,
       contentPadding: const EdgeInsets.only(left: 28, right: 4),
       leading: Icon(categoryIcon(s.icon), size: 18, color: Color(s.color)),
       title: Text(s.name),
-      subtitle: Text(usage(s)),
+      subtitle: Text([if (s.global) 'para todos', usage(s)].join(' · ')),
       onTap: () => _edit(fc, category: s),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: 'Editar',
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            onPressed: () => _edit(fc, category: s),
-          ),
-          IconButton(
-            tooltip: 'Excluir',
-            icon: const Icon(Icons.delete_outline, size: 18),
-            onPressed: () => _delete(fc, s),
-          ),
-        ],
-      ),
+      trailing: actions(s, '', 18),
     );
 
     Widget rootCard(FinCategory r) {
@@ -176,24 +194,10 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                 subtitle: Text(
                   '${subsOf(r).length} '
                   '${subsOf(r).length == 1 ? 'subcategoria' : 'subcategorias'}'
-                  ' · ${usage(r)}',
+                  ' · ${usage(r)}${r.global ? ' · para todos' : ''}',
                 ),
                 onTap: () => _edit(fc, category: r),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Editar categoria',
-                      icon: const Icon(Icons.edit_outlined, size: 20),
-                      onPressed: () => _edit(fc, category: r),
-                    ),
-                    IconButton(
-                      tooltip: 'Excluir categoria',
-                      icon: const Icon(Icons.delete_outline, size: 20),
-                      onPressed: () => _delete(fc, r),
-                    ),
-                  ],
-                ),
+                trailing: actions(r, ' categoria', 20),
               ),
               for (final s in subs) subTile(s),
               Align(
@@ -406,6 +410,16 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           ),
         ),
         SortCol(
+          id: 'who',
+          label: 'Disponível para',
+          width: 140,
+          text: (a) => a.global ? 'Todos' : 'Minha conta',
+          compare: (a, b) => (a.global ? 0 : 1).compareTo(b.global ? 0 : 1),
+          cell: (context, c) => GridCell(
+            child: Text(c.global ? 'Todos' : 'Minha conta', style: subtle),
+          ),
+        ),
+        SortCol(
           id: 'subs',
           label: 'Subcategorias',
           width: 130,
@@ -435,15 +449,17 @@ class _CategoriesScreenState extends State<CategoriesScreen>
           id: 'actions',
           label: '',
           width: 48,
-          cell: (context, c) => Center(
-            child: IconButton(
-              key: ValueKey('categories-delete-${c.id}'),
-              tooltip: 'Excluir',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.delete_outline, size: 18),
-              onPressed: () => _delete(fc, c),
-            ),
-          ),
+          cell: (context, c) => !fc.canEditCategory(c)
+              ? const SizedBox.shrink()
+              : Center(
+                  child: IconButton(
+                    key: ValueKey('categories-delete-${c.id}'),
+                    tooltip: 'Excluir',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    onPressed: () => _delete(fc, c),
+                  ),
+                ),
         ),
       ],
       compactRow: (context, c) => Row(
@@ -472,6 +488,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
                       '${subCount[c.id] ?? 0} '
                           '${(subCount[c.id] ?? 0) == 1 ? 'subcategoria' : 'subcategorias'}',
                     usage(used(c)),
+                    if (c.global) 'para todos',
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -516,6 +533,13 @@ class _CategorySheetState extends State<_CategorySheet> {
       widget.fc.data.categoryById[widget.parentId]?.color ??
       palette.first;
   late String? parentId = widget.category?.parentId ?? widget.parentId;
+  late bool global = widget.category?.global ?? false;
+
+  /// Só o administrador escolhe, e só para categoria criada por alguém (as
+  /// padrão todos já têm).
+  bool get canShare =>
+      widget.fc.globalCategories != null &&
+      (widget.category == null || !isDefaultCategory(widget.category!.id));
 
   @override
   Widget build(BuildContext context) {
@@ -573,6 +597,38 @@ class _CategorySheetState extends State<_CategorySheet> {
                 ],
                 onChanged: (v) => setState(() => parentId = v),
               ),
+            if (canShare) ...[
+              const SizedBox(height: 16),
+              Text('Disponível para', style: context.text.labelLarge),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                key: const ValueKey('category-audience'),
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.person_outline),
+                    label: Text('Minha conta'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.public),
+                    label: Text('Todos os usuários'),
+                  ),
+                ],
+                selected: {global},
+                onSelectionChanged: (s) => setState(() => global = s.first),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                global
+                    ? 'Aparece para todos os usuários do app. Só o '
+                          'administrador altera.'
+                    : 'Só você e quem divide a conta com você veem.',
+                style: context.text.bodySmall?.copyWith(
+                  color: context.fin.subtle,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Text('Ícone', style: context.text.labelLarge),
             const SizedBox(height: 8),
@@ -629,6 +685,7 @@ class _CategorySheetState extends State<_CategorySheet> {
                     icon: icon,
                     color: color,
                     parentId: parentId,
+                    global: global,
                   ),
                 );
               },
