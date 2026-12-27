@@ -76,6 +76,7 @@ const Map<String, HelpGuide> helpGuides = {
       HelpStep(Icons.add, 'Toque em "+" para criar uma conta (banco, carteira) ou um cartão de crédito.'),
       HelpStep(Icons.credit_card, 'No cartão, informe o dia de fechamento e de vencimento, e a conta que paga a fatura.'),
       HelpStep(Icons.edit_outlined, 'Toque num item para editar, ajustar o saldo inicial ou arquivar.'),
+      HelpStep(Icons.swap_horiz, 'Conta negativa e outra com saldo? O app sugere a transferência para zerar; você confere e confirma.'),
       HelpStep(Icons.visibility_outlined, 'Contas e cartões arquivados somem das telas, sem apagar o histórico.'),
     ],
   ),
