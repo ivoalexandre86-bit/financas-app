@@ -536,7 +536,7 @@ const menuGroups = <MenuGroup>[
       MenuDest(
         'assistant',
         Icons.auto_awesome_outlined,
-        'Assistente IA',
+        'Ivo, seu assistente',
         AssistantScreen(),
       ),
       MenuDest('whatsapp', Icons.chat_outlined, 'WhatsApp', WhatsAppMenuPage()),

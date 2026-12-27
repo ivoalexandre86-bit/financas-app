@@ -5,6 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "manual": "node scripts/build-manual.js",
+    "prova": "node scripts/eval-ivo.js",
     "test": "node --test --test-concurrency=1"
   },
   "dependencies": {

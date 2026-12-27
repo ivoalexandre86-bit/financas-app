@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'help_assistant.dart';
 
 /// Coloca o botão "Como fazer?", sempre aberto com a pergunta escrita, sobre a
-/// área de conteúdo de todas as telas. Ao tocar, abre o Assistente: pergunte com suas palavras,
-/// ele interpreta e mostra na tela. [selectedId] é a tela atual (define as
+/// área de conteúdo de todas as telas. Ao tocar, abre o Ivo: pergunte com suas
+/// palavras, ele responde e mostra na tela. [selectedId] é a tela atual (define as
 /// primeiras dicas) e [onNavigate] troca de tela para o "Mostrar na tela".
 class HelpButton extends StatelessWidget {
   final String selectedId;
@@ -19,6 +19,8 @@ class HelpButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A tela do Ivo já é a conversa; o botão cobriria o campo de texto.
+    if (selectedId == 'assistant') return child;
     final c = Theme.of(context).colorScheme;
     return Stack(
       children: [

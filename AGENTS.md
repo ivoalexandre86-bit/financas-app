@@ -39,7 +39,8 @@ Node/Express e PostgreSQL. Responda em português do Brasil, de forma curta.
 | `lib/ui/screens/shared/` | Grupos e despesas compartilhadas |
 | `lib/ui/widgets/sort_grid.dart`, `tx_grid.dart` | Grade padrão: use em toda lista nova |
 | `backend/api/` | API, WhatsApp, Open Finance, e-mail e assinaturas |
-| `web/manual.html` | Manual do usuário |
+| `web/manual.html` | Manual do usuário. É também o que o Ivo sabe: depois de mudar, rode `npm run manual` em `backend/api` |
+| `backend/api/ivo.js` | Ivo, o assistente: regras, fontes e conferência das respostas |
 
 ## Regras de negócio que não podem quebrar
 

@@ -1032,8 +1032,44 @@ List<HelpTopic> searchHelpTopics(String query) {
   return [for (final s in scored) s.topic];
 }
 
-/// O melhor tópico para a [query], ou nulo quando nada casa com confiança.
+/// Palavras que não dizem do que a pergunta trata.
+const _fillers = {
+  'como', 'faco', 'fazer', 'faz', 'fazemos', 'quero', 'queria', 'preciso',
+  'posso', 'consigo', 'da', 'pra', 'para', 'que', 'serve', 'qual', 'onde',
+  'fica', 'uma', 'um', 'uns', 'umas', 'os', 'as', 'do', 'dos', 'das', 'de',
+  'no', 'na', 'nos', 'nas', 'em', 'ao', 'pelo', 'pela', 'por', 'com', 'meu',
+  'minha', 'meus', 'minhas', 'ver', 'vejo', 'novo', 'nova', 'app', 'me',
+  'ajuda', 'eu', 'ou', 'tela', 'alguem', 'inicial', //
+};
+
+/// O tópico para a [query] sem usar a IA, ou nulo quando não há certeza:
+/// todas as palavras importantes precisam ter relação com o tópico. Assim
+/// "excluir conta" não cai em "cadastrar conta".
 HelpTopic? bestHelpTopic(String query) {
-  final hits = searchHelpTopics(query);
-  return hits.isEmpty ? null : hits.first;
+  final q = foldHelp(query.trim());
+  for (final t in helpTopics) {
+    if (foldHelp(t.title) == q) return t;
+  }
+  final words = q
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.length > 1 && !_fillers.contains(w))
+      .toList();
+  if (words.isEmpty) return null;
+  // Mesmo começo cobre plural e conjugação ("pagar" e "pagamento").
+  bool same(String a, String b) {
+    if (a == b) return true;
+    final n = a.length < b.length ? a.length : b.length;
+    if (n < 4) return false;
+    final k = n > 5 ? 5 : n;
+    return a.substring(0, k) == b.substring(0, k);
+  }
+
+  for (final t in searchHelpTopics(query)) {
+    final known = [
+      for (final s in [t.title, ...t.keywords])
+        ...foldHelp(s).split(RegExp(r'[^a-z0-9]+')),
+    ];
+    if (words.every((w) => known.any((k) => same(w, k)))) return t;
+  }
+  return null;
 }

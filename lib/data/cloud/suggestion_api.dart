@@ -47,6 +47,16 @@ class Suggestion {
   final DateTime? repliedAt;
   final DateTime? createdAt;
 
+  /// Dúvida que o assistente Ivo não soube responder.
+  final bool fromIvo;
+
+  /// Quantas vezes a mesma pergunta foi registrada (administrador).
+  final int asks;
+
+  /// O Ivo aprendeu esta resposta, para a pergunta [teachQuestion].
+  final bool teach;
+  final String? teachQuestion;
+
   /// Quem enviou (só na lista do administrador).
   final String? userName;
   final String? userEmail;
@@ -59,6 +69,10 @@ class Suggestion {
     this.reply,
     this.repliedAt,
     this.createdAt,
+    this.fromIvo = false,
+    this.asks = 1,
+    this.teach = false,
+    this.teachQuestion,
     this.userName,
     this.userEmail,
   });
@@ -76,6 +90,10 @@ class Suggestion {
       reply: j['reply'] as String?,
       repliedAt: DateTime.tryParse('${j['repliedAt']}')?.toLocal(),
       createdAt: DateTime.tryParse('${j['createdAt']}')?.toLocal(),
+      fromIvo: j['origin'] == 'ivo',
+      asks: (j['asks'] as num?)?.toInt() ?? 1,
+      teach: j['teach'] == true,
+      teachQuestion: j['teachQuestion'] as String?,
       userName: u?['name'] as String?,
       userEmail: u?['email'] as String?,
     );
@@ -92,10 +110,13 @@ abstract class SuggestionApi {
   Future<List<Suggestion>> all({SuggestionStatus? status});
 
   /// Muda a situação e/ou a resposta (administradores). Resposta vazia apaga.
+  /// [teach] ensina a resposta ao Ivo, para a pergunta [teachQuestion].
   Future<Suggestion> update(
     String id, {
     SuggestionStatus? status,
     String? reply,
+    bool? teach,
+    String? teachQuestion,
   });
 }
 
@@ -136,10 +157,14 @@ class HttpSuggestionApi implements SuggestionApi {
     String id, {
     SuggestionStatus? status,
     String? reply,
+    bool? teach,
+    String? teachQuestion,
   }) async => _one(
     await api.patch('admin/suggestions/${Uri.encodeComponent(id)}', {
       if (status != null) 'status': status.code,
       'reply': ?reply,
+      'teach': ?teach,
+      'teachQuestion': ?teachQuestion,
     }),
   );
 }

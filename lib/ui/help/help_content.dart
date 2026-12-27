@@ -134,11 +134,11 @@ const Map<String, HelpGuide> helpGuides = {
     ],
   ),
   'assistant': HelpGuide(
-    title: 'Assistente IA',
-    intro: 'Pergunte sobre suas finanças em português.',
+    title: 'Ivo, seu assistente',
+    intro: 'Pergunte sobre o app ou sobre suas finanças.',
     steps: [
-      HelpStep(Icons.chat_bubble_outline, 'Escreva uma pergunta, como "quanto gastei com mercado em junho?".'),
-      HelpStep(Icons.insights_outlined, 'O assistente responde com base nos seus dados.'),
+      HelpStep(Icons.chat_bubble_outline, 'Escreva do seu jeito, como "como fecho o mês?" ou "onde gastei mais?".'),
+      HelpStep(Icons.insights_outlined, 'O Ivo responde com base no manual e nos seus dados. Se não souber, ele diz e registra a dúvida.'),
     ],
   ),
   'open-finance': HelpGuide(

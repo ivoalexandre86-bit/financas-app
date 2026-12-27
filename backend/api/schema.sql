@@ -622,6 +622,17 @@ create table if not exists suggestions (
 );
 create index if not exists suggestions_user_idx on suggestions (user_id, created_at desc);
 create index if not exists suggestions_status_idx on suggestions (status, created_at desc);
+-- Dúvidas que o assistente Ivo não soube responder (origin = 'ivo'):
+-- question_key agrupa perguntas iguais, teach marca a resposta que o Ivo
+-- aprendeu (com teach_question, sem dados pessoais) e seen_at, quando a
+-- pessoa viu a resposta.
+alter table suggestions add column if not exists origin text;
+alter table suggestions add column if not exists question_key text;
+alter table suggestions add column if not exists teach boolean not null default false;
+alter table suggestions add column if not exists teach_question text;
+alter table suggestions add column if not exists seen_at timestamptz;
+create index if not exists suggestions_question_idx on suggestions (question_key)
+  where question_key is not null;
 
 -- Cartões do grupo -------------------------------------------------------------
 -- Cartão que um participante usa nas compras do grupo (ex.: "Cartão casa").

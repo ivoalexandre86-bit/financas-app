@@ -149,12 +149,18 @@ class _AnswerDialogState extends State<_AnswerDialog> {
   late final _reply = TextEditingController(
     text: widget.suggestion.reply ?? '',
   );
+  // Só nas dúvidas do Ivo: a resposta passa a valer para todos.
+  late bool _teach = widget.suggestion.teach;
+  late final _teachQuestion = TextEditingController(
+    text: widget.suggestion.teachQuestion ?? widget.suggestion.message,
+  );
   bool _saving = false;
   String? _error;
 
   @override
   void dispose() {
     _reply.dispose();
+    _teachQuestion.dispose();
     super.dispose();
   }
 
@@ -168,6 +174,10 @@ class _AnswerDialogState extends State<_AnswerDialog> {
         widget.suggestion.id,
         status: _status,
         reply: _reply.text.trim(),
+        teach: widget.suggestion.fromIvo ? _teach : null,
+        teachQuestion: widget.suggestion.fromIvo && _teach
+            ? _teachQuestion.text.trim()
+            : null,
       );
       if (mounted) Navigator.pop(context, s);
     } catch (e) {
@@ -228,6 +238,32 @@ class _AnswerDialogState extends State<_AnswerDialog> {
                   border: OutlineInputBorder(),
                 ),
               ),
+              if (s.fromIvo) ...[
+                CheckboxListTile(
+                  key: const ValueKey('suggestion-teach'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _teach,
+                  onChanged: (v) => setState(() => _teach = v ?? false),
+                  title: const Text('Ensinar esta resposta ao Ivo'),
+                  subtitle: const Text(
+                    'Ele passa a usá-la com todos os usuários. Quem fez a '
+                    'mesma pergunta também recebe.',
+                  ),
+                ),
+                if (_teach)
+                  TextField(
+                    key: const ValueKey('suggestion-teach-question'),
+                    controller: _teachQuestion,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 500,
+                    decoration: const InputDecoration(
+                      labelText: 'Pergunta que ele aprende',
+                      helperText: 'Tire nomes, valores e outros dados pessoais.',
+                    ),
+                  ),
+              ],
               if (_error != null)
                 Text(
                   _error!,

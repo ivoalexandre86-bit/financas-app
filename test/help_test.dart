@@ -30,6 +30,21 @@ void main() {
 
     test('pergunta sem relação não casa com nada', () {
       expect(bestHelpTopic('zxcvbnm qwerty asdfgh'), isNull);
+      // "como" e palavras soltas não bastam: antes, todas estas recebiam o
+      // passo a passo errado.
+      for (final q in [
+        'Como excluo minha conta?',
+        'Como cadastro uma dívida?',
+        'Como saco o FGTS?',
+        'Como faço uma simulação?',
+        'Qual é a capital da França?',
+        'Como troco a senha?',
+        'Como fecho o mês?',
+        'Como conecto meu banco pelo Open Finance?',
+        'Como atinjo 1 milhão até agosto de 2027?',
+      ]) {
+        expect(bestHelpTopic(q), isNull, reason: q);
+      }
     });
 
     test('tópicos principais têm "Mostrar na tela"', () {
