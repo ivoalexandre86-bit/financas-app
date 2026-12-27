@@ -54,7 +54,11 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
               decoration: const InputDecoration(labelText: 'Descrição'),
             ),
             const SizedBox(height: 12),
-            MoneyField(controller: budget, label: 'Orçamento', allowZero: true),
+            MoneyField(
+              controller: budget,
+              label: 'Quanto pretende investir (orçamento)',
+              allowZero: true,
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -111,6 +115,9 @@ class _ProjectFormScreenState extends State<ProjectFormScreen> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Arquivado'),
+                subtitle: const Text(
+                  'O que estiver reservado deixa de ser descontado do saldo livre.',
+                ),
                 value: archived,
                 onChanged: (v) => setState(() => archived = v),
               ),

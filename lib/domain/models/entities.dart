@@ -450,6 +450,47 @@ class FinCategory {
 
 // Projeto -------------------------------------------------------------------
 
+/// Movimento da reserva de um projeto: dinheiro separado (positivo) ou
+/// liberado (negativo) que continua no saldo da conta [accountId].
+///
+/// Com [txId], é a parte da reserva usada para pagar aquele lançamento: só
+/// vale enquanto ele existir, não estiver cancelado e for do projeto.
+class ProjectReserve {
+  final String id;
+  final DateTime date;
+  final Money amount;
+  final String accountId;
+  final String note;
+  final String? txId;
+
+  const ProjectReserve({
+    required this.id,
+    required this.date,
+    required this.amount,
+    required this.accountId,
+    this.note = '',
+    this.txId,
+  });
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'date': _d(date),
+    'amount': amount.cents,
+    'accountId': accountId,
+    'note': note,
+    if (txId != null) 'txId': txId,
+  };
+
+  factory ProjectReserve.fromJson(Map<String, Object?> j) => ProjectReserve(
+    id: j['id'] as String,
+    date: _pd(j['date'])!,
+    amount: Money((j['amount'] as int?) ?? 0),
+    accountId: (j['accountId'] as String?) ?? '',
+    note: (j['note'] as String?) ?? '',
+    txId: j['txId'] as String?,
+  );
+}
+
 class Project {
   final String id;
   final String name;
@@ -459,6 +500,9 @@ class Project {
   final DateTime? endDate;
   final bool archived;
   final int color;
+
+  /// Dinheiro separado para o projeto sem sair da conta.
+  final List<ProjectReserve> reserves;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -471,6 +515,7 @@ class Project {
     this.endDate,
     this.archived = false,
     this.color = 0xFF2457D6,
+    this.reserves = const [],
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -484,6 +529,7 @@ class Project {
     Object? endDate = _unset,
     bool? archived,
     int? color,
+    List<ProjectReserve>? reserves,
   }) => Project(
     id: id,
     name: name ?? this.name,
@@ -495,6 +541,7 @@ class Project {
     endDate: identical(endDate, _unset) ? this.endDate : endDate as DateTime?,
     archived: archived ?? this.archived,
     color: color ?? this.color,
+    reserves: reserves ?? this.reserves,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -508,6 +555,7 @@ class Project {
     'endDate': _d(endDate),
     'archived': archived,
     'color': color,
+    if (reserves.isNotEmpty) 'reserves': [for (final r in reserves) r.toJson()],
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -521,6 +569,10 @@ class Project {
     endDate: _pd(j['endDate']),
     archived: (j['archived'] as bool?) ?? false,
     color: (j['color'] as int?) ?? 0xFF2457D6,
+    reserves: [
+      for (final r in (j['reserves'] as List?) ?? const [])
+        ProjectReserve.fromJson(Map<String, Object?>.from(r as Map)),
+    ],
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
   );

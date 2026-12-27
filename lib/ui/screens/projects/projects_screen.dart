@@ -73,7 +73,7 @@ class _ProjectsScreenState extends State<ProjectsScreen>
           ? EmptyState(
               icon: Icons.flag_outlined,
               title: 'Nenhum projeto',
-              message: 'Crie projetos como “Viagem” ou “Reforma” para planejar orçamento e acompanhar gastos.',
+              message: 'Crie projetos como “Viagem” ou “Reforma” para planejar o orçamento, reservar dinheiro e acompanhar quanto já dedicou.',
               actionLabel: 'Criar projeto',
               onAction: () => push(context, const ProjectFormScreen()),
             )
@@ -129,18 +129,18 @@ class ProjectsGrid extends StatelessWidget {
     Widget status(ProjectSummary s) => NeonStatus(
       label: s.project.archived
           ? 'Arquivado'
-          : s.remaining.isNegative
+          : s.isOver
           ? 'Excedido'
           : 'Ativo',
       color: s.project.archived
           ? context.fin.subtle
-          : s.remaining.isNegative
+          : s.isOver
           ? context.fin.negative
           : context.fin.positive,
       done: s.project.archived,
     );
     Widget progress(ProjectSummary s) {
-      final over = s.remaining.isNegative;
+      final over = s.isOver;
       return Row(
         children: [
           Expanded(
@@ -252,14 +252,28 @@ class ProjectsGrid extends StatelessWidget {
         ),
         SortCol(
           id: 'actual',
-          label: 'Gasto',
+          label: 'Dedicado',
           width: 128,
           right: true,
           highlight: true,
-          compare: (a, b) => a.actual.compareTo(b.actual),
+          compare: (a, b) => a.dedicated.compareTo(b.dedicated),
           cell: (context, s) =>
-              GridCell(right: true, child: money(s.actual, style: strong)),
-          footer: (context, l) => money(sum(l, (s) => s.actual), style: strong),
+              GridCell(right: true, child: money(s.dedicated, style: strong)),
+          footer: (context, l) =>
+              money(sum(l, (s) => s.dedicated), style: strong),
+        ),
+        SortCol(
+          id: 'held',
+          label: 'Guardado',
+          width: 124,
+          right: true,
+          compare: (a, b) => a.held.compareTo(b.held),
+          cell: (context, s) => GridCell(
+            right: true,
+            child: money(s.held, style: context.text.bodySmall),
+          ),
+          footer: (context, l) =>
+              money(sum(l, (s) => s.held), style: context.text.bodySmall),
         ),
         SortCol(
           id: 'remaining',
@@ -269,10 +283,14 @@ class ProjectsGrid extends StatelessWidget {
           compare: (a, b) => a.remaining.compareTo(b.remaining),
           cell: (context, s) => GridCell(
             right: true,
-            child: money(s.remaining, style: context.text.bodySmall),
+            child: s.hasBudget
+                ? money(s.remaining, style: context.text.bodySmall)
+                : Text('—', style: subtle),
           ),
-          footer: (context, l) =>
-              money(sum(l, (s) => s.remaining), style: context.text.bodySmall),
+          footer: (context, l) => money(
+            sum(l.where((s) => s.hasBudget).toList(), (s) => s.remaining),
+            style: context.text.bodySmall,
+          ),
         ),
         SortCol(
           id: 'progress',
@@ -310,8 +328,12 @@ class ProjectsGrid extends StatelessWidget {
                 ),
                 Text(
                   [
-                    'de ${s.project.budget.format()}',
-                    '${(s.progress * 100).round()}%',
+                    if (s.hasBudget) ...[
+                      'de ${s.project.budget.format()}',
+                      '${(s.progress * 100).round()}%',
+                    ] else
+                      'Sem orçamento',
+                    if (s.held.isPositive) '${s.held.format()} guardados',
                     if (s.project.archived) 'Arquivado',
                   ].join(' · '),
                   maxLines: 1,
@@ -322,7 +344,7 @@ class ProjectsGrid extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          money(s.actual, style: strong),
+          money(s.dedicated, style: strong),
         ],
       ),
       footerLabel: (context, l) => Text(
@@ -332,7 +354,7 @@ class ProjectsGrid extends StatelessWidget {
         style: gridFooterLabelStyle(context),
       ),
       compactFooter: (context, l) =>
-          money(sum(l, (s) => s.actual), style: strong),
+          money(sum(l, (s) => s.dedicated), style: strong),
     );
   }
 }
@@ -344,7 +366,7 @@ class ProjectCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = summary.project;
-    final over = summary.remaining.isNegative;
+    final over = summary.isOver;
     final color = Color(p.color);
     return Card(
       child: InkWell(
@@ -395,19 +417,34 @@ class ProjectCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: _Kv('Gasto', MoneyText(summary.actual))),
+                  Expanded(
+                    child: _Kv('Dedicado', MoneyText(summary.dedicated)),
+                  ),
                   Expanded(child: _Kv('Orçamento', MoneyText(p.budget))),
                   Expanded(
                     child: _Kv(
-                      over ? 'Excedido' : 'Restante',
-                      MoneyText(
-                        summary.remaining.abs(),
-                        color: over ? context.fin.negative : null,
-                      ),
+                      over ? 'Excedido' : 'Falta',
+                      summary.hasBudget
+                          ? MoneyText(
+                              summary.remaining.abs(),
+                              color: over ? context.fin.negative : null,
+                            )
+                          : const Text('—'),
                     ),
                   ),
                 ],
               ),
+              if (summary.held.isPositive)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '${summary.actual.format()} pagos · '
+                    '${summary.held.format()} guardados',
+                    style: context.text.bodySmall?.copyWith(
+                      color: context.fin.subtle,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
