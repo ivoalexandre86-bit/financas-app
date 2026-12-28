@@ -273,29 +273,100 @@ void main() {
     expect(find.textContaining('Casa – '), findsNothing);
     expect(find.text('Mercado dividido'), findsOneWidget);
   });
-  testWidgets(
-    'filtro escondido no painel vira botão removível; receitas voltam',
-    (tester) async {
-      // Filtro de tipo "Despesa" esquecido no painel (lembrado entre visitas).
-      final fc = await setup(
-        tester,
-        txFilter: {
-          'types': ['expense'],
-        },
-      );
-      expect(find.text('Salário'), findsNothing);
-      final chip = find.byKey(const ValueKey('f-types'));
-      expect(chip, findsOneWidget);
-      expect(find.text('Movimento: Despesa'), findsOneWidget);
+  Finder quick(String name) => find.byKey(ValueKey('tx-quick-$name'));
 
-      // Remover o filtro traz a receita de volta.
-      await tester.tap(find.byTooltip('Remover filtro'));
-      await tester.pump();
-      expect(find.text('Salário'), findsOneWidget);
-      expect(find.byKey(const ValueKey('f-types')), findsNothing);
-      expect(fc.gridFilter('transactions')!['types'], isEmpty);
-    },
-  );
+  testWidgets('filtro de tipo lembrado aparece marcado ao lado do mês', (
+    tester,
+  ) async {
+    // Filtro de tipo "Despesa" esquecido no painel (lembrado entre visitas).
+    final fc = await setup(
+      tester,
+      txFilter: {
+        'types': ['expense'],
+      },
+    );
+    expect(find.text('Salário'), findsNothing);
+    expect(
+      tester.getSemantics(find.text('Despesas')),
+      isSemantics(isSelected: true, isButton: true),
+    );
+    // Sem etiqueta repetida: o próprio filtro rápido mostra e desmarca.
+    expect(find.byTooltip('Remover filtro'), findsNothing);
+
+    await tester.tap(quick('expense'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salário'), findsOneWidget);
+    expect(fc.gridFilter('transactions')!['types'], isEmpty);
+  });
+
+  testWidgets('filtros rápidos de movimento e situação', (tester) async {
+    final fc = await setup(tester);
+    final today = fc.engine.today;
+    await tester.runAsync(
+      () => fc.saveTransaction(
+        FinTransaction(
+          id: 't3',
+          type: TransactionType.expense,
+          amount: Money(5000),
+          description: 'Farmácia',
+          date: today,
+          accountId: 'a',
+          status: TransactionStatus.completed,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Na mesma linha do mês.
+    expect(
+      tester.getCenter(quick('income')).dy,
+      closeTo(tester.getCenter(find.byTooltip('Próximo mês')).dy, 2),
+    );
+
+    await tester.tap(quick('income'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salário'), findsOneWidget);
+    expect(find.text('Aluguel'), findsNothing);
+
+    // Mais de um movimento ao mesmo tempo.
+    await tester.tap(quick('expense'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salário'), findsOneWidget);
+    expect(find.text('Aluguel'), findsOneWidget);
+
+    await tester.tap(quick('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aluguel'), findsOneWidget);
+    expect(find.text('Farmácia'), findsNothing);
+
+    // Concluídas troca a situação; tocar de novo desmarca.
+    await tester.tap(quick('done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aluguel'), findsNothing);
+    expect(find.text('Farmácia'), findsOneWidget);
+    expect(fc.gridFilter('transactions')!['statuses'], ['completed']);
+    await tester.tap(quick('done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aluguel'), findsOneWidget);
+    expect(find.text('Farmácia'), findsOneWidget);
+  });
+
+  testWidgets('no celular os filtros rápidos ficam abaixo do mês', (
+    tester,
+  ) async {
+    await setup(tester);
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(quick('income')).dy,
+      greaterThan(tester.getCenter(find.byTooltip('Próximo mês')).dy),
+    );
+    await tester.ensureVisible(quick('done'));
+    await tester.pumpAndSettle();
+    await tester.tap(quick('done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aluguel'), findsNothing);
+  });
 
   testWidgets('tipo de registro no painel e remoção pelo cabeçalho', (
     tester,

@@ -135,6 +135,9 @@ bool _isOpenFilter(Set<TransactionStatus> statuses) =>
     statuses.length == _openStatuses.length &&
     statuses.containsAll(_openStatuses);
 
+bool _isDoneFilter(Set<TransactionStatus> statuses) =>
+    statuses.length == 1 && statuses.contains(TransactionStatus.completed);
+
 enum _TxView {
   statement('Extrato visual', Icons.receipt_long_outlined),
   grid('Tabela detalhada', Icons.table_rows_outlined),
@@ -870,18 +873,14 @@ class _TransactionsScreenState extends State<TransactionsScreen>
     final e = fc.engine;
     final d = fc.data;
     final active = <(String, String, VoidCallback)>[
-      if (filter.types.isNotEmpty)
-        (
-          'f-types',
-          'Movimento: ${filter.types.map((t) => t.label).join(', ')}',
-          () => setFilters(() => filter = filter.withoutTypes()),
-        ),
-      if (filter.statuses.isNotEmpty)
+      // Movimento e as situações Pendentes/Concluídas já aparecem marcados
+      // nos filtros rápidos; só as outras combinações viram etiqueta.
+      if (filter.statuses.isNotEmpty &&
+          !_isOpenFilter(filter.statuses) &&
+          !_isDoneFilter(filter.statuses))
         (
           'f-statuses',
-          _isOpenFilter(filter.statuses)
-              ? 'Em aberto'
-              : 'Situação: ${filter.statuses.map((s) => s.label).join(', ')}',
+          'Situação: ${filter.statuses.map((s) => s.label).join(', ')}',
           () => setFilters(() => filter = filter.withoutStatuses()),
         ),
       if (origins.isNotEmpty)
@@ -1314,45 +1313,72 @@ class _TransactionsScreenState extends State<TransactionsScreen>
               padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
               child: searchField,
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
+          LayoutBuilder(
+            builder: (context, box) {
+              // Com espaço, os filtros rápidos ficam na linha do mês; em tela
+              // estreita, em uma linha própria logo abaixo.
+              final inline = box.maxWidth >= (inHeader ? 980 : 1240);
+              final period = !allPeriods
+                  ? MonthSwitcher(
+                      month: month,
+                      onChanged: (m) => setFilters(() => month = m),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        'Todos os períodos',
+                        style: context.text.titleMedium,
+                      ),
+                    );
+              final quick = _QuickFilters(
+                filter: filter,
+                onChanged: (change) =>
+                    setFilters(() => filter = change(filter)),
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(8, 0, 8, inline ? 6 : 0),
                     child: Row(
                       children: [
-                        if (fc.activeAccounts.length >= 2) ...[
-                          const AccountScopeField(),
-                          const SizedBox(width: 8),
-                        ],
-                        Flexible(
-                          child: !allPeriods
-                              ? MonthSwitcher(
-                                  month: month,
-                                  onChanged: (m) =>
-                                      setFilters(() => month = m),
-                                )
-                              : Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Text(
-                                    'Todos os períodos',
-                                    style: context.text.titleMedium,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              if (fc.activeAccounts.length >= 2) ...[
+                                const AccountScopeField(),
+                                const SizedBox(width: 8),
+                              ],
+                              if (inline) ...[
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 260,
                                   ),
+                                  child: period,
                                 ),
+                                const SizedBox(width: 8),
+                                Expanded(child: quick),
+                              ] else
+                                Flexible(child: period),
+                            ],
+                          ),
                         ),
+                        if (!inHeader) ...[
+                          if (widget.embedded) ...actions,
+                          menu,
+                          if (widget.embedded && !selecting) addTransaction,
+                        ],
                       ],
                     ),
                   ),
-                ),
-                if (!inHeader) ...[
-                  if (widget.embedded) ...actions,
-                  menu,
-                  if (widget.embedded && !selecting) addTransaction,
+                  if (!inline)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: quick,
+                    ),
                 ],
-              ],
-            ),
+              );
+            },
           ),
           _activeFilters(context, fc),
           Padding(
@@ -3342,6 +3368,156 @@ class _MovementKpis extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Filtros rápidos ao lado do mês: movimento (um ou vários) e situação
+/// (Pendentes ou Concluídas). Tocar de novo desmarca; nada marcado = tudo.
+/// Usam o mesmo filtro do painel, então os dois ficam sempre iguais.
+class _QuickFilters extends StatelessWidget {
+  final TxListFilter filter;
+
+  /// Recebe a mudança a aplicar sobre o filtro atual (toques seguidos somam).
+  final ValueChanged<TxListFilter Function(TxListFilter)> onChanged;
+  const _QuickFilters({required this.filter, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final fin = context.fin;
+    final open = _isOpenFilter(filter.statuses);
+    final done = _isDoneFilter(filter.statuses);
+
+    Widget type(TransactionType t, String label, Color color) {
+      final on = filter.types.contains(t);
+      return _QuickSegment(
+        key: ValueKey('tx-quick-${t.name}'),
+        label: label,
+        tooltip: on ? 'Desmarcar $label' : 'Mostrar $label',
+        color: color,
+        selected: on,
+        onTap: () => onChanged(
+          (f) => f.copyWith(
+            types: on ? ({...f.types}..remove(t)) : {...f.types, t},
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      key: const ValueKey('tx-quick-filters'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _QuickGroup([
+            type(TransactionType.income, 'Receitas', fin.income),
+            type(TransactionType.expense, 'Despesas', fin.expense),
+            type(
+              TransactionType.transfer,
+              'Transferências',
+              context.colors.primary,
+            ),
+          ]),
+          const SizedBox(width: 8),
+          _QuickGroup([
+            _QuickSegment(
+              key: const ValueKey('tx-quick-open'),
+              label: 'Pendentes',
+              tooltip: open
+                  ? 'Desmarcar Pendentes'
+                  : 'Mostrar o que está em aberto (previstas e pendentes)',
+              color: fin.warning,
+              selected: open,
+              onTap: () => onChanged(
+                (f) => f.copyWith(statuses: open ? const {} : _openStatuses),
+              ),
+            ),
+            _QuickSegment(
+              key: const ValueKey('tx-quick-done'),
+              label: 'Concluídas',
+              tooltip: done
+                  ? 'Desmarcar Concluídas'
+                  : 'Mostrar o que já foi pago ou recebido',
+              color: fin.positive,
+              selected: done,
+              onTap: () => onChanged(
+                (f) => f.copyWith(
+                  statuses: done
+                      ? const {}
+                      : const {TransactionStatus.completed},
+                ),
+              ),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+/// Moldura discreta, igual à do seletor de contas, com opções lado a lado.
+class _QuickGroup extends StatelessWidget {
+  final List<Widget> children;
+  const _QuickGroup(this.children);
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).cardColor,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+      side: BorderSide(color: context.fin.gridLine),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(2),
+      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    ),
+  );
+}
+
+class _QuickSegment extends StatelessWidget {
+  final String label;
+  final String tooltip;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+  const _QuickSegment({
+    super.key,
+    required this.label,
+    required this.tooltip,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    excludeFromSemantics: true,
+    child: Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? color.withValues(alpha: 0.16) : null,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: selected
+                  ? color.withValues(alpha: 0.7)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Text(
+            label,
+            style: context.text.labelLarge?.copyWith(
+              color: selected ? null : context.fin.subtle,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Campos do painel de filtros da lista de transações.
