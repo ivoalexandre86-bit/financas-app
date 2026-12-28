@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'ui/widgets/app_loading.dart';
 import 'ui/widgets/update_banner.dart';
 
 import 'core/cloud_config.dart';
@@ -133,7 +134,7 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     if (auth.initializing) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const AppLoading();
     }
     if (auth.user == null) return const LoginScreen();
     return const CloudImportPrompt(
