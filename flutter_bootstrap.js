@@ -1,3 +1,6 @@
+// Abertura do app: baixa os dois arquivos grandes mostrando a porcentagem
+// real, guarda o motor gráfico entre versões e só então liga o Flutter.
+// Qualquer falha aqui cai no carregamento normal do Flutter.
 (()=>{var T=()=>WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0]))&&WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))&&!WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,2,23,1,14,119,97,115,109,58,106,115,45,115,116,114,105,110,103,4,99,97,115,116,0,0]),{builtins:["js-string"]})&&WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10,13,1,11,0,2,64,31,64,1,2,0,11,11,11]));var _={blink:!0,gecko:!1,webkit:!1,unknown:!1},F=()=>navigator.vendor==="Google Inc."||navigator.userAgent.includes("Edg/")?"blink":navigator.vendor==="Apple Computer, Inc."?"webkit":navigator.vendor===""&&navigator.userAgent.includes("Firefox")?"gecko":"unknown",C=F(),K=()=>typeof ImageDecoder>"u"?!1:C==="blink",B=()=>typeof Intl.v8BreakIterator<"u"&&typeof Intl.Segmenter<"u",D=()=>typeof window.TextCluster<"u",$=()=>{let n=navigator.userAgent.match(/firefox\/(\d+)/i);return n?parseInt(n[1],10):-1},O=()=>C==="gecko"&&$()<147?!1:window._flutter?.supportsDart2Wasm??T(),M=()=>{let n=document.createElement("canvas");return n.width=1,n.height=1,n.getContext("webgl2")!=null?2:n.getContext("webgl")!=null?1:-1},H=()=>window.chrome&&chrome.runtime&&chrome.runtime.id,g={browserEngine:C,hasImageCodecs:K(),hasChromiumBreakIterators:B(),hasTextCluster:D(),get supportsDart2Wasm(){return O()},crossOriginIsolated:window.crossOriginIsolated,webGLVersion:M(),isChromeExtension:H()};function w(...n){return new URL(E(...n),document.baseURI).toString()}function E(...n){return n.filter(e=>!!e).map((e,s)=>s===0?I(e):z(I(e))).filter(e=>e.length).join("/")}function z(n){let e=0;for(;e<n.length&&n.charAt(e)==="/";)e++;return n.substring(e)}function I(n){let e=n.length;for(;e>0&&n.charAt(e-1)==="/";)e--;return n.substring(0,e)}function U(n,e){return n.canvasKitBaseUrl?n.canvasKitBaseUrl:e.engineRevision&&!e.useLocalCanvasKit?E("https://www.gstatic.com/flutter-canvaskit",e.engineRevision):"canvaskit"}var y=class{constructor(){this._scriptLoaded=!1}setTrustedTypesPolicy(e){this._ttPolicy=e}async loadEntrypoint(e){let{entrypointUrl:s=w("main.dart.js"),onEntrypointLoaded:r,nonce:t}=e||{};return this._loadJSEntrypoint(s,r,t)}async load(e,s,r,t,i){i??=d=>{d.initializeEngine(r).then(u=>u.runApp())};let{entrypointBaseUrl:a}=r,{entryPointBaseUrl:l}=r;if(!a&&l&&(console.warn("[deprecated] `entryPointBaseUrl` is deprecated and will be removed in a future release. Use `entrypointBaseUrl` instead."),a=l),e.compileTarget==="dart2wasm")return this._loadWasmEntrypoint(e,s,a,i,r?.wasmDeferredModulesLoader);{let d=e.mainJsPath??"main.dart.js",u=w(a,d);return this._loadJSEntrypoint(u,i,t)}}didCreateEngineInitializer(e){typeof this._didCreateEngineInitializerResolve=="function"&&(this._didCreateEngineInitializerResolve(e),this._didCreateEngineInitializerResolve=null,delete _flutter.loader.didCreateEngineInitializer),typeof this._onEntrypointLoaded=="function"&&this._onEntrypointLoaded(e)}_loadJSEntrypoint(e,s,r){let t=typeof s=="function";if(!this._scriptLoaded){this._scriptLoaded=!0;let i=this._createScriptTag(e,r);if(t)console.debug("Injecting <script> tag. Using callback."),this._onEntrypointLoaded=s,document.head.append(i);else return new Promise((a,l)=>{console.debug("Injecting <script> tag. Using Promises. Use the callback approach instead!"),this._didCreateEngineInitializerResolve=a,i.addEventListener("error",l),document.head.append(i)})}}async _loadWasmEntrypoint(e,s,r,t,i){if(!this._scriptLoaded){this._scriptLoaded=!0,this._onEntrypointLoaded=t;let{mainWasmPath:a,jsSupportRuntimePath:l}=e,d=w(r,a),u=w(r,l);this._ttPolicy!=null&&(u=this._ttPolicy.createScriptURL(u));let p=(await import(u)).compileStreaming(fetch(d)),o;e.renderer==="skwasm"?o=(async()=>{let h=await s.skwasm;return window._flutter_skwasmInstance=h,{skwasm:h.wasmExports,skwasmWrapper:h,ffi:{memory:h.wasmMemory}}})():o=Promise.resolve({});let f=await p,v=(h,R)=>Promise.all(h.map(L=>fetch(w(r,L)).then(j=>R(L,j))));await(await f.instantiate(await o,{loadDeferredModules:i||v})).invokeMain()}}_createScriptTag(e,s){let r=document.createElement("script");r.type="application/javascript",s&&(r.nonce=s);let t=e;return this._ttPolicy!=null&&(t=this._ttPolicy.createScriptURL(e)),r.src=t,r}};async function P(n,e,s){if(e<0)return n;let r,t=new Promise((i,a)=>{r=setTimeout(()=>{a(new Error(`${s} took more than ${e}ms to resolve. Moving on.`,{cause:P}))},e)});return Promise.race([n,t]).finally(()=>{clearTimeout(r)})}var b=class{setTrustedTypesPolicy(e){this._ttPolicy=e}loadServiceWorker(e){if(!e||!("serviceWorker"in navigator))return Promise.resolve();let s=()=>{console.warn(`Loading the service worker using Flutter bootstrap is deprecated and will stop working in a future release.
 For more details, see: https://github.com/flutter/flutter/issues/156910`)},r=()=>{let{serviceWorkerVersion:t,serviceWorkerUrl:i=w(`flutter_service_worker.js?v=${t}`),timeoutMillis:a=4e3}=e,l=i;this._ttPolicy!=null&&(l=this._ttPolicy.createScriptURL(l));let d=navigator.serviceWorker.register(l).then(u=>this._getNewServiceWorker(u,t)).then(this._waitForServiceWorkerActivation);return P(d,a,"prepareServiceWorker")};return e.serviceWorkerUrl!=null?(s(),r()):navigator.serviceWorker.getRegistration().then(t=>t?r():Promise.resolve())}async _getNewServiceWorker(e,s){if(!e.active&&(e.installing||e.waiting))return console.debug("Installing/Activating first service worker."),e.installing||e.waiting;if(e.active.scriptURL.endsWith(s))return console.debug("Loading from existing service worker."),e.active;{let r=await e.update();return console.debug("Updating service worker."),r.installing||r.waiting||r.active}}async _waitForServiceWorkerActivation(e){if(!e||e.state==="activated")if(e){console.debug("Service worker already active.");return}else throw new Error("Cannot activate a null service worker!");return new Promise((s,r)=>{e.addEventListener("statechange",()=>{e.state==="activated"&&(console.debug("Activated new service worker."),s())})})}};var k=class{constructor(e,s="flutter-js"){let r=e||[/\.js$/,/\.mjs$/];window.trustedTypes&&(this.policy=trustedTypes.createPolicy(s,{createScriptURL:function(t){if(t.startsWith("blob:"))return t;let i=new URL(t,window.location),a=i.pathname.split("/").pop();if(r.some(d=>d.test(a)))return i.toString();console.error("URL rejected by TrustedTypes policy",s,":",t,"(download prevented)")}}))}};var S=(n,e)=>{let s=window._flutter?.buildConfig?.wasmHashes,r=s?.[e];if(!r&&e?.includes("/")){let c=e.split("/").pop();r=s?.[c]}let t=!!navigator.crossOriginStorage?.getFileHandle;t&&console.log("Cross-Origin Storage is supported. See https://wicg.github.io/cross-origin-storage/ for more details.");let i={headers:{"Content-Type":"application/wasm"}},a=async c=>{let p={algorithm:"SHA-256",value:c};try{let f=await(await navigator.crossOriginStorage.getFileHandle(p)).getFile();return new Response(f.stream(),i)}catch(o){o&&o.name!=="NotFoundError"&&o.name!=="NotAllowedError"&&console.warn("Unexpected error during retrieval of "+e+" (hash: "+c+").",o)}},l=(c,p)=>{let o={algorithm:"SHA-256",value:c};(async()=>{try{let v=await(await navigator.crossOriginStorage.getFileHandle(o,{create:!0,origins:"*"})).createWritable();await p.pipeTo(v)}catch(f){p.cancel().catch(()=>{}),console.warn(`Error storing ${e} (hash: ${c}):`,f)}})()},d=async()=>{if(t&&r){let p=await a(r);if(p)return p}let c=await fetch(n);if(t&&r&&c.ok&&c.body){let[p,o]=c.body.tee();return l(r,o),new Response(p,i)}return c},u=WebAssembly.compileStreaming(d());return(c,p)=>((async()=>{let o=await u,f=await WebAssembly.instantiate(o,c);p(f,o)})(),{})};var A=(n,e,s,r)=>(window.flutterCanvasKitLoaded=(async()=>{if(window.flutterCanvasKit)return window.flutterCanvasKit;let t=s.hasChromiumBreakIterators&&s.hasImageCodecs;if(!t&&e.canvasKitVariant=="chromium")throw"Chromium CanvasKit variant specifically requested, but unsupported in this browser";let i=t&&e.canvasKitVariant!=="full",a=i&&e.preferWebParagraph&&s.hasTextCluster,l=r;a?l=w(l,"webparagraph"):i&&(l=w(l,"chromium"));let d=w(l,"canvaskit.js");n.flutterTT.policy&&(d=n.flutterTT.policy.createScriptURL(d));let u="canvaskit.wasm";a?u="webparagraph/canvaskit.wasm":i&&(u="chromium/canvaskit.wasm");let c=S(w(l,"canvaskit.wasm"),u),p=await import(d);return window.flutterCanvasKit=await p.default({instantiateWasm:c}),window.flutterCanvasKit})(),window.flutterCanvasKitLoaded);var x=async(n,e,s,r)=>{let t=!s.hasImageCodecs||!s.hasChromiumBreakIterators;t&&e.enableWimp&&console.error("Flutter Web: wimp_heavy is required but it hasn't been implemented yet.");let i=t?"skwasm_heavy":e.enableWimp?"wimp":"skwasm",a=w(r,`${i}.js`),l=a;n.flutterTT.policy&&(l=n.flutterTT.policy.createScriptURL(l));let d=S(w(r,`${i}.wasm`),`${i}.wasm`),u=await import(l);return!s.crossOriginIsolated&&!e.forceSingleThreadedSkwasm&&!e.suppressMultithreadingWarning&&console.warn(`Flutter Web: Skwasm uses multi-threading and web workers for better performance, but your page needs to be cross-origin isolated to support multi-threading. Skwasm will run in single-threaded mode.
 To enable multithreading, serve your app with these HTTP response headers:
@@ -40,8 +43,203 @@ if (!window._flutter) {
 }
 _flutter.buildConfig = {"engineRevision":"9cd60c2018612c4602571f959abc20236181c996","wasmHashes":{"skwasm_heavy.wasm":"7f038b46cf04e0237a80a506cfab62af7195d487a4a00949c99274737a88373b","chromium/canvaskit.wasm":"e269e717aad848981ed07db8573b4f7923ccd557d2e696f2944f541f4ff3df9f","webparagraph/canvaskit.wasm":"01f0337c620a2afe20b92578ab5ec8db8e5bb6eccdef751d30bac9d1d683988e","skwasm.wasm":"eee8d9962314004a929380cfcc44ccdec7319710647529265fb9abd3a05cc2a7","canvaskit.wasm":"f3c2ff164f324217ebe1d84900110e425c0195fc63f34e8b58de842a047e0c1c","wimp.wasm":"ff8c68c4930436f8b0e9e18d75e8dd643c4f0c6fc26acb52de6ed7196b05d113"},"builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
 
-_flutter.loader.load({
-  serviceWorkerSettings: {
-    serviceWorkerVersion: "866751428" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */
+
+(function () {
+  // Mantido por reloadPage() (lib/data/web_env_web.dart).
+  var ENGINE_CACHE = 'motor-grafico';
+  var nativeFetch = window.fetch.bind(window);
+  var base = document.baseURI;
+
+  // ---- Tela de abertura --------------------------------------------------
+
+  var el = document.getElementById('splash');
+  var label = el && el.querySelector('.label');
+  var bar = el && el.querySelector('.bar');
+  var hideTimer = 0;
+  var splash = {
+    /// pct nulo = barra em movimento, sem porcentagem.
+    show: function (text, pct) {
+      if (!el) return;
+      clearTimeout(hideTimer);
+      el.style.display = 'flex';
+      el.style.opacity = '1';
+      var known = typeof pct === 'number';
+      label.textContent = known ? text + ' ' + pct + '%' : text;
+      bar.classList.toggle('known', known);
+      bar.style.setProperty('--pct', known ? pct + '%' : '0%');
+    },
+    hide: function () {
+      if (!el || el.style.display === 'none') return;
+      el.style.opacity = '0';
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () { el.style.display = 'none'; }, 250);
+    }
+  };
+  // O app avisa quando está lendo os dados e quando a tela está pronta
+  // (showLoadingSplash/hideLoadingSplash em web_env_web.dart).
+  window.financasSplash = splash;
+  // Se esse aviso não vier, a abertura não pode cobrir o app para sempre.
+  window.addEventListener('flutter-first-frame', function () {
+    setTimeout(splash.hide, 60000);
+  });
+
+  // ---- Download com progresso --------------------------------------------
+
+  var files = [];
+  var text = 'Carregando o app…';
+  function paint() {
+    var got = 0, total = 0;
+    for (var f of files) {
+      if (!f.total) return splash.show(text);
+      got += Math.min(f.got, f.total);
+      total += f.total;
+    }
+    splash.show(text, Math.floor(got / total * 100));
   }
-});
+
+  // Tamanho sem compressão, que é o que a leitura abaixo conta (o
+  // Content-Length do arquivo inteiro é o do gzip).
+  async function sizeOf(url) {
+    try {
+      var r = await nativeFetch(url, {
+        headers: { Range: 'bytes=0-0' }, cache: 'no-store'
+      });
+      var m = /\/(\d+)$/.exec(r.headers.get('Content-Range') || '');
+      if (r.body) r.body.cancel().catch(function () {});
+      return r.status === 206 && m ? Number(m[1]) : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  async function download(url, cacheMode) {
+    var f = { got: 0, total: 0 };
+    files.push(f);
+    sizeOf(url).then(function (n) { f.total = f.total || n; paint(); });
+    var res = await nativeFetch(url, { cache: cacheMode });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var chunks = [];
+    var reader = res.body.getReader();
+    for (;;) {
+      var step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      f.got += step.value.length;
+      paint();
+    }
+    f.total = f.got;
+    paint();
+    return new Blob(chunks);
+  }
+
+  // ---- Motor gráfico (canvaskit.wasm) ------------------------------------
+  // O GitHub Pages renova o ETag de tudo a cada publicação, e o navegador
+  // baixava de novo ~2 MB que não mudaram. Guardado pelo hash do conteúdo,
+  // só baixa outra vez quando o Flutter muda.
+
+  function wasmResponse(body) {
+    return new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
+  }
+
+  async function sha256(blob) {
+    var d = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    return Array.from(d, function (b) {
+      return b.toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  async function store(cache, key, hash, blob) {
+    try {
+      // Só guarda se chegou inteiro e é mesmo o motor desta versão.
+      if (await sha256(blob) !== hash) return;
+      for (var old of await cache.keys()) await cache.delete(old);
+      await cache.put(key, wasmResponse(blob));
+    } catch (e) {}
+  }
+
+  // Mesma escolha do carregador do Flutter. Se um dia divergir, ele baixa o
+  // arquivo dele normalmente (só se perde o adiantamento).
+  function engineFile() {
+    var blink = navigator.vendor === 'Google Inc.' ||
+      navigator.userAgent.includes('Edg/');
+    return blink && typeof ImageDecoder !== 'undefined' &&
+      typeof Intl.v8BreakIterator !== 'undefined' &&
+      typeof Intl.Segmenter !== 'undefined'
+      ? 'chromium/canvaskit.wasm' : 'canvaskit.wasm';
+  }
+
+  var engineUrl = null, engineBlob = null;
+  async function loadEngine() {
+    var name = engineFile();
+    var hash = (_flutter.buildConfig.wasmHashes || {})[name];
+    var url = new URL('canvaskit/' + name, base).href;
+    var key = url + '?sha256=' + hash;
+    var cache = null;
+    if (hash && window.caches && window.crypto && crypto.subtle) {
+      try {
+        cache = await caches.open(ENGINE_CACHE);
+        var hit = await cache.match(key);
+        if (hit) {
+          engineBlob = await hit.blob();
+          engineUrl = url;
+          return;
+        }
+      } catch (e) {}
+    }
+    var blob = await download(url, 'default');
+    engineBlob = blob;
+    engineUrl = url;
+    if (cache) store(cache, key, hash, blob);
+  }
+
+  // Entrega ao Flutter o motor já baixado (uma vez), sem outra requisição.
+  window.fetch = function (input) {
+    var url = typeof input === 'string' ? input
+      : input instanceof URL ? input.href : '';
+    if (engineBlob && url && new URL(url, base).href === engineUrl) {
+      var blob = engineBlob;
+      engineBlob = null;
+      window.fetch = nativeFetch;
+      return Promise.resolve(wasmResponse(blob));
+    }
+    return nativeFetch.apply(null, arguments);
+  };
+
+  // ---- Versão ------------------------------------------------------------
+
+  // O app grava em 'versao-aberta' a versão que abriu (rememberOpenVersion).
+  async function hasNewVersion() {
+    try {
+      var last = localStorage.getItem('versao-aberta');
+      if (!last) return false;
+      var r = await nativeFetch('build-id.txt?t=' + Date.now(), {
+        cache: 'no-store'
+      });
+      var now = r.ok ? (await r.text()).trim() : '';
+      return now !== '' && now !== last;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function loadApp() {
+    var limit = new Promise(function (ok) { setTimeout(ok, 3000, false); });
+    var isNew = await Promise.race([hasNewVersion(), limit]);
+    if (isNew) text = 'Atualizando para a versão nova…';
+    // Baixa para o cache do navegador; a tag <script> do Flutter usa a cópia.
+    // Com versão nova, não aceita a antiga que ainda esteja no prazo.
+    await download(new URL('main.dart.js', base).href,
+      isNew ? 'no-cache' : 'default');
+  }
+
+  splash.show(text);
+  Promise.allSettled([loadApp(), loadEngine()]).then(function () {
+    splash.show('Abrindo…');
+    _flutter.loader.load({
+      serviceWorkerSettings: {
+        serviceWorkerVersion: "1750871394" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */
+      }
+    });
+  });
+})();
