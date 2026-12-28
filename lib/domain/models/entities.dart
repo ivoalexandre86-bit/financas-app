@@ -389,6 +389,9 @@ class FinCategory {
   final String? parentId;
   final String icon; // chave do ícone (ver ui/widgets/category_icons.dart)
   final int color;
+
+  /// Criada pelo administrador para todos os usuários (só ele altera).
+  final bool global;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -399,6 +402,7 @@ class FinCategory {
     this.parentId,
     this.icon = 'other',
     this.color = 0xFF6B7280,
+    this.global = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -410,6 +414,7 @@ class FinCategory {
     Object? parentId = _unset,
     String? icon,
     int? color,
+    bool? global,
   }) => FinCategory(
     id: id,
     name: name ?? this.name,
@@ -417,6 +422,7 @@ class FinCategory {
     parentId: identical(parentId, _unset) ? this.parentId : parentId as String?,
     icon: icon ?? this.icon,
     color: color ?? this.color,
+    global: global ?? this.global,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -428,6 +434,7 @@ class FinCategory {
     'parentId': parentId,
     'icon': icon,
     'color': color,
+    if (global) 'global': true,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -443,12 +450,54 @@ class FinCategory {
     parentId: j['parentId'] as String?,
     icon: (j['icon'] as String?) ?? 'other',
     color: (j['color'] as int?) ?? 0xFF6B7280,
+    global: j['global'] == true,
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
   );
 }
 
 // Projeto -------------------------------------------------------------------
+
+/// Movimento da reserva de um projeto: dinheiro separado (positivo) ou
+/// liberado (negativo) que continua no saldo da conta [accountId].
+///
+/// Com [txId], é a parte da reserva usada para pagar aquele lançamento: só
+/// vale enquanto ele existir, não estiver cancelado e for do projeto.
+class ProjectReserve {
+  final String id;
+  final DateTime date;
+  final Money amount;
+  final String accountId;
+  final String note;
+  final String? txId;
+
+  const ProjectReserve({
+    required this.id,
+    required this.date,
+    required this.amount,
+    required this.accountId,
+    this.note = '',
+    this.txId,
+  });
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'date': _d(date),
+    'amount': amount.cents,
+    'accountId': accountId,
+    'note': note,
+    if (txId != null) 'txId': txId,
+  };
+
+  factory ProjectReserve.fromJson(Map<String, Object?> j) => ProjectReserve(
+    id: j['id'] as String,
+    date: _pd(j['date'])!,
+    amount: Money((j['amount'] as int?) ?? 0),
+    accountId: (j['accountId'] as String?) ?? '',
+    note: (j['note'] as String?) ?? '',
+    txId: j['txId'] as String?,
+  );
+}
 
 class Project {
   final String id;
@@ -459,6 +508,9 @@ class Project {
   final DateTime? endDate;
   final bool archived;
   final int color;
+
+  /// Dinheiro separado para o projeto sem sair da conta.
+  final List<ProjectReserve> reserves;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -471,6 +523,7 @@ class Project {
     this.endDate,
     this.archived = false,
     this.color = 0xFF2457D6,
+    this.reserves = const [],
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : createdAt = createdAt ?? DateTime.now(),
@@ -484,6 +537,7 @@ class Project {
     Object? endDate = _unset,
     bool? archived,
     int? color,
+    List<ProjectReserve>? reserves,
   }) => Project(
     id: id,
     name: name ?? this.name,
@@ -495,6 +549,7 @@ class Project {
     endDate: identical(endDate, _unset) ? this.endDate : endDate as DateTime?,
     archived: archived ?? this.archived,
     color: color ?? this.color,
+    reserves: reserves ?? this.reserves,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -508,6 +563,7 @@ class Project {
     'endDate': _d(endDate),
     'archived': archived,
     'color': color,
+    if (reserves.isNotEmpty) 'reserves': [for (final r in reserves) r.toJson()],
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -521,6 +577,10 @@ class Project {
     endDate: _pd(j['endDate']),
     archived: (j['archived'] as bool?) ?? false,
     color: (j['color'] as int?) ?? 0xFF2457D6,
+    reserves: [
+      for (final r in (j['reserves'] as List?) ?? const [])
+        ProjectReserve.fromJson(Map<String, Object?>.from(r as Map)),
+    ],
     createdAt: _ts(j['createdAt']),
     updatedAt: _ts(j['updatedAt']),
   );
@@ -1475,7 +1535,7 @@ class AppSettings {
   /// marcadas, mostradas no topo do menu para acesso rápido. Vazio = nenhuma.
   final List<String> favorites;
 
-  /// Seção "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
+  /// Categoria "Atalhos" do menu: ids de ações (ver `menuShortcutActions`) e de
   /// telas, na ordem. Nulo = padrão.
   final List<String>? shortcuts;
 
@@ -1539,6 +1599,10 @@ class AppSettings {
   /// (id do lançamento, ou `rule:<id>`): não voltam a ser compartilhadas.
   final List<String> sharedAutoSkip;
 
+  /// Usuários (ids) que já viram a apresentação do app. Por pessoa, porque
+  /// quem divide a conta usa as mesmas configurações.
+  final List<String> welcomeSeenBy;
+
   /// Anotações da calculadora (JSON de `CalcNote`), deste usuário.
   final List<Object?>? calculatorNotes;
 
@@ -1577,6 +1641,7 @@ class AppSettings {
     this.sharedGroupCardSince = const {},
     this.dependentShareCards = const {},
     this.sharedAutoSkip = const [],
+    this.welcomeSeenBy = const [],
     this.calculatorNotes,
     this.calculatorHistory,
   });
@@ -1621,6 +1686,7 @@ class AppSettings {
     Map<String, String>? sharedGroupCardSince,
     Map<String, List<String>>? dependentShareCards,
     List<String>? sharedAutoSkip,
+    List<String>? welcomeSeenBy,
     List<Object?>? calculatorNotes,
     List<Object?>? calculatorHistory,
   }) => AppSettings(
@@ -1660,6 +1726,7 @@ class AppSettings {
     sharedGroupCardSince: sharedGroupCardSince ?? this.sharedGroupCardSince,
     dependentShareCards: dependentShareCards ?? this.dependentShareCards,
     sharedAutoSkip: sharedAutoSkip ?? this.sharedAutoSkip,
+    welcomeSeenBy: welcomeSeenBy ?? this.welcomeSeenBy,
     calculatorNotes: calculatorNotes ?? this.calculatorNotes,
     calculatorHistory: calculatorHistory ?? this.calculatorHistory,
   );
@@ -1700,6 +1767,7 @@ class AppSettings {
     if (dependentShareCards.isNotEmpty)
       'dependentShareCards': dependentShareCards,
     if (sharedAutoSkip.isNotEmpty) 'sharedAutoSkip': sharedAutoSkip,
+    if (welcomeSeenBy.isNotEmpty) 'welcomeSeenBy': welcomeSeenBy,
     if (calculatorNotes?.isNotEmpty ?? false)
       'calculatorNotes': calculatorNotes,
     if (calculatorHistory?.isNotEmpty ?? false)
@@ -1796,6 +1864,12 @@ class AppSettings {
     sharedAutoSkip: j['sharedAutoSkip'] is List
         ? [
             for (final x in j['sharedAutoSkip'] as List)
+              if (x is String) x,
+          ]
+        : const [],
+    welcomeSeenBy: j['welcomeSeenBy'] is List
+        ? [
+            for (final x in j['welcomeSeenBy'] as List)
               if (x is String) x,
           ]
         : const [],

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/dates.dart';
 import '../../../domain/engine/financial_engine.dart';
+import '../../../domain/models/entities.dart';
 import '../../../state/finance_controller.dart';
 import '../../nav.dart';
 import '../../theme.dart';
@@ -10,7 +11,7 @@ import '../../widgets/common.dart';
 import '../../widgets/transaction_tile.dart';
 import '../projection/drilldown_screen.dart';
 import '../transactions/transaction_details_screen.dart';
-import '../transactions/transaction_form_screen.dart';
+import 'project_entry_screen.dart';
 import 'project_form_screen.dart';
 import 'projects_screen.dart';
 
@@ -55,7 +56,7 @@ class ProjectDetailsScreen extends StatelessWidget {
               final ok = await confirmDialog(
                 context,
                 title: 'Excluir projeto?',
-                message: 'Os lançamentos serão mantidos, apenas desvinculados do projeto.',
+                message: 'Os lançamentos serão mantidos, apenas desvinculados do projeto. O que estiver reservado fica livre na conta.',
                 confirm: 'Excluir',
                 destructive: true,
               );
@@ -73,10 +74,9 @@ class ProjectDetailsScreen extends StatelessWidget {
       floatingActionButton: FloatingActionButton.extended(
         isExtended: !isPhone(context),
         heroTag: 'fab-prj-tx',
-        onPressed: () =>
-            push(context, TransactionFormScreen(initialProjectId: p.id)),
+        onPressed: () => openProjectEntry(context, p),
         icon: const Icon(Icons.add),
-        label: const Text('Lançar no projeto'),
+        label: const Text('Investir no projeto'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -94,20 +94,43 @@ class ProjectDetailsScreen extends StatelessWidget {
           ProjectCard(summary: s),
           const SizedBox(height: 12),
           SectionCard(
-            title: 'Planejado × realizado',
+            title: 'Quanto já foi para o projeto',
             child: Column(
               children: [
-                InfoRow('Orçamento', MoneyText(p.budget)),
-                InfoRow('Realizado (concluído)', MoneyText(s.actual)),
-                InfoRow('Previsto (a realizar)', MoneyText(s.planned)),
+                InfoRow('Já pago', MoneyText(s.actual)),
+                InfoRow('Reservado na conta', MoneyText(s.reserved)),
+                if (s.transferred.isPositive)
+                  InfoRow('Guardado em outra conta', MoneyText(s.transferred)),
                 InfoRow(
-                  'Saldo do orçamento',
-                  MoneyText(s.remaining, colorize: true),
+                  'Total dedicado',
+                  MoneyText(
+                    s.dedicated,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-                InfoRow(
-                  'Saldo após previstos',
-                  MoneyText(s.forecastRemaining, colorize: true),
-                ),
+                const Divider(),
+                if (s.hasBudget) ...[
+                  InfoRow('Orçamento', MoneyText(p.budget)),
+                  InfoRow(
+                    s.isOver ? 'Acima do orçamento' : 'Falta dedicar',
+                    MoneyText(
+                      s.remaining.abs(),
+                      color: s.isOver ? context.fin.negative : null,
+                    ),
+                  ),
+                ] else
+                  InfoRow.text('Orçamento', 'Não definido'),
+                if (s.monthlyNeeded(today) case final m?)
+                  InfoRow('Por mês, até a data final', MoneyText(m)),
+                if (!s.planned.isZero)
+                  InfoRow('Gastos previstos', MoneyText(s.planned)),
+                if (s.hasBudget && s.forecastDedicated != s.dedicated)
+                  InfoRow(
+                    'Saldo do orçamento após previstos',
+                    MoneyText(s.forecastRemaining, colorize: true),
+                  ),
+                if (s.received.isPositive)
+                  InfoRow('Recebido do projeto', MoneyText(s.received)),
                 if (p.startDate != null)
                   InfoRow.text('Início', Dates.format(p.startDate!)),
                 if (p.endDate != null)
@@ -131,11 +154,12 @@ class ProjectDetailsScreen extends StatelessWidget {
               ),
             ),
           ),
+          _ReservesCard(project: p),
           if (future.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
               child: Text(
-                'Próximos gastos previstos',
+                'Próximos lançamentos previstos',
                 style: context.text.titleMedium,
               ),
             ),
@@ -177,6 +201,99 @@ class ProjectDetailsScreen extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Reserva do projeto: quanto há em cada conta e o histórico do que foi
+/// separado, usado e liberado.
+class _ReservesCard extends StatelessWidget {
+  final Project project;
+  const _ReservesCard({required this.project});
+
+  @override
+  Widget build(BuildContext context) {
+    final fc = context.watch<FinanceController>();
+    final e = fc.engine;
+    final p = project;
+    final rows = [
+      for (final r in p.reserves)
+        if (r.txId == null || e.reserveUseOf(p, r) != null) r,
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    if (rows.isEmpty) return const SizedBox.shrink();
+    String account(String id) => fc.data.accountById[id]?.name ?? 'Conta';
+    final held = e.projectReserves(p);
+
+    String label(ProjectReserve r) {
+      final tx = e.reserveUseOf(p, r);
+      if (tx == null) return r.amount.isNegative ? 'Liberado' : 'Reservado';
+      return '${e.isRealized(tx) ? 'Usado em' : 'Será usado em'} '
+          '${tx.description}';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: SectionCard(
+        title: 'Reservas',
+        trailing: held.isEmpty
+            ? null
+            : TextButton(
+                key: const ValueKey('project-release'),
+                onPressed: () => showReleaseReserveDialog(context, p),
+                child: const Text('Liberar'),
+              ),
+        child: Column(
+          children: [
+            for (final h in held.entries)
+              InfoRow('Em ${account(h.key)}', MoneyText(h.value)),
+            if (held.isNotEmpty) const Divider(),
+            for (final r in rows)
+              ListTile(
+                key: ValueKey('project-reserve-${r.id}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(label(r)),
+                subtitle: Text(
+                  [
+                    Dates.format(r.date),
+                    account(r.accountId),
+                    if (r.note.isNotEmpty) r.note,
+                  ].join(' · '),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    MoneyText(r.amount, colorize: true),
+                    // A parte usada acompanha o lançamento: some com ele.
+                    if (r.txId == null)
+                      IconButton(
+                        tooltip: 'Excluir registro',
+                        icon: const Icon(Icons.close),
+                        onPressed: () async {
+                          if (!await confirmDialog(
+                            context,
+                            title: 'Excluir registro?',
+                            message:
+                                '${label(r)}: ${r.amount.abs().format()} em '
+                                '${Dates.format(r.date)}. O saldo da conta '
+                                'não muda.',
+                            confirm: 'Excluir',
+                            destructive: true,
+                          )) {
+                            return;
+                          }
+                          if (!context.mounted) return;
+                          await runAction(
+                            context,
+                            () => fc.deleteProjectReserve(p.id, r.id),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

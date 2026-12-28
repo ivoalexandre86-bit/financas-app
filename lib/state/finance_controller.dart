@@ -9,6 +9,7 @@ import '../core/dates.dart';
 import '../core/ids.dart';
 import '../core/money.dart';
 import '../data/cloud/cloud_finance_repository.dart';
+import '../data/cloud/global_category_api.dart';
 import '../data/default_categories.dart';
 import '../data/default_dashboards.dart' as seed;
 import '../data/finance_repository.dart';
@@ -82,11 +83,16 @@ class FinanceController extends ChangeNotifier {
   /// Sincroniza o Open Finance sozinho ao abrir e periodicamente.
   final bool autoSyncOnLoad;
 
+  /// Categorias de todos os usuários: só para o administrador com a conta na
+  /// nuvem (nulo para os demais, que apenas as usam).
+  final GlobalCategoryApi? globalCategories;
+
   FinanceController(
     this.repo, {
     this.isDemo = false,
     OpenFinanceProvider? openFinance,
     this.autoSyncOnLoad = true,
+    this.globalCategories,
   }) : openFinance = openFinance ?? SandboxOpenFinanceProvider();
 
   FinanceData data = FinanceData();
@@ -154,7 +160,7 @@ class FinanceController extends ChangeNotifier {
   List<DebtScenario> debtScenarios = [];
 
   /// Patrimônio líquido, sempre sobre o [engine] atual.
-  NetWorthEngine get netWorthEngine => NetWorthEngine(engine);
+  NetWorthEngine get netWorthEngine => NetWorthEngine(engine, debts: debts);
 
   /// Cálculos de orçamentos e metas, sempre sobre o [engine] atual.
   BudgetEngine get budgetEngine => _budgetEngine?.engine == engine
@@ -562,13 +568,58 @@ class FinanceController extends ChangeNotifier {
   Map<String, (int, int)> _budgetShares = const {};
 
   Future<void> _commit(List<WriteOp> ops) async {
-    if (!_touchesJoint(ops)) {
-      await repo.write(ops);
-      _set(await repo.load());
-      notifyListeners();
-      return;
+    final before = assets;
+    ops = [...ops, ..._syncAssetMoves(ops)];
+    try {
+      if (!_touchesJoint(ops)) {
+        await repo.write(ops);
+        _set(await repo.load());
+        notifyListeners();
+        return;
+      }
+      await _commitJoint(ops);
+    } catch (_) {
+      assets = before;
+      rethrow;
     }
-    await _commitJoint(ops);
+  }
+
+  /// Lançamentos de aporte alterados ou excluídos em [ops]: ajusta o valor do
+  /// investimento e devolve o que gravar.
+  List<WriteOp> _syncAssetMoves(List<WriteOp> ops) {
+    final changed = <String, Asset>{};
+    for (final op in ops) {
+      if (op.coll != Coll.transactions) continue;
+      final a = assets
+          .where((a) => a.moves.any((m) => m.txId == op.id))
+          .firstOrNull;
+      if (a == null) continue;
+      final cur = changed[a.id] ?? a;
+      final j = op.json;
+      final Asset next;
+      if (j == null) {
+        next = cur.withoutMove(op.id);
+      } else {
+        final t = FinTransaction.fromJson(j);
+        final counts =
+            t.type == TransactionType.expense &&
+            t.status == TransactionStatus.completed;
+        next = cur.withMove(
+          AssetMove(
+            txId: t.id,
+            date: Dates.dateOnly(t.date),
+            amount: counts ? t.amount : Money.zero,
+          ),
+        );
+      }
+      if (!identical(next, cur)) changed[a.id] = next;
+    }
+    if (changed.isEmpty) return const [];
+    assets = [for (final a in assets) changed[a.id] ?? a];
+    return [
+      for (final a in changed.values)
+        WriteOp.put(Coll.assets, a.id, a.toJson()),
+    ];
   }
 
   // ---------------------------------------------------------------------------
@@ -954,9 +1005,14 @@ class FinanceController extends ChangeNotifier {
         ],
       ),
     );
+    final assetsBefore = assets;
+    final moved = _syncAssetMoves([_putTx(tx)]);
     notifyListeners();
     try {
-      await repo.write([_putTx(tx)]);
+      await repo.write([_putTx(tx), ...moved]);
+    } catch (_) {
+      assets = assetsBefore;
+      rethrow;
     } finally {
       _set(await repo.load());
       notifyListeners();
@@ -1803,7 +1859,8 @@ class FinanceController extends ChangeNotifier {
         (t) => t.accountId == id || t.destinationAccountId == id,
       ) ||
       data.recurringRules.any((r) => r.accountId == id) ||
-      data.invoicePayments.any((p) => p.accountId == id);
+      data.invoicePayments.any((p) => p.accountId == id) ||
+      data.projects.any((p) => p.reserves.any((r) => r.accountId == id));
 
   /// Contas com histórico não podem ser excluídas (apenas desativadas), para
   /// preservar a integridade dos saldos.
@@ -1845,12 +1902,41 @@ class FinanceController extends ChangeNotifier {
     return _commit([WriteOp.delete(Coll.cards, c.id)]);
   }
 
-  Future<void> saveCategory(FinCategory c) =>
-      _commit([WriteOp.put(Coll.categories, c.id, c.toJson())]);
+  /// Com [FinCategory.global], vale para todos os usuários (administrador).
+  Future<void> saveCategory(FinCategory c) async {
+    final wasGlobal = data.categoryById[c.id]?.global ?? false;
+    if (c.global) {
+      final parent = data.categoryById[c.parentId];
+      if (parent != null && !canHoldGlobal(parent)) {
+        throw ArgumentError(
+          'A categoria principal também precisa estar disponível para todos',
+        );
+      }
+      await _globalApi.publish(c);
+    } else if (wasGlobal) {
+      await _globalApi.unpublish(c.id);
+    }
+    await _commit([WriteOp.put(Coll.categories, c.id, c.toJson())]);
+  }
+
+  /// Todos os usuários têm esta categoria: é padrão ou foi liberada para
+  /// todos. Só ela pode ter subcategoria para todos.
+  static bool canHoldGlobal(FinCategory c) =>
+      c.global || isDefaultCategory(c.id);
+
+  /// O usuário pode alterar ou excluir a categoria?
+  bool canEditCategory(FinCategory c) => !c.global || globalCategories != null;
+
+  GlobalCategoryApi get _globalApi =>
+      globalCategories ??
+      (throw StateError(
+        'Esta categoria é de todos os usuários: só o administrador altera',
+      ));
 
   /// Exclui a categoria; subcategorias e lançamentos passam para a categoria
   /// pai (ou ficam sem categoria).
   Future<void> deleteCategory(FinCategory c) async {
+    if (c.global) await _globalApi.unpublish(c.id);
     final gone = budgets.where((b) => b.categoryId == c.id).toList();
     if (gone.isNotEmpty) {
       budgets.removeWhere((b) => b.categoryId == c.id);
@@ -1881,6 +1967,105 @@ class FinanceController extends ChangeNotifier {
 
   Future<void> saveProject(Project p) =>
       _commit([WriteOp.put(Coll.projects, p.id, p.toJson())]);
+
+  /// Contas que podem receber lançamentos de projeto. A do casal fica de
+  /// fora: o servidor dela não guarda o vínculo com o projeto.
+  List<Account> get projectAccounts =>
+      activeAccounts.where((a) => !JointOverlay.isAccount(a.id)).toList();
+
+  Project _project(String id) =>
+      data.projectById[id] ?? (throw StateError('Projeto não encontrado'));
+
+  /// Tira o dinheiro da conta para o projeto: despesa ([t] do tipo despesa)
+  /// ou transferência para outra conta minha. [fromReserve] é a parte paga
+  /// com o que já estava reservado na mesma conta.
+  Future<void> investInProject(
+    String projectId,
+    FinTransaction t, {
+    Money fromReserve = Money.zero,
+  }) async {
+    final p = _project(projectId);
+    final tx = t.copyWith(projectId: projectId);
+    final err = validateTransaction(tx);
+    if (err != null) throw ArgumentError(err);
+    if (JointOverlay.isAccount(tx.accountId) ||
+        JointOverlay.isAccount(tx.destinationAccountId)) {
+      throw ArgumentError(
+        'A conta do casal ainda não guarda o projeto do lançamento',
+      );
+    }
+    if (fromReserve.isPositive) {
+      if (tx.type != TransactionType.expense) {
+        throw ArgumentError('Só um gasto pode usar a reserva');
+      }
+      if (fromReserve > tx.amount ||
+          fromReserve > availableReserve(p, tx.accountId)) {
+        throw ArgumentError('O valor passa do que está reservado nesta conta');
+      }
+    }
+    await _commit([
+      _putTx(tx),
+      if (fromReserve.isPositive)
+        _putReserve(
+          p,
+          ProjectReserve(
+            id: newId('pr_'),
+            date: tx.date,
+            amount: -fromReserve,
+            accountId: tx.accountId!,
+            txId: tx.id,
+          ),
+        ),
+    ]);
+  }
+
+  /// Reserva do projeto na conta que ainda dá para usar ou liberar.
+  Money availableReserve(Project p, String? accountId) =>
+      engine.projectReserves(p, includePlanned: true)[accountId] ?? Money.zero;
+
+  /// Separa [amount] para o projeto sem tirar da conta; negativo libera.
+  Future<void> reserveForProject(
+    String projectId, {
+    required Money amount,
+    required String accountId,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final p = _project(projectId);
+    if (amount.isZero) throw ArgumentError('O valor deve ser maior que zero');
+    if (date.isAfter(today)) {
+      throw ArgumentError('A reserva não pode ter data futura');
+    }
+    if (amount.isNegative && -amount > availableReserve(p, accountId)) {
+      throw ArgumentError('O valor passa do que está reservado nesta conta');
+    }
+    await _commit([
+      _putReserve(
+        p,
+        ProjectReserve(
+          id: newId('pr_'),
+          date: date,
+          amount: amount,
+          accountId: accountId,
+          note: note,
+        ),
+      ),
+    ]);
+  }
+
+  WriteOp _putReserve(Project p, ProjectReserve r) => WriteOp.put(
+    Coll.projects,
+    p.id,
+    p.copyWith(reserves: [...p.reserves, r]).toJson(),
+  );
+
+  /// Exclui um movimento da reserva (corrige um registro errado).
+  Future<void> deleteProjectReserve(String projectId, String reserveId) {
+    final p = _project(projectId);
+    return saveProject(
+      p.copyWith(reserves: p.reserves.where((r) => r.id != reserveId).toList()),
+    );
+  }
 
   /// Exclui o projeto e desvincula os lançamentos (que são preservados).
   Future<void> deleteProject(Project p) => _commit([
@@ -1923,6 +2108,18 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
+  /// Guarda na conta que [userId] já viu a apresentação do app, para ela não
+  /// voltar em outro aparelho ou navegador.
+  Future<void> markWelcomeSeen(String userId) async {
+    if (data.settings.welcomeSeenBy.contains(userId)) return;
+    final s = data.settings.copyWith(
+      welcomeSeenBy: [...data.settings.welcomeSeenBy, userId],
+    );
+    data = data.copyWith(settings: s);
+    notifyListeners();
+    return repo.saveSettings(s);
+  }
+
   /// Marca ou desmarca uma tela como favorita (id de destino do menu).
   /// Favoritos aparecem no topo do menu. Atualiza na hora.
   Future<void> toggleFavorite(String id) {
@@ -1939,7 +2136,7 @@ class FinanceController extends ChangeNotifier {
     return repo.saveSettings(s);
   }
 
-  /// Salva a seção "Atalhos" do menu (nulo = padrão), na hora.
+  /// Salva a categoria "Atalhos" do menu (nulo = padrão), na hora.
   Future<void> saveShortcuts(List<String>? ids) {
     final s = data.settings.copyWith(
       shortcuts: ids,
@@ -2444,6 +2641,122 @@ class FinanceController extends ChangeNotifier {
     notifyListeners();
     await repo.write([WriteOp.put(Coll.assets, next.id, next.toJson())]);
   }
+
+  /// Contas ativas do tipo Investimentos: o saldo delas é patrimônio.
+  List<Account> get investmentAccounts =>
+      activeAccounts.where((a) => a.type == AccountType.investment).toList();
+
+  /// Contas de onde um investimento pode sair. A do casal fica de fora: o
+  /// servidor dela não guarda o vínculo com o investimento.
+  List<Account> get investmentSources => projectAccounts;
+
+  /// Lança um investimento de [amount] em [target] (novo ou já cadastrado).
+  /// Com [accountId], o dinheiro sai da conta como despesa em Investimentos;
+  /// sem, só o valor do investimento aumenta (dinheiro que já estava lá).
+  Future<void> addInvestment(
+    Asset target, {
+    required Money amount,
+    required DateTime date,
+    String? accountId,
+  }) async {
+    if (target.name.trim().isEmpty) throw ArgumentError('Informe um nome');
+    _checkInvestment(amount, date);
+    final current = assets.where((a) => a.id == target.id).firstOrNull;
+    // Bem antigo sem histórico: guarda o valor de antes do aporte.
+    final base = current == null
+        ? target.copyWith(value: Money.zero, history: const [])
+        : current.history.isEmpty
+        ? current.withValue(current.value, date)
+        : current;
+    final ops = <WriteOp>[];
+    final Asset next;
+    if (accountId == null) {
+      next = base.shifted(amount, date);
+    } else {
+      if (JointOverlay.isAccount(accountId)) {
+        throw ArgumentError(
+          'A conta do casal ainda não guarda o investimento do lançamento',
+        );
+      }
+      final category = _investmentCategory();
+      final tx = FinTransaction(
+        id: newId('tx_'),
+        type: TransactionType.expense,
+        amount: amount,
+        description: 'Investimento · ${base.name}',
+        categoryId: category.id,
+        date: date,
+        accountId: accountId,
+      );
+      final err = validateTransaction(tx);
+      if (err != null) throw ArgumentError(err);
+      if (!data.categories.any((c) => c.id == category.id)) {
+        ops.add(WriteOp.put(Coll.categories, category.id, category.toJson()));
+      }
+      ops.add(_putTx(tx));
+      next = base.withMove(
+        AssetMove(txId: tx.id, date: Dates.dateOnly(date), amount: amount),
+      );
+    }
+    ops.add(WriteOp.put(Coll.assets, next.id, next.toJson()));
+    final before = assets;
+    assets = [...assets.where((x) => x.id != next.id), next]
+      ..sort(_byAssetName);
+    try {
+      await _commit(ops);
+    } catch (_) {
+      assets = before;
+      rethrow;
+    }
+  }
+
+  /// Investimento numa conta do tipo Investimentos: é uma transferência entre
+  /// contas, não uma despesa.
+  Future<void> transferToInvestment(
+    Account target, {
+    required Money amount,
+    required DateTime date,
+    required String accountId,
+  }) async {
+    _checkInvestment(amount, date);
+    await saveTransaction(
+      FinTransaction(
+        id: newId('tx_'),
+        type: TransactionType.transfer,
+        amount: amount,
+        description: 'Investimento · ${target.name}',
+        date: date,
+        accountId: accountId,
+        destinationAccountId: target.id,
+      ),
+    );
+  }
+
+  void _checkInvestment(Money amount, DateTime date) {
+    if (!amount.isPositive) {
+      throw ArgumentError('O valor deve ser maior que zero');
+    }
+    if (date.isAfter(today)) {
+      throw ArgumentError('A data do investimento não pode ser futura');
+    }
+  }
+
+  /// Categoria de despesa "Investimentos" (a do usuário, se já existir).
+  FinCategory _investmentCategory() =>
+      data.categories
+          .where(
+            (c) =>
+                c.kind == CategoryKind.expense &&
+                c.name.trim().toLowerCase().startsWith('investimento'),
+          )
+          .firstOrNull ??
+      FinCategory(
+        id: 'cat_investing',
+        name: 'Investimentos',
+        kind: CategoryKind.expense,
+        icon: 'investment',
+        color: 0xFF7C3AED,
+      );
 
   // ---------------------------------------------------------------------------
   // Cenários de planejamento
@@ -3622,8 +3935,8 @@ class FinanceController extends ChangeNotifier {
   /// a despesa conta só pela minha parte.
   List<InvoiceReceivable> get invoiceReceivables => _invoiceReceivables();
 
-  /// Como [invoiceReceivables], incluindo o que já foi todo recebido.
-  List<InvoiceReceivable> get invoiceReimbursements =>
+  /// Como [invoiceReceivables], com o que já foi todo pago (zero em aberto).
+  List<InvoiceReceivable> get invoiceReceivablesWithPaid =>
       _invoiceReceivables(settled: true);
 
   List<InvoiceReceivable> _invoiceReceivables({bool settled = false}) {

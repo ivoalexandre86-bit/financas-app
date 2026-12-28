@@ -132,9 +132,6 @@ class SortGrid<T> extends StatefulWidget {
 
   /// Critério de desempate da ordenação.
   final int Function(T a, T b) tieBreak;
-
-  /// Linhas que ficam sempre depois das outras, em qualquer ordenação.
-  final bool Function(T row)? pinLast;
   final String initialSort;
   final bool initialAscending;
   final double compactBelow;
@@ -163,7 +160,6 @@ class SortGrid<T> extends StatefulWidget {
     required this.initialSort,
     this.initialAscending = true,
     this.dimmed,
-    this.pinLast,
     this.compactBelow = 760,
     this.noun = ('registro', 'registros'),
     this.toolbar = true,
@@ -219,7 +215,20 @@ class _SortGridState<T> extends State<SortGrid<T>> {
 
   void _setHidden(Set<String> next) {
     setState(() => hidden = next);
-    _fc?.saveGridFilter(_colsKey, {'hidden': next.toList()});
+    final fc = _fc;
+    if (fc == null) return;
+    // Mantém a escolha das colunas que não existem nesta visão da grade
+    // (ex.: "Tipo" ao agrupar por categoria).
+    final ids = {for (final c in widget.columns) c.id};
+    final saved = fc.gridFilter(_colsKey)?['hidden'];
+    fc.saveGridFilter(_colsKey, {
+      'hidden': [
+        ...next,
+        if (saved is List)
+          for (final v in saved)
+            if (v is String && !ids.contains(v)) v,
+      ],
+    });
   }
 
   void _onSort(SortCol<T> c) => setState(() {
@@ -261,9 +270,7 @@ class _SortGridState<T> extends State<SortGrid<T>> {
   List<T> _sorted(List<T> rows) {
     final col = widget.columns.where((c) => c.id == sort).firstOrNull;
     final cmp = col?.compare;
-    final last = widget.pinLast;
     return [...rows]..sort((a, b) {
-      if (last != null && last(a) != last(b)) return last(a) ? 1 : -1;
       if (cmp != null) {
         final c = cmp(a, b);
         if (c != 0) return ascending ? c : -c;

@@ -23,6 +23,7 @@ import '../../widgets/view_mode.dart';
 import '../transactions/transaction_details_screen.dart';
 import '../transactions/transaction_form_screen.dart';
 import '../../app_shell.dart';
+import 'cover_negative.dart';
 
 IconData accountIcon(AccountType t) => switch (t) {
   AccountType.checking => Icons.account_balance_outlined,
@@ -66,6 +67,10 @@ class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
   ViewMode view = ViewMode.cards;
   ActiveFilter situation = ActiveFilter.active;
 
+  /// "Agora não" na sugestão de cobrir o negativo: conta -> quanto faltava
+  /// (centavos). Se o valor mudar, a sugestão volta.
+  Map<String, int> dismissedCovers = {};
+
   @override
   String get filterKey => 'accounts';
 
@@ -73,6 +78,7 @@ class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
   Map<String, Object?> filtersToJson() => {
     'view': view.name,
     'situation': situation.name,
+    if (dismissedCovers.isNotEmpty) 'dismissedCovers': dismissedCovers,
   };
 
   @override
@@ -81,6 +87,12 @@ class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
     situation =
         FilterJson.enumOrNull(ActiveFilter.values, saved['situation']) ??
         situation;
+    if (saved['dismissedCovers'] case final Map m) {
+      dismissedCovers = {
+        for (final e in m.entries)
+          if (e.value case final int cents) '${e.key}': cents,
+      };
+    }
   }
 
   @override
@@ -174,6 +186,20 @@ class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
                   ],
                 ),
               ),
+              for (final c in fc.engine.negativeCovers())
+                if (dismissedCovers[c.account.id] != c.missing.cents) ...[
+                  const SizedBox(height: 12),
+                  CoverNegativeCard(
+                    key: ValueKey('cover-${c.account.id}'),
+                    cover: c,
+                    onDismiss: () => setFilters(
+                      () => dismissedCovers = {
+                        ...dismissedCovers,
+                        c.account.id: c.missing.cents,
+                      },
+                    ),
+                  ),
+                ],
               const SizedBox(height: 12),
               if (accounts.isEmpty)
                 EmptyState(
@@ -217,6 +243,9 @@ class _AccountsPaneState extends State<AccountsPane> with RememberedFilters {
                                 ),
                               if (a.joint) 'Conta do casal',
                               if (!a.active) 'Inativa',
+                              if (fc.engine.reservedInAccount(a.id) case final r
+                                  when r.isPositive)
+                                '${r.format()} reservados em projetos',
                             ].join(' · '),
                           ),
                           trailing: MoneyText(
@@ -495,6 +524,14 @@ class AccountDetailsScreen extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
+                  if (e.reservedInAccount(a.id) case final r
+                      when r.isPositive) ...[
+                    InfoRow('Reservado em projetos', MoneyText(r)),
+                    InfoRow(
+                      'Livre',
+                      MoneyText(e.accountBalance(a.id) - r, colorize: true),
+                    ),
+                  ],
                   InfoRow('Saldo inicial', MoneyText(a.initialBalance)),
                   InfoRow.text('Tipo', a.type.label),
                   if (a.institution.isNotEmpty || a.institutionCode.isNotEmpty)

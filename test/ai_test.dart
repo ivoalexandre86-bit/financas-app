@@ -23,12 +23,34 @@ class FakeAi implements AiService {
   int historyLength = -1;
 
   @override
-  Future<String> ask(String q, String snap, List<AiTurn> history) async {
+  Future<IvoAnswer> ask(
+    String q,
+    String snap,
+    List<AiTurn> history, {
+    Map<String, String> topics = const {},
+    Map<String, String> screens = const {},
+  }) async {
     question = q;
+    this.topics = topics;
+    this.screens = screens;
     snapshot = snap;
     historyLength = history.length;
-    return 'Seu mês está no azul.';
+    if (error != null) throw error!;
+    return answer;
   }
+
+  IvoAnswer answer = const IvoAnswer('Seu mês está no azul.');
+  Object? error;
+  Map<String, String> topics = const {};
+  Map<String, String> screens = const {};
+  List<IvoDoubt> doubts = [];
+  final seen = <String>[];
+
+  @override
+  Future<List<IvoDoubt>> answeredDoubts() async => doubts;
+
+  @override
+  Future<void> markDoubtsSeen(List<String> ids) async => seen.addAll(ids);
 
   /// Leitura devolvida por [readReceipt] (nula = não implementado).
   AiReceipt? receipt;
@@ -153,17 +175,94 @@ void main() {
       find.byKey(const ValueKey('assistant-input')),
       'E o mês que vem?',
     );
-    await tester.tap(find.byKey(const ValueKey('assistant-send')));
+    await tester.tap(find.byKey(const ValueKey('assistant-ask')));
     await tester.pump();
     await tester.pump();
     expect(ai.historyLength, 2);
+    expect(ai.topics['projeto'], isNotNull);
+    expect(ai.screens['debts'], 'Patrimônio › Patrimônio › Dívidas e contratos');
+    expect(ai.screens['users'], isNull, reason: 'só de administrador');
   });
 
-  testWidgets('sem nuvem: assistente indisponível e sem ler comprovante', (
+  Future<void> askIvo(WidgetTester tester, String q) async {
+    await tester.enterText(find.byKey(const ValueKey('assistant-input')), q);
+    await tester.tap(find.byKey(const ValueKey('assistant-ask')));
+    await tester.pumpAndSettle();
+  }
+
+  test('resposta do Ivo: situação, fontes e texto sem Markdown', () {
+    final a = IvoAnswer.fromJson(const {
+      'status': 'nao_sei',
+      'answer': 'Toque em **Salvar**.',
+      'sources': [
+        {'title': 'Projetos', 'anchor': 'projetos'},
+      ],
+      'topic': 'projeto',
+      'screen': 'projects',
+      'buttons': ['Novo projeto'],
+    });
+    expect(a.status, IvoStatus.naoSei);
+    expect(a.text, 'Toque em Salvar.');
+    expect(a.sources, [('Projetos', 'projetos')]);
+    expect(a.topicId, 'projeto');
+    expect(a.screenId, 'projects');
+    expect(a.buttons, ['Novo projeto']);
+    // Servidor ainda na versão anterior: só o texto.
+    expect(
+      IvoAnswer.fromJson(const {'answer': 'Oi'}).status,
+      IvoStatus.responde,
+    );
+  });
+
+  testWidgets('dúvida de uso vai para a IA, que mostra a fonte e o passo', (
+    tester,
+  ) async {
+    final ai = FakeAi()
+      ..answer = const IvoAnswer(
+        'Abra o projeto e toque em Investir no projeto.',
+        sources: [('Projetos', 'projetos')],
+        topicId: 'projeto',
+      );
+    await pump(tester, const AssistantScreen(), ai);
+    await askIvo(tester, 'Como lanço um investimento no projeto?');
+    expect(ai.question, 'Como lanço um investimento no projeto?');
+    expect(find.text('Manual: Projetos'), findsOneWidget);
+    expect(find.text('Mostrar na tela'), findsOneWidget);
+    // Falha: passo a passo certo, se houver certeza; senão, o erro.
+    ai.error = 'limite do mês';
+    await askIvo(tester, 'Como cadastro uma dívida?');
+    expect(find.textContaining('limite do mês'), findsOneWidget);
+    await askIvo(tester, 'como pagar a fatura');
+    expect(
+      find.text('Ver a fatura do cartão e registrar o pagamento.'),
+      findsOneWidget,
+    );
+    // A falha não entra no histórico da próxima pergunta.
+    ai.error = null;
+    await askIvo(tester, 'E agora?');
+    expect(ai.historyLength, 5);
+  });
+
+  testWidgets('mostra uma vez a dúvida que ganhou resposta', (tester) async {
+    final ai = FakeAi()
+      ..doubts = [const IvoDoubt('d1', 'Como mudo a cor?', 'Ainda não dá.')];
+    await pump(tester, const AssistantScreen(), ai);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Agora tenho a resposta: Ainda não dá.'),
+      findsOneWidget,
+    );
+    expect(ai.seen, ['d1']);
+  });
+
+  testWidgets('sem nuvem: Ivo só com passos prontos e sem ler comprovante', (
     tester,
   ) async {
     await pump(tester, const AssistantScreen(), null);
-    expect(find.text('Assistente indisponível'), findsOneWidget);
+    expect(find.textContaining('Sem a conta na nuvem'), findsOneWidget);
+    expect(find.text('Como está meu mês?'), findsNothing);
+    await askIvo(tester, 'Como saco o FGTS?');
+    expect(find.textContaining('Não tenho essa resposta'), findsOneWidget);
     await pump(tester, const TransactionFormScreen(), null);
     expect(find.byKey(const ValueKey('read-receipt')), findsNothing);
     await pump(tester, const TransactionFormScreen(), FakeAi());

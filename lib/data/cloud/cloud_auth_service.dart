@@ -57,6 +57,9 @@ class CloudAuthService implements AuthService {
       pendingInvites: (u['pendingInvites'] as num?)?.toInt() ?? 0,
       phone: (u['phone'] as String?) ?? '',
       phoneVerified: u['phoneVerified'] == true,
+      adminScreens: {
+        if (u['adminScreens'] case final List l) ...l.whereType<String>(),
+      },
     );
   }
 
@@ -174,6 +177,30 @@ class CloudAuthService implements AuthService {
   Future<AppUser> login(String email, String password) async => _start(
     await api.post('auth/login', {'email': email, 'password': password}),
   );
+
+  /// Pede o código de recuperação de senha por e-mail. A resposta é a mesma
+  /// com ou sem conta. Devolve quantos segundos esperar para pedir outro.
+  Future<int> requestPasswordReset(String email) async {
+    final r = await api.post('auth/password/forgot', {'email': email.trim()});
+    return (r['resendSeconds'] as num?)?.toInt() ?? 60;
+  }
+
+  /// Troca a senha com o código recebido por e-mail e já entra na conta.
+  Future<AppUser> recoverPassword(
+    String email,
+    String code,
+    String newPassword,
+  ) async {
+    final err = LocalAuthService.validatePassword(newPassword);
+    if (err != null) throw AuthException(err);
+    return _start(
+      await api.post('auth/password/reset', {
+        'email': email.trim(),
+        'code': code,
+        'password': newPassword,
+      }),
+    );
+  }
 
   @override
   Future<AppUser> demoUser() async {

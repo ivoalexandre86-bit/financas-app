@@ -39,6 +39,9 @@ class HelpTopic {
   });
 
   bool get hasTour => tour.isNotEmpty;
+
+  /// Reabre a apresentação do app (o tour de boas-vindas).
+  bool get opensWelcome => id == 'apresentacao';
 }
 
 /// Minúsculas e sem acentos, para casar ignorando acentuação.
@@ -173,31 +176,96 @@ const List<HelpTopic> helpTopics = [
     related: ['foto', 'whatsapp', 'fatura'],
   ),
   HelpTopic(
-    id: 'conta-cartao',
-    title: 'Como cadastro uma conta ou cartão?',
+    id: 'conta',
+    title: 'Como cadastro uma conta?',
     keywords: [
       'conta',
       'contas',
-      'cartao',
-      'cartoes',
       'banco',
+      'bancaria',
       'cadastrar conta',
       'criar conta',
-      'novo cartao',
+      'adicionar conta',
       'carteira',
+      'poupanca',
       'saldo inicial',
-      'fechamento',
-      'vencimento',
     ],
-    intro: 'Cadastrar onde seu dinheiro fica e seus cartões de crédito.',
+    intro: 'Cadastrar onde o seu dinheiro fica.',
     steps: [
       HelpStep(
         Icons.account_balance_wallet_outlined,
         'Abra "Contas e cartões" no menu.',
       ),
+      HelpStep(Icons.add, 'Na aba Contas, toque em "Nova conta".'),
       HelpStep(
-        Icons.add,
-        'Na aba Contas, toque em "Nova conta": nome, banco e o saldo que ela tem hoje.',
+        Icons.account_balance_outlined,
+        'Informe o nome, a instituição e o tipo.',
+      ),
+      HelpStep(
+        Icons.payments_outlined,
+        'Em "Saldo inicial", ponha o saldo que ela tem hoje e salve.',
+      ),
+    ],
+    example: 'Conta corrente · Corrente · saldo inicial de R\$ 1.250,00.',
+    tour: [
+      TourStep(
+        goto: 'wallet-manage',
+        targets: [
+          'key:side-menu-wallet-manage',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra "Contas e cartões". No celular, o menu abre no botão ☰.',
+      ),
+      TourStep(
+        goto: 'wallet-manage',
+        targets: ['key:wallet-tab-accounts'],
+        text: 'Aqui ficam as suas contas; na aba ao lado, os cartões.',
+      ),
+      TourStep(
+        goto: 'wallet-manage',
+        targets: ['button:Nova conta', 'fab:'],
+        text: 'Toque em "Nova conta" (o botão + no celular).',
+      ),
+      TourStep(
+        targets: ['label:Nome da conta'],
+        text: 'Dê um nome que você reconheça.',
+        example: 'Conta corrente',
+        type: 'Conta corrente',
+        open: _accountForm,
+      ),
+      TourStep(
+        targets: ['label:Saldo inicial'],
+        text: 'Informe o saldo da conta. O Saldo atual parte dele.',
+        example: 'se o banco mostra R\$ 1.250,00, digite 1.250,00.',
+        type: '1.250,00',
+        open: _accountForm,
+      ),
+      TourStep(
+        goto: 'wallet-manage',
+        text: 'Ao salvar, a conta aparece na lista e o saldo dela entra no Saldo atual. Para corrigir, toque nela.',
+      ),
+    ],
+    related: ['cartao', 'lancamento'],
+  ),
+  HelpTopic(
+    id: 'cartao',
+    title: 'Como cadastro um cartão de crédito?',
+    keywords: [
+      'cartao',
+      'cartoes',
+      'cartao de credito',
+      'cadastrar cartao',
+      'criar cartao',
+      'adicionar cartao',
+      'fechamento',
+      'vencimento',
+    ],
+    intro: 'Cadastrar o cartão, para o app montar as faturas.',
+    steps: [
+      HelpStep(
+        Icons.account_balance_wallet_outlined,
+        'Abra "Contas e cartões" no menu.',
       ),
       HelpStep(
         Icons.credit_card,
@@ -225,27 +293,8 @@ const List<HelpTopic> helpTopics = [
       ),
       TourStep(
         goto: 'wallet-manage',
-        targets: ['key:wallet-tab-accounts'],
-        text: 'Aqui ficam as suas contas; na aba ao lado, os cartões.',
-      ),
-      TourStep(
-        targets: ['label:Nome da conta'],
-        text: 'Em "Nova conta", dê um nome que você reconheça.',
-        example: 'Conta corrente',
-        type: 'Conta corrente',
-        open: _accountForm,
-      ),
-      TourStep(
-        targets: ['label:Saldo inicial'],
-        text: 'Informe o saldo da conta. O Saldo atual parte dele.',
-        example: 'se o banco mostra R\$ 1.250,00, digite 1.250,00.',
-        type: '1.250,00',
-        open: _accountForm,
-      ),
-      TourStep(
-        goto: 'wallet-manage',
         targets: ['key:wallet-tab-cards'],
-        text: 'Agora os cartões: abra a aba Cartões e toque em "Novo cartão".',
+        text: 'Abra a aba Cartões e toque em "Novo cartão".',
       ),
       TourStep(
         targets: ['label:Nome do cartão'],
@@ -281,7 +330,7 @@ const List<HelpTopic> helpTopics = [
         open: _cardForm,
       ),
     ],
-    related: ['fatura', 'lancamento'],
+    related: ['fatura', 'conta'],
   ),
   HelpTopic(
     id: 'fatura',
@@ -352,7 +401,7 @@ const List<HelpTopic> helpTopics = [
         text: 'Confira a data e a conta do pagamento. Se houver compras divididas, o app pergunta se os outros já pagaram a parte deles. Quem ainda não pagou fica em valores a receber.',
       ),
     ],
-    related: ['conta-cartao', 'lancamento'],
+    related: ['cartao', 'lancamento'],
   ),
   HelpTopic(
     id: 'orcamento',
@@ -424,6 +473,104 @@ const List<HelpTopic> helpTopics = [
       ),
     ],
     related: ['meta', 'projecao'],
+  ),
+  HelpTopic(
+    id: 'projeto',
+    title: 'Como invisto em um projeto?',
+    keywords: [
+      'projeto',
+      'projetos',
+      'investir no projeto',
+      'reservar para o projeto',
+      'dinheiro reservado',
+      'liberar reserva',
+    ],
+    intro: 'Lançar dinheiro em um projeto, saindo da conta ou só reservado.',
+    steps: [
+      HelpStep(
+        Icons.flag_outlined,
+        'Abra "Projetos" no menu e toque no projeto.',
+      ),
+      HelpStep(Icons.add, 'Toque em "Investir no projeto".'),
+      HelpStep(
+        Icons.payments_outlined,
+        'Escolha "Tirar da conta", "Só reservar" ou "Transferir para outra conta minha".',
+      ),
+      HelpStep(Icons.check, 'Informe o valor, a data e a conta, e confirme.'),
+      HelpStep(
+        Icons.savings_outlined,
+        'Ao gastar depois, deixe ligado "Usar o que já está reservado".',
+      ),
+    ],
+    example: 'Reforma de R\$ 10.000,00: R\$ 2.000,00 pagos e R\$ 3.000,00 reservados somam R\$ 5.000,00 dedicados; faltam R\$ 5.000,00.',
+    tour: [
+      TourStep(
+        goto: 'projects',
+        targets: [
+          'key:side-menu-projects',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra "Projetos". No celular, o menu abre no botão ☰.',
+      ),
+      TourStep(
+        goto: 'projects',
+        targets: ['text:Novo projeto', 'fab:'],
+        text: 'Se ainda não tem o projeto, toque em "Novo projeto" (o botão + no celular). Depois, abra o projeto e toque em "Investir no projeto".',
+      ),
+    ],
+    related: ['meta', 'orcamento'],
+  ),
+  HelpTopic(
+    id: 'investimento',
+    title: 'Como lanço um investimento?',
+    keywords: [
+      'investimento',
+      'investimentos',
+      'lancar investimento',
+      'registrar investimento',
+      'aplicacao',
+      'aporte',
+      'tesouro direto',
+      'cdb',
+      'atualizar valor do investimento',
+    ],
+    intro: 'Registrar quanto você investiu e ver isso no patrimônio.',
+    steps: [
+      HelpStep(Icons.savings_outlined, 'Abra "Patrimônio" no menu.'),
+      HelpStep(Icons.trending_up, 'Toque em "Lançar investimento".'),
+      HelpStep(
+        Icons.edit_outlined,
+        'Dê um nome (ou escolha um que já existe), o valor e a data.',
+      ),
+      HelpStep(
+        Icons.account_balance_outlined,
+        'Escolha "Saiu de uma conta" para descontar do saldo, ou "Já estava investido" para só registrar.',
+      ),
+      HelpStep(Icons.check, 'Toque em "Salvar investimento".'),
+      HelpStep(
+        Icons.update,
+        'Quando render ou cair, toque no investimento e em "Atualizar valor".',
+      ),
+    ],
+    example: 'R\$ 500,00 no Tesouro Selic saindo da conta: o saldo cai R\$ 500,00 e Investimentos sobe R\$ 500,00.',
+    tour: [
+      TourStep(
+        goto: 'networth',
+        targets: [
+          'key:side-menu-networth',
+          'key:shell-menu-button',
+          'anchor:menu',
+        ],
+        text: 'No menu, abra "Patrimônio". No celular, o menu abre no botão ☰.',
+      ),
+      TourStep(
+        goto: 'networth',
+        targets: ['key:networth-invest', 'fab:'],
+        text: 'Toque em "Lançar investimento". Informe onde investiu, quanto e se o dinheiro saiu de uma conta.',
+      ),
+    ],
+    related: ['projeto', 'meta'],
   ),
   HelpTopic(
     id: 'meta',
@@ -841,7 +988,7 @@ const List<HelpTopic> helpTopics = [
     ],
     intro: 'Ocultar os valores para não mostrarem na tela.',
     steps: [
-      HelpStep(Icons.menu, 'No menu, desça até "Atalhos".'),
+      HelpStep(Icons.menu, 'No menu, abra a categoria "Atalhos".'),
       HelpStep(
         Icons.visibility_off_outlined,
         'Toque em "Ocultar valores". Saldos e valores viram R\$ ••••.',
@@ -859,10 +1006,11 @@ const List<HelpTopic> helpTopics = [
         goto: 'home',
         targets: [
           'key:menu-hide-values',
+          'key:side-menu-group-shortcuts',
           'key:shell-menu-button',
           'anchor:menu',
         ],
-        text: 'No menu, em "Atalhos", toque em "Ocultar valores". No celular, o menu abre no botão ☰.',
+        text: 'No menu, abra "Atalhos" e toque em "Ocultar valores". No celular, o menu abre no botão ☰.',
         example: 'R\$ 1.250,00 vira R\$ ••••.',
       ),
       TourStep(
@@ -921,6 +1069,19 @@ const List<HelpTopic> helpTopics = [
     ],
     related: ['ocultar', 'compartilhar'],
   ),
+  HelpTopic(
+    id: 'apresentacao',
+    title: 'Apresentação inicial',
+    keywords: ['apresentacao', 'tutorial', 'introducao'],
+    intro: 'A mesma apresentação da primeira vez que você entrou no app.',
+    steps: [
+      HelpStep(
+        Icons.waving_hand_outlined,
+        'Toque em "Ver apresentação" para passar pelas telas de novo.',
+      ),
+    ],
+    related: ['lancamento'],
+  ),
 ];
 
 /// Sugestões iniciais mostradas no assistente (as mais procuradas).
@@ -931,6 +1092,7 @@ const List<String> helpDefaultSuggestions = [
   'orcamento',
   'whatsapp',
   'ocultar',
+  'apresentacao',
 ];
 
 HelpTopic? helpTopicById(String id) {
@@ -968,8 +1130,44 @@ List<HelpTopic> searchHelpTopics(String query) {
   return [for (final s in scored) s.topic];
 }
 
-/// O melhor tópico para a [query], ou nulo quando nada casa com confiança.
+/// Palavras que não dizem do que a pergunta trata.
+const _fillers = {
+  'como', 'faco', 'fazer', 'faz', 'fazemos', 'quero', 'queria', 'preciso',
+  'posso', 'consigo', 'da', 'pra', 'para', 'que', 'serve', 'qual', 'onde',
+  'fica', 'uma', 'um', 'uns', 'umas', 'os', 'as', 'do', 'dos', 'das', 'de',
+  'no', 'na', 'nos', 'nas', 'em', 'ao', 'pelo', 'pela', 'por', 'com', 'meu',
+  'minha', 'meus', 'minhas', 'ver', 'vejo', 'novo', 'nova', 'app', 'me',
+  'ajuda', 'eu', 'ou', 'tela', 'alguem', 'inicial', //
+};
+
+/// O tópico para a [query] sem usar a IA, ou nulo quando não há certeza:
+/// todas as palavras importantes precisam ter relação com o tópico. Assim
+/// "excluir conta" não cai em "cadastrar conta".
 HelpTopic? bestHelpTopic(String query) {
-  final hits = searchHelpTopics(query);
-  return hits.isEmpty ? null : hits.first;
+  final q = foldHelp(query.trim());
+  for (final t in helpTopics) {
+    if (foldHelp(t.title) == q) return t;
+  }
+  final words = q
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.length > 1 && !_fillers.contains(w))
+      .toList();
+  if (words.isEmpty) return null;
+  // Mesmo começo cobre plural e conjugação ("pagar" e "pagamento").
+  bool same(String a, String b) {
+    if (a == b) return true;
+    final n = a.length < b.length ? a.length : b.length;
+    if (n < 4) return false;
+    final k = n > 5 ? 5 : n;
+    return a.substring(0, k) == b.substring(0, k);
+  }
+
+  for (final t in searchHelpTopics(query)) {
+    final known = [
+      for (final s in [t.title, ...t.keywords])
+        ...foldHelp(s).split(RegExp(r'[^a-z0-9]+')),
+    ];
+    if (words.every((w) => known.any((k) => same(w, k)))) return t;
+  }
+  return null;
 }

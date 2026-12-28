@@ -19,6 +19,7 @@ class _FakeApi implements SuggestionApi {
   final items = <Suggestion>[];
   final sent = <(String, SuggestionKind?)>[];
   final updates = <(String, SuggestionStatus?, String?)>[];
+  final taught = <(bool?, String?)>[];
   SuggestionStatus? lastFilter;
   int _n = 0;
 
@@ -52,7 +53,10 @@ class _FakeApi implements SuggestionApi {
     String id, {
     SuggestionStatus? status,
     String? reply,
+    bool? teach,
+    String? teachQuestion,
   }) async {
+    taught.add((teach, teachQuestion));
     updates.add((id, status, reply));
     final i = items.indexWhere((s) => s.id == id);
     final old = items[i];
@@ -321,6 +325,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Exportar para PDF'), findsOneWidget);
     expect(find.text('Vamos fazer!'), findsOneWidget);
+  });
+
+  testWidgets('dúvida do Ivo: admin ensina a resposta', (tester) async {
+    final api = _FakeApi()
+      ..items.add(
+        Suggestion.fromJson(const {
+          'id': 'a',
+          'message': 'Como mudo a cor, Ana?',
+          'kind': 'duvida',
+          'origin': 'ivo',
+          'asks': 3,
+        }),
+      );
+    await tester.pumpWidget(_app(SuggestionsAdminScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Dúvida · pelo Ivo · perguntada 3 vezes'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('suggestion-a')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('suggestion-reply')),
+      'Ainda não dá.',
+    );
+    await tester.tap(find.byKey(const ValueKey('suggestion-teach')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('suggestion-teach-question')),
+      'Como mudo a cor?',
+    );
+    await tester.tap(find.byKey(const ValueKey('suggestion-save')));
+    await tester.pumpAndSettle();
+    expect(api.taught, [(true, 'Como mudo a cor?')]);
   });
 
   testWidgets('admin sem nuvem vê o aviso', (tester) async {

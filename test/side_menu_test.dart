@@ -92,5 +92,10 @@ void main() {
     await tester.tap(find.text('Integrações'));
     await tester.pumpAndSettle();
     expect(picked, ['open-finance']);
+    // Atalhos também vira ícone com lista; Sair segue direto no rodapé.
+    await tester.tap(find.byKey(const ValueKey('side-menu-group-shortcuts')));
+    await tester.pumpAndSettle();
+    expect(find.text('Manual do usuário'), findsOneWidget);
+    expect(find.byKey(const ValueKey('menu-logout')), findsOneWidget);
   });
 }

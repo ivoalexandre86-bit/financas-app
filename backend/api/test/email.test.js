@@ -176,6 +176,13 @@ test('lembretes por e-mail de ponta a ponta', { skip: !url && 'TEST_DATABASE_URL
     assert.equal(r.status, 400);
     assert.match(r.body.error, /Confirme seu e-mail/);
     assert.equal((await call('GET', '/email/verify?token=lixo')).status, 400);
+    // O link de confirmação não serve como acesso à conta.
+    const n = transport.sent.length;
+    const extra = await signup('Lia Teste', 'lia@exemplo.test');
+    await call('POST', '/email/verify/send', { token: extra.token });
+    const linkToken = /token=(\S+)/.exec(transport.sent[n].text)[1];
+    assert.equal((await call('GET', '/me', { token: linkToken })).status, 401);
+    assert.equal((await call('GET', '/docs', { token: linkToken })).status, 401);
     await verify(ivo);
     assert.equal((await call('GET', '/me', { token: ivo.token })).body.user.emailVerified, true);
     assert.equal((await call('POST', '/email/verify/send', { token: ivo.token })).body.verified, true);

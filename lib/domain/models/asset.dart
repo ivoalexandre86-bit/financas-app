@@ -42,6 +42,32 @@ class AssetValue {
   );
 }
 
+/// Aporte num investimento com dinheiro que saiu de uma conta. [txId] é o
+/// lançamento em Movimentações: se ele for alterado ou excluído, o valor do
+/// investimento acompanha.
+class AssetMove {
+  final String txId;
+  final DateTime date;
+  final Money amount;
+  const AssetMove({
+    required this.txId,
+    required this.date,
+    required this.amount,
+  });
+
+  Map<String, Object?> toJson() => {
+    'txId': txId,
+    'date': Dates.toIso(date),
+    'amount': amount.cents,
+  };
+
+  factory AssetMove.fromJson(Map<String, Object?> j) => AssetMove(
+    txId: j['txId'] as String,
+    date: Dates.fromIso(j['date'] as String),
+    amount: Money((j['amount'] as int?) ?? 0),
+  );
+}
+
 /// Bem (imóvel, veículo, investimento…) ou dívida fora do app (financiamento,
 /// empréstimo). [value] é sempre positivo; [isLiability] diz se subtrai.
 class Asset {
@@ -58,6 +84,9 @@ class Asset {
   /// Valores anteriores, em ordem de data (um por dia).
   final List<AssetValue> history;
 
+  /// Aportes que saíram de uma conta (só investimentos).
+  final List<AssetMove> moves;
+
   Asset({
     required this.id,
     required this.name,
@@ -65,12 +94,14 @@ class Asset {
     required this.value,
     this.notes = '',
     this.history = const [],
+    this.moves = const [],
     this.fgts,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
 
   bool get isLiability => kind.liability;
   bool get isFgts => kind == AssetKind.fgts;
+  bool get isInvestment => kind == AssetKind.investment;
 
   /// Valor com sinal: negativo para dívidas.
   Money get signed => isLiability ? -value : value;
@@ -96,12 +127,51 @@ class Asset {
     return copyWith(value: h.last.value, history: h);
   }
 
+  /// Soma [delta] ao valor a partir de [date]: os valores registrados depois
+  /// dessa data também mudam. Nunca fica negativo.
+  Asset shifted(Money delta, DateTime date) {
+    final d = Dates.dateOnly(date);
+    Money add(Money v) => (v + delta).isNegative ? Money.zero : v + delta;
+    final h = [
+      for (final x in history)
+        Dates.dateOnly(x.date).isBefore(d)
+            ? x
+            : AssetValue(x.date, add(x.value)),
+      if (!history.any((x) => Dates.dateOnly(x.date) == d))
+        AssetValue(d, add(valueAt(d) ?? Money.zero)),
+    ]..sort((a, b) => a.date.compareTo(b.date));
+    return copyWith(value: h.last.value, history: h);
+  }
+
+  /// Registra (ou troca, pelo [AssetMove.txId]) um aporte e ajusta o valor.
+  Asset withMove(AssetMove m) {
+    final old = moves.where((x) => x.txId == m.txId).firstOrNull;
+    if (old != null && old.amount == m.amount && old.date == m.date) {
+      return this;
+    }
+    final base = old == null ? this : shifted(-old.amount, old.date);
+    return base
+        .shifted(m.amount, m.date)
+        .copyWith(moves: [...moves.where((x) => x.txId != m.txId), m]);
+  }
+
+  /// Desfaz o aporte do lançamento [txId].
+  Asset withoutMove(String txId) {
+    final old = moves.where((x) => x.txId == txId).firstOrNull;
+    if (old == null) return this;
+    return shifted(
+      -old.amount,
+      old.date,
+    ).copyWith(moves: moves.where((x) => x.txId != txId).toList());
+  }
+
   Asset copyWith({
     String? name,
     AssetKind? kind,
     Money? value,
     String? notes,
     List<AssetValue>? history,
+    List<AssetMove>? moves,
     FgtsDetails? fgts,
   }) => Asset(
     id: id,
@@ -110,6 +180,7 @@ class Asset {
     value: value ?? this.value,
     notes: notes ?? this.notes,
     history: history ?? this.history,
+    moves: moves ?? this.moves,
     fgts: fgts ?? this.fgts,
   );
 
@@ -121,6 +192,7 @@ class Asset {
     'isLiability': isLiability,
     'notes': notes,
     'history': [for (final h in history) h.toJson()],
+    if (moves.isNotEmpty) 'moves': [for (final m in moves) m.toJson()],
     if (fgts != null) 'fgts': fgts!.toJson(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -141,6 +213,10 @@ class Asset {
         for (final h in (j['history'] as List?) ?? const [])
           AssetValue.fromJson(Map<String, Object?>.from(h as Map)),
       ]..sort((a, b) => a.date.compareTo(b.date)),
+      moves: [
+        for (final m in (j['moves'] as List?) ?? const [])
+          AssetMove.fromJson(Map<String, Object?>.from(m as Map)),
+      ],
       fgts: j['fgts'] is Map
           ? FgtsDetails.fromJson(Map<String, Object?>.from(j['fgts'] as Map))
           : null,

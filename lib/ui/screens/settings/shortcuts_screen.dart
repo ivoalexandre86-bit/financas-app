@@ -6,7 +6,7 @@ import '../../../state/finance_controller.dart';
 import '../../app_shell.dart';
 import '../../theme.dart';
 
-/// Escolhe o que aparece na seção "Atalhos" do menu e em que ordem: as ações
+/// Escolhe o que aparece na categoria "Atalhos" do menu e em que ordem: as ações
 /// do app (ocultar valores, calculadora…) e qualquer tela. Salva na hora.
 class ShortcutsScreen extends StatelessWidget {
   const ShortcutsScreen({super.key});
@@ -22,16 +22,16 @@ class ShortcutsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fc = context.watch<FinanceController>();
-    final isAdmin = context.watch<AuthController>().user?.isAdmin ?? false;
+    final user = context.watch<AuthController>().user;
     final all = resolveShortcuts(fc.data.settings.shortcuts);
-    bool allowed(String id) => isAdmin || !(menuDest(id)?.adminOnly ?? false);
+    bool allowed(String id) => screenVisibleTo(user, id);
     final ids = [
       for (final id in all)
         if (allowed(id)) id,
     ];
     void save(List<String> next) => fc.saveShortcuts([
       ...next,
-      // Telas de administrador salvas antes não se perdem.
+      // Telas só do administrador salvas antes não se perdem.
       for (final id in all)
         if (!allowed(id)) id,
     ]);
@@ -102,16 +102,12 @@ class ShortcutsScreen extends StatelessWidget {
                           ),
                           IconButton(
                             key: ValueKey('shortcut-remove-$id'),
-                            tooltip: id == menuLogoutId
-                                ? 'Sair fica sempre no menu'
-                                : 'Tirar dos atalhos',
+                            tooltip: 'Tirar dos atalhos',
                             icon: const Icon(Icons.remove_circle_outline),
-                            onPressed: id == menuLogoutId
-                                ? null
-                                : () => save([
-                                    for (final x in ids)
-                                      if (x != id) x,
-                                  ]),
+                            onPressed: () => save([
+                              for (final x in ids)
+                                if (x != id) x,
+                            ]),
                           ),
                           ReorderableDragStartListener(
                             index: i,
@@ -135,12 +131,7 @@ class ShortcutsScreen extends StatelessWidget {
                       leading: Icon(_info(id)!.icon),
                       title: Text(_info(id)!.label),
                       trailing: const Icon(Icons.add_circle_outline),
-                      // Entra antes de "Sair" quando ele é o último.
-                      onTap: () => save(
-                        ids.last == menuLogoutId
-                            ? [...ids.take(ids.length - 1), id, menuLogoutId]
-                            : [...ids, id],
-                      ),
+                      onTap: () => save([...ids, id]),
                     ),
                   const SizedBox(height: 32),
                 ],

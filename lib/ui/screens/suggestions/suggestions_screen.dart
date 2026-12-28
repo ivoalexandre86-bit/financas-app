@@ -273,6 +273,9 @@ class SuggestionTile extends StatelessWidget {
                     child: Text(
                       [
                         s.kind?.label ?? 'Sugestão',
+                        if (s.fromIvo) 'pelo Ivo',
+                        if (showUser && s.asks > 1)
+                          'perguntada ${s.asks} vezes',
                         if (showUser && s.userName != null) s.userName!,
                         suggestionDate(s.createdAt),
                       ].where((e) => e.isNotEmpty).join(' · '),

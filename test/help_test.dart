@@ -23,12 +23,30 @@ void main() {
       expect(bestHelpTopic('como lanço um gasto?')?.id, 'lancamento');
       expect(bestHelpTopic('quero registrar uma despesa')?.id, 'lancamento');
       expect(bestHelpTopic('pagar a fatura do cartão')?.id, 'fatura');
+      expect(bestHelpTopic('como cadastrar uma conta')?.id, 'conta');
+      expect(bestHelpTopic('cadastrar cartão')?.id, 'cartao');
       expect(bestHelpTopic('exportar relatório em pdf')?.id, 'relatorio');
       expect(bestHelpTopic('esconder os valores')?.id, 'ocultar');
+      expect(bestHelpTopic('ver a apresentação de novo')?.id, 'apresentacao');
     });
 
     test('pergunta sem relação não casa com nada', () {
       expect(bestHelpTopic('zxcvbnm qwerty asdfgh'), isNull);
+      // "como" e palavras soltas não bastam: antes, todas estas recebiam o
+      // passo a passo errado.
+      for (final q in [
+        'Como excluo minha conta?',
+        'Como cadastro uma dívida?',
+        'Como saco o FGTS?',
+        'Como faço uma simulação?',
+        'Qual é a capital da França?',
+        'Como troco a senha?',
+        'Como fecho o mês?',
+        'Como conecto meu banco pelo Open Finance?',
+        'Como atinjo 1 milhão até agosto de 2027?',
+      ]) {
+        expect(bestHelpTopic(q), isNull, reason: q);
+      }
     });
 
     test('tópicos principais têm "Mostrar na tela"', () {
@@ -77,7 +95,7 @@ void main() {
           builder: (ctx) => Scaffold(
             body: Center(
               child: ElevatedButton(
-                onPressed: () => showWelcomeTour(ctx, markSeen: false),
+                onPressed: () => showWelcomeTour(ctx),
                 child: const Text('abrir'),
               ),
             ),

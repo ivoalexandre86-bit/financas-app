@@ -15,10 +15,14 @@ const { mountJointAccounts } = require('./shared/accounts');
 const { mountAi } = require('./ai');
 const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
+const { mountUsage } = require('./usage');
+const { mountAdminScreens } = require('./admin_screens');
 const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
+const { mountPasswordReset } = require('./password_reset');
 const { mountSuggestions } = require('./suggestions');
 const { mountAdminSupport } = require('./admin_support');
+const { mountCategories, syncAround, syncAllCategories } = require('./categories');
 const { createVersionWatch } = require('./version_watch');
 const {
   parsePhone, phoneFields, syncFromWhatsApp, backfillFromWhatsApp, requestConfirmation, PhoneError,
@@ -55,7 +59,7 @@ function checkName(n) {
   if (!String(n ?? '').trim()) throw new HttpError(400, 'Informe o nome');
 }
 
-const toUser = (r) => ({
+const userFields = (r) => ({
   id: r.id,
   name: r.name,
   email: r.email,
@@ -159,7 +163,7 @@ function createApp({
     Promise.resolve(fn(req, res)).catch(next);
 
   const sign = (user) =>
-    jwt.sign({ sub: user.id }, jwtSecret, {
+    jwt.sign({ sub: user.id, sv: user.session_version ?? 0 }, jwtSecret, {
       algorithm: 'HS256',
       expiresIn: `${TOKEN_DAYS}d`,
     });
@@ -172,16 +176,22 @@ function createApp({
       const token = h.startsWith('Bearer ') ? h.slice(7) : null;
       const expired = new HttpError(401, 'Sessão expirada. Entre novamente.');
       if (!token) throw expired;
-      let sub;
+      let claims;
       try {
-        sub = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] }).sub;
+        claims = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
       } catch {
         throw expired;
       }
+      // Links de uso único (ex.: confirmar e-mail) são assinados com o mesmo
+      // segredo, mas não dão acesso à conta.
+      if (claims.p) throw expired;
       const { rows } = await pool.query('select * from users where id = $1', [
-        sub,
+        claims.sub,
       ]);
       if (!rows.length) throw expired;
+      // Senha recuperada depois deste acesso: precisa entrar de novo.
+      // (Acessos antigos, sem `sv`, valem como versão 0.)
+      if ((claims.sv ?? 0) !== rows[0].session_version) throw expired;
       req.user = await attachAccount(pool, rows[0]);
       // Dispare e esqueça: registra a versão do app sem bloquear a resposta.
       versionWatch.record(
@@ -213,6 +223,11 @@ function createApp({
     HttpError,
     prices,
   });
+  mountUsage(app, { pool, authed, admin, wrap, HttpError });
+
+  // Telas só do administrador: vão nos dados do usuário.
+  const adminScreens = mountAdminScreens(app, { pool, admin, wrap, HttpError });
+  const toUser = (r) => ({ ...userFields(r), adminScreens: adminScreens.current() });
 
   const billing = mountBilling(app, {
     pool,
@@ -354,7 +369,19 @@ function createApp({
     res.json({ token: sign(user), user: toUser(user) });
   }));
 
-  app.get('/me', authed, (req, res) => res.json({ user: toUser(req.user) }));
+  mountPasswordReset(app, {
+    pool, wrap, HttpError, jwtSecret, limit, normEmail, checkEmail, checkPassword,
+    transport: email?.transport,
+    startSession: async (row) => {
+      const user = await attachAccount(pool, row);
+      return { token: sign(user), user: toUser(user) };
+    },
+  });
+
+  app.get('/me', authed, wrap(async (req, res) => {
+    await adminScreens.load();
+    res.json({ user: toUser(req.user) });
+  }));
 
   app.post('/me/password', authed, wrap(async (req, res) => {
     const ok = await bcrypt.compare(
@@ -463,7 +490,10 @@ function createApp({
   app.get('/docs', authed, wrap(async (req, res) => {
     // Dono e escopo resolvidos uma vez só (e não a cada documento).
     const { rows } = await pool.query(
-      `select coll, id, data from app_docs
+      `select coll, id,
+              case when coll = 'categories' and source = 'global'
+                   then data || '{"global": true}'::jsonb else data end as data
+         from app_docs
        where user_id = (select data_owner($1)) and not deleted
          and ((select member_scope($1)) is null
               or doc_visible($1, coll, id, data)) order by coll, id`,
@@ -490,14 +520,22 @@ function createApp({
       // Acesso limitado (conta compartilhada): o que está fora dos cartões e
       // contas liberados é ignorado, sem erro (o app não fica travado).
       const r = await pool.query(
-        `insert into app_docs (user_id, coll, id, data, deleted, updated_at)
-         select data_owner($1), t.coll, t.id, t.data, t.deleted, now()
+        `insert into app_docs (user_id, coll, id, data, deleted, updated_at, created_by)
+         select data_owner($1), t.coll, t.id,
+                case when t.coll = 'categories' then t.data - 'global' else t.data end,
+                t.deleted, now(), $1
          from unnest($2::text[], $3::text[], $4::jsonb[], $5::bool[])
            as t(coll, id, data, deleted)
          where doc_writable($1, t.coll, t.id, t.data)
          on conflict (user_id, coll, id) do update
            set data = excluded.data, deleted = excluded.deleted,
-               updated_at = now()
+               updated_at = now(),
+               -- Categoria copiada que a pessoa mudou passa a ser dela.
+               source = case
+                 when excluded.deleted
+                   or excluded.data - '{createdAt,updatedAt}'::text[]
+                      = app_docs.data - '{createdAt,updatedAt}'::text[]
+                 then app_docs.source end
            where doc_visible($1, app_docs.coll, app_docs.id, app_docs.data)`,
         [
           req.user.id,
@@ -508,6 +546,7 @@ function createApp({
         ],
       );
       saved = r.rowCount;
+      if (docs.some((d) => d.coll === 'categories')) await syncAround(pool, req.user);
     }
     res.json({ saved, skipped: docs.length - saved });
   }));
@@ -523,6 +562,7 @@ function createApp({
 
   mountAccount(app, { pool, authed, wrap, HttpError });
   const shared = mountShared(app, { pool, authed, wrap, HttpError, accessOf });
+  mountCategories(app, { pool, admin, wrap, HttpError });
   mountJointAccounts(app, { pool, authed, wrap, HttpError });
   mountWhatsApp(app, { pool, authed, wrap, HttpError, whatsapp, shared, jwtSecret, pluggy });
   mountAi(app, { pool, authed, wrap, HttpError, ai });
@@ -594,6 +634,7 @@ async function migrate(pool) {
   await pool.query(sql);
   // Contas antigas já ligadas ao bot ganham o telefone de contato.
   await backfillFromWhatsApp(pool);
+  await syncAllCategories(pool);
 }
 
 module.exports = { createApp, migrate };

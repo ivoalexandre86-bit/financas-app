@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 ///
 /// Formas de alvo: `key:` (ValueKey de texto), `prefix:` (começo da ValueKey),
 /// `tip:` (dica do botão), `label:` (nome do campo), `text:` (texto exato),
+/// `button:` (texto exato, só dentro de um botão ou aba),
 /// `fab:` (botão flutuante) e `anchor:` ([HelpAnchor]).
 class TourStep {
   final String? goto;
@@ -81,7 +82,7 @@ Element? findTourTarget(Element root, String target) {
   if (kind == 'anchor') {
     return helpAnchors[value]?.currentContext as Element?;
   }
-  bool matches(Widget w) => switch (kind) {
+  bool matches(Element e, Widget w) => switch (kind) {
     'key' => w.key == ValueKey<String>(value),
     'prefix' => switch (w.key) {
       ValueKey<String>(value: final k) => k.startsWith(value),
@@ -90,13 +91,14 @@ Element? findTourTarget(Element root, String target) {
     'tip' => w is Tooltip && w.message == value,
     'label' => w is InputDecorator && w.decoration.labelText == value,
     'text' => w is Text && w.data == value,
+    'button' => w is Text && w.data == value && _buttonOf(e) != null,
     'fab' => w is FloatingActionButton,
     _ => false,
   };
   Element? found;
   void visit(Element e) {
     if (found != null || e.widget is _CoachOverlay) return;
-    if (matches(e.widget)) {
+    if (matches(e, e.widget)) {
       final box = e.findRenderObject();
       if (box is RenderBox &&
           box.attached &&
@@ -112,19 +114,24 @@ Element? findTourTarget(Element root, String target) {
 
   visit(root);
   final hit = found;
-  if (hit == null || kind != 'text') return hit;
+  if (hit == null || (kind != 'text' && kind != 'button')) return hit;
   // Texto de um botão ou aba: destaca o botão inteiro.
+  return _buttonOf(hit) ?? hit;
+}
+
+/// Botão ou aba em volta de [e].
+Element? _buttonOf(Element e) {
   Element? button;
   var depth = 0;
-  hit.visitAncestorElements((a) {
+  e.visitAncestorElements((a) {
     final w = a.widget;
     if (w is ButtonStyleButton || w is FloatingActionButton || w is Tab) {
       button = a;
       return false;
     }
-    return ++depth < 25;
+    return ++depth < 60;
   });
-  return button ?? hit;
+  return button;
 }
 
 /// Mostra o passo a passo na tela: um cursor vai até os elementos reais, um a

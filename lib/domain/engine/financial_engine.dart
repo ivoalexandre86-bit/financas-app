@@ -378,22 +378,63 @@ class Invoice {
   }
 }
 
+/// Situação de um projeto: o que já foi pago, o que está guardado para ele e
+/// quanto falta para o orçamento.
 class ProjectSummary {
   final Project project;
-  final Money actual; // despesas concluídas
-  final Money planned; // despesas futuras previstas (não concluídas)
+
+  /// Despesas realizadas, já descontados os estornos no cartão.
+  final Money actual;
+
+  /// Despesas ainda não realizadas.
+  final Money planned;
+
+  /// Separado para o projeto sem sair da conta.
+  final Money reserved;
+
+  /// Transferido para outra conta minha pelo projeto e ainda não gasto.
+  final Money transferred;
+
+  /// Receitas recebidas pelo projeto (não abatem o que foi dedicado).
+  final Money received;
+
+  /// Quanto estará dedicado depois de tudo o que está previsto. Um gasto
+  /// previsto que usa a reserva não conta duas vezes.
+  final Money forecastDedicated;
   final int transactionCount;
   const ProjectSummary(
-    this.project,
-    this.actual,
-    this.planned,
-    this.transactionCount,
-  );
-  Money get remaining => project.budget - actual;
-  Money get forecastRemaining => project.budget - actual - planned;
-  double get progress => project.budget.cents <= 0
-      ? 0
-      : (actual.cents / project.budget.cents).clamp(0, 1.5).toDouble();
+    this.project, {
+    required this.actual,
+    required this.planned,
+    required this.reserved,
+    required this.transferred,
+    required this.received,
+    required this.forecastDedicated,
+    required this.transactionCount,
+  });
+
+  /// Guardado para o projeto, mas ainda não gasto.
+  Money get held => reserved + transferred;
+
+  /// Tudo o que já foi para o projeto: pago + guardado.
+  Money get dedicated => actual + held;
+
+  bool get hasBudget => project.budget.isPositive;
+  Money get remaining => project.budget - dedicated;
+  Money get forecastRemaining => project.budget - forecastDedicated;
+  bool get isOver => hasBudget && remaining.isNegative;
+  double get progress => hasBudget
+      ? (dedicated.cents / project.budget.cents).clamp(0, 1.5).toDouble()
+      : 0;
+
+  /// Quanto dedicar por mês, contando o atual, para completar o orçamento
+  /// até a data final (nulo = sem data, sem orçamento ou já completo).
+  Money? monthlyNeeded(DateTime today) {
+    final end = project.endDate;
+    if (end == null || !hasBudget || !remaining.isPositive) return null;
+    final n = YearMonth.of(today).monthsUntil(YearMonth.of(end)) + 1;
+    return n <= 1 ? remaining : Money((remaining.cents / n).ceil());
+  }
 }
 
 /// Item da lista de próximos vencimentos.
@@ -475,6 +516,29 @@ class BalanceBridge {
   });
 }
 
+/// Conta de onde pode sair o dinheiro para cobrir outra.
+class CoverSource {
+  final Account account;
+  final Money balance;
+
+  /// Saldo menos o que está reservado em projetos.
+  final Money free;
+  const CoverSource(this.account, this.balance, this.free);
+}
+
+/// Conta no negativo e as contas que podem cobri-la (a melhor primeiro).
+class NegativeCover {
+  final Account account;
+
+  /// Quanto falta para zerar (positivo).
+  final Money missing;
+  final List<CoverSource> sources;
+  const NegativeCover(this.account, this.missing, this.sources);
+
+  /// O que falta, até o saldo livre da origem.
+  Money suggested(CoverSource s) => s.free < missing ? s.free : missing;
+}
+
 /// Motor central de cálculos financeiros.
 ///
 /// Todas as telas obtêm valores daqui, garantindo as mesmas regras:
@@ -547,15 +611,6 @@ class FinancialEngine {
   /// [t] é o que outra pessoa ainda me deve e fica fora dos totais.
   bool isOthersReceivable(FinTransaction t) =>
       t.id.startsWith(othersReceivablePrefix) && budgetShareOf(t) != null;
-
-  /// Ids dos lançamentos gravados que passam pelo [filter].
-  Set<String> matchingIds(ProjectionFilter filter) {
-    final match = _matcher(filter);
-    return {
-      for (final t in data.transactions)
-        if (match(t)) t.id,
-    };
-  }
 
   /// O que falta receber dos outros, por mês, respeitando o [filter].
   Map<YearMonth, Money> othersReceivable([
@@ -768,6 +823,20 @@ class FinancialEngine {
     return out;
   }
 
+  /// Valor cheio das faturas reconhecidas em [month], por cartão: inclui a
+  /// parte dos outros nas compras compartilhadas, que o orçamento não conta.
+  /// Fatura paga em partes: só a parte que cai no mês.
+  Map<String, Money> invoiceTotalsIn(YearMonth month) {
+    final out = <String, Money>{};
+    for (final (:invoice, :slice) in invoiceSlicesIn(month, month)) {
+      // Mesma regra de [recognizedEvents] para cartão inativo.
+      if (!invoice.card.active && !slice.settled) continue;
+      final id = invoice.card.id;
+      out[id] = (out[id] ?? Money.zero) + slice.amount;
+    }
+    return out;
+  }
+
   /// Lançamento já realizado: concluído, ou compra no cartão cuja fatura já
   /// fechou (parcelas faturadas contam como gasto efetivo).
   bool isRealized(FinTransaction tx) {
@@ -794,6 +863,9 @@ class FinancialEngine {
     }
     return out;
   }
+
+  /// [tx] passa no filtro [f]?
+  bool matches(ProjectionFilter f, FinTransaction tx) => _matcher(f)(tx);
 
   bool Function(FinTransaction) _matcher(ProjectionFilter f) {
     final cats = _expandCategories(f.categoryIds);
@@ -1062,6 +1134,40 @@ class FinancialEngine {
       .where((a) => a.active)
       .map((a) => accountBalance(a.id))
       .sum();
+
+  /// Contas ativas no negativo que outra conta ativa pode cobrir. Só usa o
+  /// saldo livre (sem o reservado em projetos) e nunca tira de investimentos
+  /// nem da conta do casal. Origens: primeiro as que cobrem tudo, poupança
+  /// por último, maior saldo antes.
+  List<NegativeCover> negativeCovers() {
+    final active = data.accounts.where((a) => a.active).toList();
+    final balances = {for (final a in active) a.id: accountBalance(a.id)};
+    final sources = [
+      for (final a in active)
+        if (a.type != AccountType.investment && !a.joint)
+          CoverSource(
+            a,
+            balances[a.id]!,
+            balances[a.id]! - reservedInAccount(a.id),
+          ),
+    ].where((s) => s.free.isPositive).toList();
+    if (sources.isEmpty) return const [];
+    return [
+      for (final a in active)
+        if (a.type != AccountType.investment && balances[a.id]!.isNegative)
+          NegativeCover(
+            a,
+            -balances[a.id]!,
+            [...sources]..sort((x, y) {
+              int rank(CoverSource s) =>
+                  (s.free >= -balances[a.id]! ? 0 : 2) +
+                  (s.account.type == AccountType.savings ? 1 : 0);
+              final r = rank(x).compareTo(rank(y));
+              return r != 0 ? r : y.free.compareTo(x.free);
+            }),
+          ),
+    ];
+  }
 
   /// Compromissos em aberto até o fim de [month]: despesas de conta não
   /// concluídas + saldo devedor das faturas que vencem até lá.
@@ -1374,20 +1480,115 @@ class FinancialEngine {
   ProjectSummary projectSummary(Project p) {
     var actual = Money.zero;
     var planned = Money.zero;
+    var received = Money.zero;
     var count = 0;
-    final horizon = p.endDate ?? Dates.addMonths(today, 12);
-    for (final t in transactionsUntil(horizon)) {
-      if (t.projectId != p.id || t.type != TransactionType.expense) continue;
-      if (t.status == TransactionStatus.cancelled) continue;
-      count++;
-      if (isRealized(t)) {
-        actual += t.amount;
-      } else {
-        planned += t.amount;
-      }
+    // Por conta: o que entrou por transferência do projeto e o que já saiu
+    // dela (gasto do projeto ou transferência), só realizado e com previstos.
+    final inNow = <String, Money>{}, outNow = <String, Money>{};
+    final inAll = <String, Money>{}, outAll = <String, Money>{};
+    void add(Map<String, Money> m, String? id, Money v) {
+      if (id != null) m[id] = (m[id] ?? Money.zero) + v;
     }
-    return ProjectSummary(p, actual, planned, count);
+
+    final fromReserve = {
+      for (final r in p.reserves)
+        if (r.txId != null && reserveUseOf(p, r) != null) r.txId!: -r.amount,
+    };
+    for (final t in projectTransactions(p)) {
+      if (t.status == TransactionStatus.cancelled) continue;
+      final done = isRealized(t);
+      if (t.type == TransactionType.income) {
+        if (t.cardId == null) {
+          if (done) received += t.amount;
+        } else if (done) {
+          actual -= t.amount;
+        } else {
+          planned -= t.amount;
+        }
+        continue;
+      }
+      if (t.isTransfer) {
+        add(inAll, t.destinationAccountId, t.amount);
+        if (done) add(inNow, t.destinationAccountId, t.amount);
+      } else {
+        count++;
+        if (done) {
+          actual += t.amount;
+        } else {
+          planned += t.amount;
+        }
+      }
+      // O que foi pago com a reserva não saiu do dinheiro transferido.
+      final used = fromReserve[t.id] ?? Money.zero;
+      final out = used > t.amount ? Money.zero : t.amount - used;
+      add(outAll, t.accountId, out);
+      if (done) add(outNow, t.accountId, out);
+    }
+    Money kept(Map<String, Money> into, Map<String, Money> out) {
+      var total = Money.zero;
+      for (final e in into.entries) {
+        final v = e.value - (out[e.key] ?? Money.zero);
+        if (v.isPositive) total += v;
+      }
+      return total;
+    }
+
+    return ProjectSummary(
+      p,
+      actual: actual,
+      planned: planned,
+      reserved: projectReserves(p).values.sum(),
+      transferred: kept(inNow, outNow),
+      received: received,
+      forecastDedicated:
+          actual +
+          planned +
+          kept(inAll, outAll) +
+          projectReserves(p, includePlanned: true).values.sum(),
+      transactionCount: count,
+    );
   }
+
+  late final Map<String, FinTransaction> _txById = {
+    for (final t in data.transactions) t.id: t,
+  };
+
+  /// Lançamento pago com a reserva em [r], ou `null` se ele não vale mais
+  /// (excluído, cancelado ou fora do projeto).
+  FinTransaction? reserveUseOf(Project p, ProjectReserve r) {
+    final t = _txById[r.txId];
+    return t == null ||
+            t.projectId != p.id ||
+            t.type != TransactionType.expense ||
+            t.status == TransactionStatus.cancelled
+        ? null
+        : t;
+  }
+
+  /// Quanto está reservado para o projeto, por conta. Um gasto previsto só
+  /// consome a reserva quando é pago; com [includePlanned], ela já é
+  /// descontada (é o que ainda dá para usar ou liberar).
+  Map<String, Money> projectReserves(Project p, {bool includePlanned = false}) {
+    final out = <String, Money>{};
+    for (final r in p.reserves) {
+      var v = r.amount;
+      if (r.txId != null) {
+        final t = reserveUseOf(p, r);
+        if (t == null || (!includePlanned && !isRealized(t))) continue;
+        // O lançamento pode ter sido editado para um valor menor.
+        if (-v > t.amount) v = -t.amount;
+      }
+      out[r.accountId] = (out[r.accountId] ?? Money.zero) + v;
+    }
+    out.removeWhere((_, v) => !v.isPositive);
+    return out;
+  }
+
+  /// Dinheiro da conta separado para projetos ativos. Continua no saldo.
+  Money reservedInAccount(String accountId) => data.projects
+      .where((p) => !p.archived)
+      .map((p) => projectReserves(p)[accountId] ?? Money.zero)
+      .sum();
 
   List<FinTransaction> projectTransactions(Project p) {
     final horizon = p.endDate ?? Dates.addMonths(today, 12);

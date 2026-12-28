@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../data/auth_service.dart' show AppUser;
 import '../../../state/auth_controller.dart';
 import '../../../state/finance_controller.dart';
 import '../../app_shell.dart';
@@ -28,26 +29,25 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
     context.read<FinanceController>().data.settings.menuLayout,
   );
 
-  bool _visible(String id, bool isAdmin) =>
-      isAdmin || !(menuDest(id)?.adminOnly ?? false);
+  bool _visible(String id, AppUser? user) => screenVisibleTo(user, id);
 
   void _save(List<MenuSection> next) {
     setState(() => sections = next);
     context.read<FinanceController>().saveMenuLayout(MenuLayout.toJson(next));
   }
 
-  List<_Row> _rows(bool isAdmin) => [
+  List<_Row> _rows(AppUser? user) => [
     for (final s in sections) ...[
       (section: s.id, item: null),
       for (final i in s.items)
-        if (_visible(i, isAdmin)) (section: s.id, item: i),
+        if (_visible(i, user)) (section: s.id, item: i),
     ],
   ];
 
   /// Remonta as seções a partir da lista na nova ordem: cada destino fica na
   /// seção do cabeçalho acima dele. Destinos ocultos (só para
   /// administradores) continuam onde estavam.
-  void _fromRows(List<_Row> rows, bool isAdmin) {
+  void _fromRows(List<_Row> rows, AppUser? user) {
     final items = <String, List<String>>{for (final s in sections) s.id: []};
     String? current;
     for (final r in rows) {
@@ -63,31 +63,31 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
           items: [
             ...items[s.id]!,
             for (final i in s.items)
-              if (!_visible(i, isAdmin)) i,
+              if (!_visible(i, user)) i,
           ],
         ),
     ]);
   }
 
-  void _reorder(int from, int to, bool isAdmin) {
-    final rows = _rows(isAdmin);
+  void _reorder(int from, int to, AppUser? user) {
+    final rows = _rows(user);
     if (rows[from].item == null) return;
     final r = rows.removeAt(from);
     // Nada pode ficar acima da primeira seção.
     rows.insert(to < 1 ? 1 : to, r);
-    _fromRows(rows, isAdmin);
+    _fromRows(rows, user);
   }
 
   /// Sobe ([delta] = -1) ou desce (+1) a tela uma posição. Na ponta da
   /// seção, passa para a seção vizinha.
-  void _step(int index, int delta, bool isAdmin) {
-    final rows = _rows(isAdmin);
+  void _step(int index, int delta, AppUser? user) {
+    final rows = _rows(user);
     final to = index + delta;
     if (to < 1 || to >= rows.length) return;
     final r = rows[index];
     rows[index] = rows[to];
     rows[to] = r;
-    _fromRows(rows, isAdmin);
+    _fromRows(rows, user);
   }
 
   void _moveTo(String item, String section) => _save([
@@ -186,8 +186,8 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isAdmin = context.watch<AuthController>().user?.isAdmin ?? false;
-    final rows = _rows(isAdmin);
+    final user = context.watch<AuthController>().user;
+    final rows = _rows(user);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Organizar menu'),
@@ -226,7 +226,7 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
               ),
             ),
             itemCount: rows.length,
-            onReorderItem: (from, to) => _reorder(from, to, isAdmin),
+            onReorderItem: (from, to) => _reorder(from, to, user),
             itemBuilder: (context, i) {
               final r = rows[i];
               if (r.item == null) {
@@ -240,7 +240,7 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
                 i,
                 first: i == 1,
                 last: i == rows.length - 1,
-                isAdmin: isAdmin,
+                user: user,
               );
             },
           ),
@@ -307,7 +307,7 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
     int index, {
     required bool first,
     required bool last,
-    required bool isAdmin,
+    required AppUser? user,
   }) {
     final d = menuDest(id)!;
     return ListTile(
@@ -322,13 +322,13 @@ class _MenuEditorScreenState extends State<MenuEditorScreen> {
             key: ValueKey('menu-item-up-$id'),
             tooltip: 'Subir',
             icon: const Icon(Icons.arrow_upward),
-            onPressed: first ? null : () => _step(index, -1, isAdmin),
+            onPressed: first ? null : () => _step(index, -1, user),
           ),
           IconButton(
             key: ValueKey('menu-item-down-$id'),
             tooltip: 'Descer',
             icon: const Icon(Icons.arrow_downward),
-            onPressed: last ? null : () => _step(index, 1, isAdmin),
+            onPressed: last ? null : () => _step(index, 1, user),
           ),
           PopupMenuButton<String>(
             key: ValueKey('menu-move-$id'),

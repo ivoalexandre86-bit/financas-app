@@ -76,16 +76,19 @@ const Map<String, HelpGuide> helpGuides = {
       HelpStep(Icons.add, 'Toque em "+" para criar uma conta (banco, carteira) ou um cartão de crédito.'),
       HelpStep(Icons.credit_card, 'No cartão, informe o dia de fechamento e de vencimento, e a conta que paga a fatura.'),
       HelpStep(Icons.edit_outlined, 'Toque num item para editar, ajustar o saldo inicial ou arquivar.'),
+      HelpStep(Icons.swap_horiz, 'Conta negativa e outra com saldo? O app sugere a transferência para zerar; você confere e confirma.'),
       HelpStep(Icons.visibility_outlined, 'Contas e cartões arquivados somem das telas, sem apagar o histórico.'),
     ],
   ),
   'networth': HelpGuide(
     title: 'Patrimônio',
-    intro: 'A soma do que você tem e do que deve.',
+    intro: 'Seus investimentos, bens e FGTS, menos as dívidas. Saldo em conta corrente e faturas do cartão não entram.',
     steps: [
       HelpStep(Icons.tab, 'Troque de aba: Patrimônio, FGTS e Dívidas e contratos.'),
-      HelpStep(Icons.add, 'Cadastre bens (imóvel, carro, investimentos) e dívidas para ver o patrimônio líquido.'),
-      HelpStep(Icons.trending_up, 'Acompanhe a evolução ao longo do tempo.'),
+      HelpStep(Icons.trending_up, 'Toque em "Lançar investimento" e diga onde investiu, quanto e se o dinheiro saiu de uma conta.'),
+      HelpStep(Icons.update, 'Rendeu ou caiu? Toque no investimento e em "Atualizar valor".'),
+      HelpStep(Icons.add, 'Use "Adicionar bem" (imóvel, carro) e "Adicionar dívida" para completar.'),
+      HelpStep(Icons.bar_chart, 'Acompanhe a evolução ao longo do tempo.'),
     ],
   ),
   'projection': HelpGuide(
@@ -134,11 +137,11 @@ const Map<String, HelpGuide> helpGuides = {
     ],
   ),
   'assistant': HelpGuide(
-    title: 'Assistente IA',
-    intro: 'Pergunte sobre suas finanças em português.',
+    title: 'Ivo, seu assistente',
+    intro: 'Pergunte sobre o app ou sobre suas finanças.',
     steps: [
-      HelpStep(Icons.chat_bubble_outline, 'Escreva uma pergunta, como "quanto gastei com mercado em junho?".'),
-      HelpStep(Icons.insights_outlined, 'O assistente responde com base nos seus dados.'),
+      HelpStep(Icons.chat_bubble_outline, 'Escreva do seu jeito, como "como fecho o mês?" ou "onde gastei mais?".'),
+      HelpStep(Icons.insights_outlined, 'O Ivo responde com base no manual e nos seus dados. Se não souber, ele diz e registra a dúvida.'),
     ],
   ),
   'open-finance': HelpGuide(
@@ -217,11 +220,13 @@ const Map<String, HelpGuide> helpGuides = {
   ),
   'projects': HelpGuide(
     title: 'Projetos',
-    intro: 'Crie projetos e metas, como uma viagem ou uma reforma, para planejar um orçamento e acompanhar quanto já gastou em cada um.',
+    intro: 'Crie projetos e metas, como uma viagem ou uma reforma, para planejar um orçamento, investir aos poucos e acompanhar quanto já dedicou a cada um.',
     steps: [
       HelpStep(Icons.add, 'Toque em "Novo projeto" para criar com nome, orçamento e datas de início e fim.'),
-      HelpStep(Icons.touch_app, 'Toque num projeto para abrir os detalhes e ver os gastos lançados nele.'),
-      HelpStep(Icons.donut_large, 'Acompanhe no cartão a barra de progresso: gasto, orçamento e quanto ainda resta.'),
+      HelpStep(Icons.touch_app, 'Toque num projeto para abrir os detalhes e ver o que já foi pago, reservado e o que falta.'),
+      HelpStep(Icons.savings_outlined, 'Dentro dele, toque em "Investir no projeto" e escolha: tirar da conta, só reservar ou transferir para outra conta sua.'),
+      HelpStep(Icons.lock_open_outlined, 'Dinheiro reservado continua no saldo da conta. Ao gastar, use a reserva; se mudar de ideia, toque em "Liberar".'),
+      HelpStep(Icons.donut_large, 'Acompanhe no cartão a barra de progresso: dedicado, orçamento e quanto ainda falta.'),
       HelpStep(Icons.inventory_2_outlined, 'Use o ícone de arquivados no topo para mostrar ou ocultar projetos encerrados.'),
     ],
   ),
@@ -271,13 +276,24 @@ const Map<String, HelpGuide> helpGuides = {
   ),
   'business': HelpGuide(
     title: 'Painel do negócio',
-    intro: 'Acompanhe num só lugar como anda o negócio: quanto entra por mês, quantas pessoas assinam e o resultado da divulgação.',
+    intro: 'Acompanhe num só lugar como anda o negócio: receita, assinantes, quais telas são mais usadas e quais usuários têm mais facilidade.',
     steps: [
-      HelpStep(Icons.query_stats, 'Comece pelos cartões do topo: MRR, assinantes, ticket médio, CAC e cancelamentos.'),
-      HelpStep(Icons.filter_alt_outlined, 'Escolha 7, 30 ou 90 dias ao lado de "Funil" para ver a jornada do cadastro à assinatura.'),
-      HelpStep(Icons.campaign_outlined, 'Toque em "Investimento" para registrar gastos de divulgação (mês, canal e valor).'),
-      HelpStep(Icons.insights_outlined, 'Role a tela para ver receita e CAC por canal, resumo mês a mês, retenção e indicações.'),
-      HelpStep(Icons.refresh, 'Toque no ícone de atualizar, no topo, para recarregar os números mais recentes.'),
+      HelpStep(Icons.date_range_outlined, 'Escolha 7, 30 ou 90 dias no topo. Ligue "Incluir uso dos administradores" para contar também o seu uso.'),
+      HelpStep(Icons.query_stats, 'Comece pelos indicadores: MRR, assinantes, usuários ativos, acessos às telas e quem usa com facilidade.'),
+      HelpStep(Icons.touch_app_outlined, 'Em "Telas mais usadas", veja quantas vezes cada tela foi aberta e por quantas pessoas, e as que ninguém abriu.'),
+      HelpStep(Icons.sentiment_satisfied_alt_outlined, 'Em "Usuários", a nota de 0 a 100 mostra quem usa com mais facilidade. Toque numa pessoa para ver de onde vem a nota.'),
+      HelpStep(Icons.campaign_outlined, 'Toque em "Investimento", num mês ou num canal para registrar gastos de divulgação.'),
+      HelpStep(Icons.insights_outlined, 'Role a tela para ver funil, retenção, resultado mês a mês e por canal.'),
+    ],
+  ),
+  'screen-access': HelpGuide(
+    title: 'Telas dos usuários',
+    intro: 'Escolha quais telas os usuários veem. As desligadas ficam só para os administradores.',
+    steps: [
+      HelpStep(Icons.toggle_on_outlined, 'Desligue uma tela para deixá-la só para os administradores. Salva na hora.'),
+      HelpStep(Icons.visibility_off_outlined, 'Ela some do menu, da pesquisa, dos favoritos, dos atalhos e das indicações do Ivo para os demais usuários.'),
+      HelpStep(Icons.storage_outlined, 'Os dados já lançados não são apagados: ligue de novo e tudo volta como estava.'),
+      HelpStep(Icons.restart_alt, 'Toque em "Liberar todas" para voltar ao padrão.'),
     ],
   ),
   'suggestions-admin': HelpGuide(

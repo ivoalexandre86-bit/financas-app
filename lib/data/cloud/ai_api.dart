@@ -126,6 +126,65 @@ class AiTurn {
   };
 }
 
+/// Situação da resposta do Ivo.
+enum IvoStatus {
+  responde('responde'),
+  naoSei('nao_sei'),
+  foraDoAssunto('fora_do_assunto');
+
+  final String code;
+  const IvoStatus(this.code);
+}
+
+/// Resposta do Ivo, já conferida pelo servidor.
+class IvoAnswer {
+  final String text;
+  final IvoStatus status;
+
+  /// Seções do manual em que a resposta se baseou: (título, âncora).
+  final List<(String, String)> sources;
+
+  /// Passo a passo do catálogo que mostra na tela, se houver.
+  final String? topicId;
+
+  /// Sem passo a passo pronto: tela do app onde começa e os botões dela, na
+  /// ordem, para mostrar na tela.
+  final String? screenId;
+  final List<String> buttons;
+  const IvoAnswer(
+    this.text, {
+    this.status = IvoStatus.responde,
+    this.sources = const [],
+    this.topicId,
+    this.screenId,
+    this.buttons = const [],
+  });
+
+  factory IvoAnswer.fromJson(Map<String, Object?> j) => IvoAnswer(
+    // A conversa mostra texto puro: tira o negrito do Markdown.
+    ((j['answer'] as String?) ?? '').replaceAll('**', '').trim(),
+    status: IvoStatus.values.firstWhere(
+      (s) => s.code == j['status'],
+      orElse: () => IvoStatus.responde,
+    ),
+    sources: [
+      for (final s in (j['sources'] as List?) ?? const [])
+        if (s is Map) ('${s['title']}', '${s['anchor']}'),
+    ],
+    topicId: j['topic'] as String?,
+    screenId: j['screen'] as String?,
+    buttons: [for (final b in (j['buttons'] as List?) ?? const []) '$b'],
+  );
+}
+
+/// Dúvida que o Ivo não sabia e o administrador respondeu.
+class IvoDoubt {
+  final String id;
+  final String question;
+  final String answer;
+  const IvoDoubt(this.id, this.question, this.answer);
+}
+
 /// IA do servidor: leitura de comprovantes e assistente financeiro.
 abstract class AiService {
   Future<AiReceipt> readReceipt({
@@ -144,7 +203,20 @@ abstract class AiService {
 
   /// Foto/PDF do comprovante: (bytes, tipo).
   Future<(Uint8List, String)> receiptFile(String id);
-  Future<String> ask(String question, String snapshot, List<AiTurn> history);
+
+  /// Pergunta ao Ivo. [topics] são os passos a passo do app (id e título)
+  /// que ele pode indicar; [screens], as telas (id e caminho no menu).
+  Future<IvoAnswer> ask(
+    String question,
+    String snapshot,
+    List<AiTurn> history, {
+    Map<String, String> topics = const {},
+    Map<String, String> screens = const {},
+  });
+
+  /// Dúvidas respondidas que a pessoa ainda não viu.
+  Future<List<IvoDoubt>> answeredDoubts();
+  Future<void> markDoubtsSeen(List<String> ids);
 
   /// Lê um contrato/extrato de empréstimo e devolve os campos encontrados
   /// (formato JSON do DebtContract, mais `fields` com o que foi lido).
@@ -232,16 +304,37 @@ class HttpAiService implements AiService {
   }
 
   @override
-  Future<String> ask(
+  Future<IvoAnswer> ask(
     String question,
     String snapshot,
-    List<AiTurn> history,
-  ) async {
+    List<AiTurn> history, {
+    Map<String, String> topics = const {},
+    Map<String, String> screens = const {},
+  }) async {
     final r = await api.post('ai/ask', {
       'question': question,
       'snapshot': snapshot,
       'history': [for (final t in history) t.toJson()],
+      'topics': [
+        for (final t in topics.entries) {'id': t.key, 'title': t.value},
+      ],
+      'screens': [
+        for (final s in screens.entries) {'id': s.key, 'title': s.value},
+      ],
     }, _slow);
-    return (r['answer'] as String?) ?? '';
+    return IvoAnswer.fromJson(Map<String, Object?>.from(r));
   }
+
+  @override
+  Future<List<IvoDoubt>> answeredDoubts() async {
+    final r = await api.get('ai/doubts');
+    return [
+      for (final d in (r['doubts'] as List?) ?? const [])
+        IvoDoubt('${d['id']}', '${d['question']}', '${d['answer']}'),
+    ];
+  }
+
+  @override
+  Future<void> markDoubtsSeen(List<String> ids) =>
+      api.post('ai/doubts/seen', {'ids': ids});
 }
