@@ -402,6 +402,12 @@
   "text": "Em Administração › Painel do negócio (só aparece para administradores) ficam os números do app. Escolha 7, 30 ou 90 dias no topo; o uso dos administradores só entra se você ligar Incluir uso dos administradores.\n- Indicadores: MRR, assinantes, usuários ativos, acessos às telas, quem usa com facilidade, conversão do teste, cancelamentos, ticket médio, CAC, contas em teste e grátis, e indicações.\n- Telas mais usadas: quantas vezes cada tela foi aberta e por quantas pessoas, e as telas que ninguém abriu. Uso por dia mostra pessoas e acessos em cada dia.\n- Usuários: quem usa com mais facilidade: nota de 0 a 100, somando frequência de uso (até 40: cheia com 3 dias por semana), dias com lançamentos (até 40: cheia com 2 dias por semana) e poucas dúvidas (até 20: cada dúvida ou problema enviado, ou pergunta que o Ivo não soube responder, tira 10). De 70 para cima é Com facilidade; de 40 a 69, Em adaptação; abaixo disso, Precisa de ajuda. Toque numa pessoa para ver de onde vem a nota e as telas que ela mais abre.\n- Funil, retenção, mês a mês e por canal: da instalação à assinatura, quem voltou depois do cadastro, e receita, investimento e CAC. Toque num mês, num canal ou em Investimento para lançar o que foi gasto em divulgação.\n- Ajustes do sistema: no fim da tela, Forçar atualização dos usuários faz quem está numa versão antiga recarregar sozinho.\nO app conta só qual tela foi aberta, por quem e em que dia. Não registra valores nem o que a pessoa digitou."
  },
  {
+  "id": "telas-usuarios",
+  "anchor": "telas-usuarios",
+  "title": "23. Sugerir melhoria (falar com o administrador) › Para administradores: escolher as telas dos usuários",
+  "text": "Em Administração › Telas dos usuários (só aparece para administradores), desligue as telas que só os administradores devem ver. A escolha é salva na hora e vale para cada pessoa na próxima vez que ela abrir o app ou voltar para ele. A tela some do menu, da pesquisa, dos favoritos, dos atalhos e das indicações do Ivo; os dados já lançados não são apagados. Telas com abas (como Patrimônio) são ligadas ou desligadas inteiras. Início e Preferências ficam sempre visíveis. Liberar todas volta ao padrão."
+ },
+ {
   "id": "suporte-admin",
   "anchor": "suporte-admin",
   "title": "23. Sugerir melhoria (falar com o administrador) › Para administradores: ver os dados de um usuário (suporte)",

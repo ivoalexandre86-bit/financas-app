@@ -181,6 +181,7 @@ class AuthController extends ChangeNotifier {
         pendingInvites: user!.pendingInvites,
         phone: u.phone,
         phoneVerified: u.phoneVerified,
+        adminScreens: user!.adminScreens,
       );
       notifyListeners();
     }

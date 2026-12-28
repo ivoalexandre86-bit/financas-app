@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:provider/provider.dart';
+
+import '../../../state/auth_controller.dart';
 import '../../app_shell.dart' show menuPaths;
 import '../../theme.dart';
 import '../../widgets/sort_grid.dart';
@@ -75,9 +78,13 @@ class _TopScreensPanelState extends State<TopScreensPanel> {
     final total = screens.fold<int>(0, (a, s) => a + businessInt(s['opens']));
     final max = screens.isEmpty ? 1 : businessInt(screens.first['opens']);
     final used = {for (final s in screens) s['screen']};
-    // Telas do usuário comum: as de administrador não entram na lista.
+    // Telas do usuário comum: as que só o administrador vê não entram.
+    final adminScreens = context.watch<AuthController?>()?.user?.adminScreens;
     final unused = {
-      for (final e in menuPaths(isAdmin: false).entries)
+      for (final e in menuPaths(
+        isAdmin: false,
+        adminScreens: adminScreens ?? const {},
+      ).entries)
         if (!used.contains(e.key)) e.value.split(' › ').last,
     }.toList();
     final muted = context.text.bodySmall?.copyWith(color: context.fin.subtle);

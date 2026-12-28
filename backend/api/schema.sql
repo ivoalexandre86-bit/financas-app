@@ -896,3 +896,13 @@ begin
   end loop;
 end
 $$;
+
+-- Ajustes do sistema -------------------------------------------------------------
+-- Escolhas do administrador que valem para todos. admin_screens: ids das telas
+-- que só ele vê (ver admin_screens.js).
+create table if not exists app_settings (
+  key        text primary key,
+  value      jsonb not null,
+  updated_by uuid references users (id) on delete set null,
+  updated_at timestamptz not null default now()
+);

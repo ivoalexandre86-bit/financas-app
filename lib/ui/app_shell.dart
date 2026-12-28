@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/legal_links.dart';
 import '../core/money.dart';
+import '../data/auth_service.dart' show AppUser;
 import '../data/growth.dart';
 import '../data/invoice_link.dart';
 import '../state/auth_controller.dart';
@@ -20,6 +21,7 @@ import 'help/welcome_tour.dart';
 import 'help/coach_tour.dart' show HelpAnchor;
 import 'screens/wallet/wallet_screen.dart';
 import 'screens/admin/business_screen.dart';
+import 'screens/admin/screen_access_screen.dart';
 import 'screens/admin/suggestions_admin_screen.dart';
 import 'screens/suggestions/suggestions_screen.dart';
 import 'screens/assistant/assistant_screen.dart';
@@ -118,6 +120,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final now = DateTime.now();
     if (now.difference(_lastRefresh) < const Duration(seconds: 30)) return;
     _lastRefresh = now;
+    // Conta em uso, convites e telas liberadas pelo administrador.
+    context.read<AuthController>().reloadUser().ignore();
     fc.refreshFromCloud().ignore();
     try {
       context.read<SharedController>().refresh().ignore();
@@ -184,6 +188,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void select(String id) {
+    if (!screenVisibleTo(
+      context.read<AuthController>().user,
+      _entriesAliases.containsKey(id) ? 'transactions' : id,
+    )) {
+      showMessage(
+        context,
+        'Esta tela não está disponível para a sua conta.',
+        error: true,
+      );
+      return;
+    }
     // Versão nova pendente? Trocar de página é um momento seguro para aplicar.
     applyUpdateOnNavigation();
     Growth.screen(_entriesAliases.containsKey(id) ? 'transactions' : id);
@@ -249,6 +264,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       );
     }
     Money.hidden = fc.data.settings.hideValues;
+    // O administrador escondeu a tela que estava aberta.
+    final user = context.select<AuthController, AppUser?>((a) => a.user);
+    if (!screenVisibleTo(user, selected)) selected = 'home';
     _locked ??= fc.hasPin && !context.read<AuthController>().freshLogin;
     final wideScreen = MediaQuery.sizeOf(context).width >= 600;
     // Celular: o menu vira gaveta (abre pelo botão ☰ ou deslizando da
@@ -597,6 +615,13 @@ const menuGroups = <MenuGroup>[
       SuggestionsAdminScreen(),
       adminOnly: true,
     ),
+    MenuDest(
+      'screen-access',
+      Icons.visibility_outlined,
+      'Telas dos usuários',
+      ScreenAccessScreen(),
+      adminOnly: true,
+    ),
   ]),
 ];
 
@@ -663,19 +688,48 @@ const _aliasMenu = {
 /// Item do menu que leva à tela [id] (o próprio, se ela não é uma aba).
 String menuIdFor(String id) => _aliasMenu[id] ?? id;
 
+/// Telas que não podem ficar só para o administrador: o Início e Preferências
+/// (senha, exportar e excluir a conta).
+const alwaysVisibleScreens = {'home', 'settings'};
+
+/// A pessoa vê a tela [id]? As de administrador e as que ele escolheu deixar
+/// só para si ([adminScreens]) ficam com ele; a aba segue a central dela.
+bool screenVisible(
+  String id, {
+  required bool isAdmin,
+  Set<String> adminScreens = const {},
+}) {
+  if (isAdmin) return true;
+  final menu = menuIdFor(id);
+  return !(menuDest(menu)?.adminOnly ?? false) &&
+      (alwaysVisibleScreens.contains(menu) || !adminScreens.contains(menu));
+}
+
+/// Igual a [screenVisible], para o usuário [user].
+bool screenVisibleTo(AppUser? user, String id) => screenVisible(
+  id,
+  isAdmin: user?.isAdmin ?? false,
+  adminScreens: user?.adminScreens ?? const {},
+);
+
 /// Telas que o Ivo pode mostrar: id e caminho no menu, com as abas das
 /// centrais. As de administrador entram só quando [isAdmin].
-Map<String, String> menuPaths({required bool isAdmin}) {
+Map<String, String> menuPaths({
+  required bool isAdmin,
+  Set<String> adminScreens = const {},
+}) {
+  bool visible(String id) =>
+      screenVisible(id, isAdmin: isAdmin, adminScreens: adminScreens);
   final paths = {
     menuHome.id: menuHome.label,
     for (final g in menuGroups)
       for (final d in g.items)
-        if (!d.adminOnly || isAdmin) d.id: '${g.label} › ${d.label}',
+        if (visible(d.id)) d.id: '${g.label} › ${d.label}',
   };
   return {
     ...paths,
     for (final a in _searchAliases)
-      if (_aliasMenu[a.id] case final menu?)
+      if (_aliasMenu[a.id] case final menu? when visible(menu))
         a.id: '${paths[menu]} › ${a.label}',
   };
 }
@@ -695,13 +749,20 @@ String _foldText(String s) {
 /// Resultados da pesquisa global do menu para [query]: destinos e abas de
 /// centrais cujo nome contém o texto (ignorando acentos). Vazio se [query] for
 /// vazio. Itens só de administrador entram apenas quando [isAdmin].
-List<MenuSearchItem> menuSearchResults(String query, {required bool isAdmin}) {
+List<MenuSearchItem> menuSearchResults(
+  String query, {
+  required bool isAdmin,
+  Set<String> adminScreens = const {},
+}) {
+  bool visible(String id) =>
+      screenVisible(id, isAdmin: isAdmin, adminScreens: adminScreens);
   final q = _foldText(query.trim());
   if (q.isEmpty) return const [];
   final items = <MenuSearchItem>[
     for (final d in _destinations)
-      if (!d.adminOnly || isAdmin) (id: d.id, icon: d.icon, label: d.label),
-    ..._searchAliases,
+      if (visible(d.id)) (id: d.id, icon: d.icon, label: d.label),
+    for (final a in _searchAliases)
+      if (visible(a.id)) a,
   ];
   final seen = <String>{};
   final out = <MenuSearchItem>[];
@@ -836,7 +897,7 @@ class _SideMenuState extends State<SideMenu> {
     final fg = fin.sidebarFg;
     final line = fin.sidebarLine;
     final user = context.watch<AuthController>().user;
-    final isAdmin = user?.isAdmin ?? false;
+    bool visible(String id) => screenVisibleTo(user, id);
     final name = user?.name ?? '';
     // Nulo em testes que montam só o menu.
     final fc = context.watch<FinanceController?>();
@@ -1105,7 +1166,7 @@ class _SideMenuState extends State<SideMenu> {
             Widget group(MenuGroup g) {
               final items = [
                 for (final d in g.items)
-                  if (!d.adminOnly || isAdmin) d,
+                  if (visible(d.id)) d,
               ];
               return section(
                 id: g.id,
@@ -1125,7 +1186,11 @@ class _SideMenuState extends State<SideMenu> {
             // resultado sem campo nem como limpar.
             final searching = wide && _query.trim().isNotEmpty;
             final results = searching
-                ? menuSearchResults(_query, isAdmin: isAdmin)
+                ? menuSearchResults(
+                    _query,
+                    isAdmin: user?.isAdmin ?? false,
+                    adminScreens: user?.adminScreens ?? const {},
+                  )
                 : const <MenuSearchItem>[];
 
             // Ações da categoria Atalhos; todas podem ir aos Favoritos.
@@ -1187,7 +1252,7 @@ class _SideMenuState extends State<SideMenu> {
               for (final id in widget.favorites) {
                 final d = menuDest(id);
                 if (d != null) {
-                  if (!d.adminOnly || isAdmin) {
+                  if (visible(id)) {
                     favWidgets.add(dest(d, inFav: true));
                   }
                 } else {
@@ -1204,7 +1269,7 @@ class _SideMenuState extends State<SideMenu> {
             for (final id in resolveShortcuts(widget.shortcuts)) {
               final d = menuDest(id);
               if (d != null) {
-                if (d.adminOnly && !isAdmin) continue;
+                if (!visible(id)) continue;
                 shortcutItems.add((id: id, icon: d.icon, label: d.label));
                 shortcutTiles.add(
                   entry(

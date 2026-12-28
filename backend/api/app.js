@@ -16,6 +16,7 @@ const { mountAi } = require('./ai');
 const { accessOf, mountBilling } = require('./billing');
 const { mountGrowth } = require('./growth');
 const { mountUsage } = require('./usage');
+const { mountAdminScreens } = require('./admin_screens');
 const { mountAccount, attachAccount, accountOf } = require('./account');
 const { mountEmail } = require('./email/routes');
 const { mountPasswordReset } = require('./password_reset');
@@ -58,7 +59,7 @@ function checkName(n) {
   if (!String(n ?? '').trim()) throw new HttpError(400, 'Informe o nome');
 }
 
-const toUser = (r) => ({
+const userFields = (r) => ({
   id: r.id,
   name: r.name,
   email: r.email,
@@ -224,6 +225,10 @@ function createApp({
   });
   mountUsage(app, { pool, authed, admin, wrap, HttpError });
 
+  // Telas só do administrador: vão nos dados do usuário.
+  const adminScreens = mountAdminScreens(app, { pool, admin, wrap, HttpError });
+  const toUser = (r) => ({ ...userFields(r), adminScreens: adminScreens.current() });
+
   const billing = mountBilling(app, {
     pool,
     authed,
@@ -373,7 +378,10 @@ function createApp({
     },
   });
 
-  app.get('/me', authed, (req, res) => res.json({ user: toUser(req.user) }));
+  app.get('/me', authed, wrap(async (req, res) => {
+    await adminScreens.load();
+    res.json({ user: toUser(req.user) });
+  }));
 
   app.post('/me/password', authed, wrap(async (req, res) => {
     const ok = await bcrypt.compare(
