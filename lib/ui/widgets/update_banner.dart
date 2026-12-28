@@ -87,6 +87,7 @@ class _UpdateBannerState extends State<UpdateBanner>
   void initState() {
     super.initState();
     if (!_enabled) return;
+    rememberOpenVersion(widget.current);
     WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => _check());
     scheduleMicrotask(_check);

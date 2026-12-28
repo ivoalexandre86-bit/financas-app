@@ -13,6 +13,7 @@ import 'appearance.dart';
 import 'branding.dart';
 import 'menu_layout.dart';
 import 'theme.dart';
+import 'widgets/app_loading.dart';
 import 'widgets/page_gate.dart';
 import 'widgets/appearance_picker.dart';
 import 'widgets/update_banner.dart' show applyUpdateOnNavigation;
@@ -256,7 +257,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
     }
     if (fc.loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const AppLoading();
     }
     if (fc.error != null) {
       return Scaffold(
