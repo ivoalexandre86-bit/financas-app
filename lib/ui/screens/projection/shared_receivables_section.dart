@@ -5,6 +5,7 @@ import '../../../core/money.dart';
 import '../../../domain/engine/financial_engine.dart';
 import '../../../domain/engine/shared_engine.dart';
 import '../../../domain/models/entities.dart';
+import '../../../domain/models/shared.dart' show SharePayment;
 import '../../../state/finance_controller.dart';
 import '../../../state/shared_controller.dart';
 import '../../theme.dart';
@@ -22,20 +23,37 @@ class SharedReceivableGroup {
   final String key;
   final String name;
   final int? color;
+
+  /// O que ainda está em aberto.
   final List<Receivable> rows;
+
+  /// O que já foi todo pago.
+  final List<Receivable> settled;
   const SharedReceivableGroup({
     required this.key,
     required this.name,
     required this.rows,
     this.color,
+    this.settled = const [],
   });
+
+  bool get paid => rows.isEmpty;
+
+  /// Pagamentos das compras já pagas.
+  List<SharePayment> get payments => [
+    for (final r in settled)
+      for (final p in r.shared!.payments)
+        if (p.userId == r.userId) p,
+  ];
+  int get received => settled.fold(0, (a, r) => a + r.paid);
 
   bool get isCard => key.startsWith('k:');
   int get open => rows.fold(0, (a, r) => a + r.open);
 
   /// Compartilhadas a receber em [month], agrupadas por cartão. O mês é o
   /// mesmo do orçamento: o do pagamento, nas faturas que eu já paguei, ou o
-  /// do vencimento da despesa (ou da fatura) nas demais.
+  /// do vencimento da despesa (ou da fatura) nas demais. O que já foi pago
+  /// continua aparecendo, em [settled].
   static List<SharedReceivableGroup> of(
     FinanceController fc,
     SharedController? sc,
@@ -57,15 +75,17 @@ class SharedReceivableGroup {
       who: PersonUnifier.of(fc.people, extras),
       meIds: {...fc.meIds, ...extras.meIds},
       nameOf: (id) => extras.name(id) ?? '?',
+      settled: true,
     );
     if (all.isEmpty) return const [];
     final paidOn = {
-      for (final r in fc.invoiceReceivables)
+      for (final r in fc.invoiceReceivablesWithPaid)
         for (final (e, _) in r.items)
           ReceivablesScreen.keyOf(e.id, r.userId): r.date,
     };
     final names = <String, String>{};
     final rows = <String, List<Receivable>>{};
+    final settled = <String, List<Receivable>>{};
     for (final r in all) {
       final date =
           paidOn[ReceivablesScreen.keyOf(r.shared!.id, r.userId)] ?? r.due;
@@ -74,24 +94,26 @@ class SharedReceivableGroup {
       final line = FinTransaction(
         id: r.id,
         type: TransactionType.income,
-        amount: Money(r.open),
+        amount: Money(r.open > 0 ? r.open : r.paid),
         description: r.entry.description,
         categoryId: SharedBudgetSync.reimbursementCategoryId,
         date: date,
         accountId: account?.id,
         cardId: key.startsWith('k:') ? key.substring(2) : null,
-        status: TransactionStatus.planned,
+        status: r.open > 0
+            ? TransactionStatus.planned
+            : TransactionStatus.completed,
       );
       if (!fc.engine.matches(filter, line)) continue;
       names[key] = name;
-      (rows[key] ??= []).add(r);
+      ((r.open > 0 ? rows : settled)[key] ??= []).add(r);
     }
     int rank(String key) => key.startsWith('k:')
         ? 0
         : key.startsWith('c:')
         ? 1
         : 2;
-    final keys = rows.keys.toList()
+    final keys = names.keys.toList()
       ..sort((a, b) {
         final c = rank(a).compareTo(rank(b));
         return c != 0
@@ -108,7 +130,8 @@ class SharedReceivableGroup {
               : k.startsWith('c:')
               ? fc.data.accountById[k.substring(2)]?.color
               : null,
-          rows: rows[k]!,
+          rows: rows[k] ?? const [],
+          settled: settled[k] ?? const [],
         ),
     ];
   }
@@ -174,13 +197,91 @@ class _SharedReceivablesSectionState extends State<SharedReceivablesSection> {
     if (mounted) setState(() => saving = false);
   }
 
+  /// Troca o status do cartão com um toque: pendente → recebe hoje tudo o
+  /// que falta; pago → desfaz os pagamentos, depois de confirmar.
+  Future<void> _toggle(SharedReceivableGroup g) async {
+    final sc = widget.sc;
+    if (sc == null || saving) return;
+    final paid = g.paid;
+    // Pagamento que veio de um acerto só se desfaz no próprio acerto.
+    final all = g.payments;
+    final undo = [
+      for (final p in all)
+        if (p.settlementId == null) p,
+    ];
+    if (paid) {
+      if (undo.isEmpty) {
+        showMessage(
+          context,
+          'Este valor veio de um acerto do grupo. Desfaça o acerto para '
+          'voltar a pendente.',
+          error: true,
+        );
+        return;
+      }
+      final value = Money(undo.fold(0, (a, p) => a + p.amount));
+      final ok = await confirmDialog(
+        context,
+        title: 'Voltar para pendente?',
+        message:
+            'Os pagamentos de ${value.format()} (${g.name}) são apagados: o '
+            'valor sai do saldo da conta e volta a ficar a receber.'
+            '${undo.length < all.length ? ' O que veio de um acerto do grupo continua pago.' : ''}',
+        confirm: 'Voltar para pendente',
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() => saving = true);
+    final ok = await runAction(
+      context,
+      () => paid
+          ? sc.deletePayments(undo)
+          : sc.receiveMany(
+              [for (final r in g.rows) (r.shared!, r.userId!, r.open)],
+              date: Dates.today(),
+              note: 'Baixa do a receber',
+            ),
+      success: paid
+          ? '${g.name}: voltou para pendente'
+          : '${g.name}: ${Money(g.open).format()} marcado como pago',
+    );
+    // Falhou no meio: mostra o que de fato ficou gravado.
+    if (!ok) await sc.refresh();
+    if (mounted) setState(() => saving = false);
+  }
+
+  Widget _status(BuildContext context, SharedReceivableGroup g) {
+    final color = g.paid ? context.fin.income : context.fin.warning;
+    return Tooltip(
+      message: g.paid
+          ? 'Toque para voltar a pendente'
+          : 'Toque para marcar tudo como pago, com a data de hoje',
+      child: TextButton.icon(
+        key: ValueKey('drill-shared-status-${g.key}'),
+        style: TextButton.styleFrom(
+          foregroundColor: color,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        onPressed: saving ? null : () => _toggle(g),
+        icon: Icon(
+          g.paid ? Icons.check_box : Icons.check_box_outline_blank,
+          size: 18,
+        ),
+        label: Text(g.paid ? 'Pago' : 'Pendente'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = widget.groups;
     if (groups.isEmpty) return const SizedBox.shrink();
     final total = groups.fold(0, (a, g) => a + g.open);
     final included = widget.inTotal.cents;
-    final note = included <= 0
+    final note = total == 0
+        ? 'Tudo recebido.'
+        : included <= 0
         ? 'Não entra no total acima: é a parte dos outros, que volta para a '
               'sua conta.'
         : included >= total
@@ -221,10 +322,11 @@ class _SharedReceivablesSectionState extends State<SharedReceivablesSection> {
 
   Widget _group(BuildContext context, SharedReceivableGroup g, bool open) {
     final color = Color(g.color ?? 0xFF6B7280);
-    final people = {for (final r in g.rows) r.personName}.toList()..sort();
-    final count = {for (final r in g.rows) r.entry.id}.length;
+    final shown = g.paid ? g.settled : g.rows;
+    final people = {for (final r in shown) r.personName}.toList()..sort();
+    final count = {for (final r in shown) r.entry.id}.length;
     final amount = Text(
-      Money(g.open).format(),
+      Money(g.paid ? g.received : g.open).format(),
       style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
     );
     final button = FilledButton.tonal(
@@ -283,15 +385,20 @@ class _SharedReceivablesSectionState extends State<SharedReceivablesSection> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      if (box.maxWidth < 480)
+                      if (box.maxWidth < 560)
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [amount, const SizedBox(height: 4), button],
+                          children: [
+                            amount,
+                            _status(context, g),
+                            if (!g.paid) button,
+                          ],
                         )
                       else ...[
-                        amount,
+                        _status(context, g),
                         const SizedBox(width: 12),
-                        button,
+                        amount,
+                        if (!g.paid) ...[const SizedBox(width: 12), button],
                       ],
                       const SizedBox(width: 4),
                       Icon(
@@ -308,11 +415,35 @@ class _SharedReceivablesSectionState extends State<SharedReceivablesSection> {
         if (open)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: _grid(context, g),
+            child: g.paid ? _settled(context, g) : _grid(context, g),
           ),
       ],
     );
   }
+
+  /// Compras de um cartão já pago.
+  Widget _settled(BuildContext context, SharedReceivableGroup g) => Column(
+    children: [
+      for (final r in g.settled)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${r.entry.description} · ${r.personName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.bodySmall,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(Money(r.paid).format(), style: context.text.bodySmall),
+            ],
+          ),
+        ),
+    ],
+  );
 
   Widget _grid(BuildContext context, SharedReceivableGroup g) {
     final subtle = context.text.bodySmall?.copyWith(color: context.fin.subtle);

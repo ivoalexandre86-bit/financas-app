@@ -53,7 +53,7 @@ class Receivable {
   String? get userId => OtherExtras.userIdOf(personId);
 
   /// Tudo o que me devem: avulsas (pessoas das outras despesas) e
-  /// compartilhadas que eu paguei.
+  /// compartilhadas que eu paguei. [settled] inclui as partes já pagas.
   static List<Receivable> collect({
     required List<OtherEntry> local,
     required List<OtherEntry> sharedEntries,
@@ -61,11 +61,13 @@ class Receivable {
     required PersonUnifier who,
     required Set<String> meIds,
     required String Function(String personId) nameOf,
+    bool settled = false,
   }) {
     final out = <Receivable>[];
     void add(OtherEntry e, String origin, SharedExpense? se) {
       for (final s in e.othersShares(meIds)) {
-        if (who.isMe(s.personId) || s.balance <= 0) continue;
+        if (who.isMe(s.personId)) continue;
+        if (s.balance <= 0 && !(settled && s.paid > 0)) continue;
         final key = who.keyOf(s.personId);
         out.add(
           Receivable(

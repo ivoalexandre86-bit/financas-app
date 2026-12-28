@@ -48,6 +48,17 @@ class _Api extends FakeSharedApi {
               ]),
     ]);
   }
+
+  @override
+  Future<void> deletePayment(String id) async {
+    current = _state([
+      for (final e in current.groups.single.expenses)
+        _exp(e.id, e.allocations, e.dueDate!, [
+          for (final p in e.payments)
+            if (p.id != id) p,
+        ]),
+    ]);
+  }
 }
 
 SharedExpense _exp(
@@ -256,7 +267,10 @@ void main() {
     await tester.pumpAndSettle();
     await confirm(tester);
     expect(api.paid.last, 'c $bia 1000');
-    expect(byKey('drill-shared-group-k:loja'), findsNothing);
+    // Pago continua na lista, sem o botão Receber.
+    expect(byKey('drill-shared-group-k:loja'), findsOneWidget);
+    expect(byKey('drill-shared-receive-k:loja'), findsNothing);
+    expect(find.text('Pago'), findsOneWidget);
 
     // O recebido não vira receita e a última baixa também avisa.
     await tester.pump(const Duration(seconds: 6));
@@ -264,7 +278,8 @@ void main() {
     await tester.tap(byKey('drill-shared-receive-k:casa'));
     await tester.pumpAndSettle();
     await confirm(tester);
-    expect(byKey('drill-shared-total'), findsNothing);
+    expect(text(tester, 'drill-shared-total'), Money.zero.format());
+    expect(text(tester, 'drill-shared-note'), 'Tudo recebido.');
     expect(find.textContaining('Recebimento de'), findsOneWidget);
     expect(
       fc.engine.monthTotals(ProjectionFilter.none, month).income.cents,
@@ -275,6 +290,58 @@ void main() {
     expect(tester.takeException(), isNull);
     sc.dispose();
   });
+
+  for (final (name, width) in [('computador', 1400.0), ('celular', 460.0)]) {
+    testWidgets('status do cartão: pago com um toque e volta ($name)', (
+      tester,
+    ) async {
+      final (fc, sc, api) = await open(
+        tester,
+        SharedBudgetMode.mine,
+        size: Size(width, 1400),
+      );
+      final status = byKey('drill-shared-status-k:casa');
+      Finder shows(String t) =>
+          find.descendant(of: status, matching: find.text(t));
+      Future<void> settle() async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      expect(shows('Pendente'), findsOneWidget);
+      await tester.tap(status);
+      await settle();
+      expect(api.paid, ['a $bia 6000', 'b $bia 3000', 'b $caio 2000']);
+      expect(shows('Pago'), findsOneWidget);
+      expect(find.text(const Money(11000).format()), findsOneWidget);
+      expect(text(tester, 'drill-shared-total'), const Money(1000).format());
+      expect(fc.engine.currentBalance.cents, 111000);
+      expect(
+        fc.engine.monthTotals(ProjectionFilter.none, month).income.cents,
+        100000,
+      );
+
+      // Voltar pede confirmação.
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(shows('Pago'), findsOneWidget);
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Voltar para pendente'));
+      await settle();
+      expect(shows('Pendente'), findsOneWidget);
+      expect(text(tester, 'drill-shared-total'), const Money(12000).format());
+      expect(fc.engine.currentBalance.cents, 100000);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      sc.dispose();
+    });
+  }
 
   testWidgets('no modo Total da despesa avisa que já está somado; cabe no '
       'celular', (tester) async {
@@ -319,6 +386,25 @@ void main() {
         ProjectionFilter.none,
       ).first;
       expect(casa.open, 16000);
+
+      // Paga, continua no mês do pagamento da fatura; no filtro só do que
+      // está pendente, não aparece.
+      await sc.receiveMany([
+        for (final r in casa.rows) (r.shared!, r.userId!, r.open),
+      ], date: now);
+      final after = SharedReceivableGroup.of(
+        fc,
+        sc,
+        month,
+        ProjectionFilter.none,
+      ).first;
+      expect(after.paid, isTrue);
+      expect(after.received, 16000);
+      expect(keys(ProjectionFilter.none, month.add(1)), isEmpty);
+      expect(
+        keys(const ProjectionFilter(statuses: {TransactionStatus.planned})),
+        ['k:loja'],
+      );
       sc.dispose();
     },
   );

@@ -1428,6 +1428,13 @@ class SharedController extends ChangeNotifier implements JointWriter {
   Future<void> deletePayment(SharePayment p) =>
       _act((a) => a.deletePayment(p.id));
 
+  /// Desfaz vários pagamentos de uma vez (volta a ficar em aberto).
+  Future<void> deletePayments(List<SharePayment> list) => _act((a) async {
+    for (final p in list) {
+      await a.deletePayment(p.id);
+    }
+  });
+
   Future<void> settle(
     ShareGroup g, {
     required String fromUserId,

@@ -146,11 +146,13 @@ class SharedBudgetSync {
 
   /// O que falta receber dos outros nas faturas já pagas, por pessoa e
   /// fatura. [where] limita às despesas que contam só pela minha parte (as
-  /// demais já têm a própria linha `sh_rr_`).
+  /// demais já têm a própria linha `sh_rr_`). [settled] inclui também o que
+  /// já foi todo pago (itens com zero em aberto).
   static List<InvoiceReceivable> invoiceReceivables({
     required SharedState state,
     required FinancialEngine engine,
     bool Function(SharedExpense e)? where,
+    bool settled = false,
   }) {
     final me = state.userId;
     final paidCards = {for (final p in engine.data.invoicePayments) p.cardId};
@@ -161,7 +163,8 @@ class SharedBudgetSync {
       for (final e in g.expenses) {
         final key = e.sourceKey;
         if (e.ownerId != me || e.isDeleted || key == null) continue;
-        if (e.outstanding <= 0 || (where != null && !where(e))) continue;
+        if (e.outstanding <= 0 && !settled) continue;
+        if (where != null && !where(e)) continue;
         final m = occ.firstMatch(key);
         if (m == null) {
           bySource[FinancialEngine.txKey(key)] = (g, e);
@@ -194,7 +197,7 @@ class SharedBudgetSync {
                   : null);
           if (hit == null || !seen.add(hit.$2.id)) continue;
           for (final s in hit.$2.shares) {
-            if (s.userId == me || s.outstanding <= 0) continue;
+            if (s.userId == me || (s.outstanding <= 0 && !settled)) continue;
             (owed[s.userId] ??= []).add((hit.$2, s.outstanding));
             names[s.userId] ??= hit.$1.nameOf(s.userId);
           }
