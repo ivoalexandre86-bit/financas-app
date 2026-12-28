@@ -69,10 +69,44 @@ Future<void> _clearServiceWorkersAndCaches() async {
           .callMethod<JSPromise<JSArray<JSString>>>('keys'.toJS)
           .toDart;
       for (final key in keys.toDart) {
+        // Motor gráfico: guardado pelo hash do conteúdo, nunca fica velho
+        // (ver web/index.html). Apagar custaria ~2 MB a cada versão nova.
+        if (key.toDart == 'motor-grafico') continue;
         try {
           await (caches.callMethod('delete'.toJS, key) as JSPromise).toDart;
         } catch (_) {}
       }
     }
+  } catch (_) {}
+}
+
+/// Tela de abertura da página (web/flutter_bootstrap.js). A animação dela é
+/// do navegador e não ocupa o app: um círculo girando do Flutter disputava a
+/// vez com a leitura dos dados e, num computador lento, abrir passava de 20 s.
+JSObject? get _splash => globalContext['financasSplash'] as JSObject?;
+
+/// Mostra a tela de abertura com [text].
+void showLoadingSplash(String text) {
+  try {
+    _splash?.callMethod('show'.toJS, text.toJS);
+  } catch (_) {}
+}
+
+/// Tira a tela de abertura.
+void hideLoadingSplash() {
+  try {
+    _splash?.callMethod('hide'.toJS);
+  } catch (_) {}
+}
+
+/// Guarda a versão que abriu, para a próxima abertura saber se há uma nova.
+void rememberOpenVersion(String buildId) {
+  if (buildId.isEmpty) return;
+  try {
+    (globalContext['localStorage'] as JSObject).callMethod(
+      'setItem'.toJS,
+      'versao-aberta'.toJS,
+      buildId.toJS,
+    );
   } catch (_) {}
 }
