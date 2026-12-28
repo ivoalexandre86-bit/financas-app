@@ -14,6 +14,16 @@ import 'package:provider/provider.dart';
 
 import 'controller_test.dart' show MemoryRepo;
 
+/// O filtro rápido ao lado do mês está marcado.
+bool quickSelected(WidgetTester tester, String name) => tester
+    .widgetList<Semantics>(
+      find.descendant(
+        of: find.byKey(ValueKey('tx-quick-$name')),
+        matching: find.byType(Semantics),
+      ),
+    )
+    .any((s) => s.properties.selected ?? false);
+
 void main() {
   Finder key(String value) => find.byKey(ValueKey(value));
 
@@ -357,7 +367,7 @@ void main() {
       await chooseView(tester, view);
       expect(key('tx-$view-list'), findsOneWidget);
       expect(find.text(result), findsOneWidget);
-      expect(find.text('Em aberto'), findsOneWidget);
+      expect(quickSelected(tester, 'open'), isTrue);
     }
   });
 
@@ -410,14 +420,14 @@ void main() {
       await tap('tx-filters-done');
       expect(find.text('Mercado'), findsOneWidget);
       expect(find.text('Seguro previsto'), findsOneWidget);
-      expect(find.text('Em aberto'), findsOneWidget);
+      expect(quickSelected(tester, 'open'), isTrue);
 
       if (size.width > 760) {
         await open();
         await tap('tx-filters-clear');
         await tester.tapAt(const Offset(20, 200));
         await tester.pumpAndSettle();
-        expect(find.text('Em aberto'), findsOneWidget);
+        expect(quickSelected(tester, 'open'), isTrue);
       }
 
       await open();
